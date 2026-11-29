@@ -19,6 +19,7 @@ const memories = require('./memories');
 const presets = require('./presets');
 const projects = require('./projects');
 const roihu = require('./roihu');
+const reports = require('./reports');
 const notes = require('./notes');
 const discover = require('./discover');
 const prompts = require('./prompts');
@@ -86,6 +87,7 @@ module.exports = {
   prompts,
   projects,
   roihu,
+  reports,
   notes,
   discover,
   schedules,

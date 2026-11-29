@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Button, Spinner, TooltipAnchor } from '@librechat/client';
 import {
   ArrowLeft,
   Folder,
@@ -15,10 +16,6 @@ import {
   Maximize2,
   Minimize2,
 } from 'lucide-react';
-import { Button, Spinner, TooltipAnchor } from '@librechat/client';
-import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import { useLocalize } from '~/hooks';
-import { cn } from '~/utils';
 import {
   CanvasViewMode,
   AgentEngineKey,
@@ -26,8 +23,12 @@ import {
   ProjectSessionOption,
   WorkspaceCanvasProps,
 } from './types';
+import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import ThreadDropdown from './ThreadDropdown';
 import EngineDropdown from './EngineDropdown';
+import PublishButton from './PublishButton';
+import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 interface WorkspaceHeaderProps {
   project: WorkspaceCanvasProps['project'];
@@ -45,6 +46,8 @@ interface WorkspaceHeaderProps {
   isRendering: boolean;
   isLaunching: boolean;
   quartoSiteUrl: string;
+  openhandsBaseUrl: string;
+  workspaceAuthorized: boolean;
   renderMessage: string | null;
   setRenderMessage: (msg: string | null) => void;
   onNavigateNotes?: () => void;
@@ -59,7 +62,7 @@ interface WorkspaceHeaderProps {
 
 export default function WorkspaceHeader({
   project,
-  projectId: _projectId,
+  projectId,
   projectName,
   viewMode,
   setViewMode,
@@ -73,6 +76,8 @@ export default function WorkspaceHeader({
   isRendering,
   isLaunching,
   quartoSiteUrl,
+  openhandsBaseUrl,
+  workspaceAuthorized,
   renderMessage,
   setRenderMessage,
   onNavigateNotes,
@@ -91,7 +96,7 @@ export default function WorkspaceHeader({
 
   return (
     <>
-      <header className="flex h-12 w-full shrink-0 items-center justify-between border-b border-border-light bg-presentation px-3">
+      <header className="border-border-light bg-presentation flex h-12 w-full shrink-0 items-center justify-between border-b px-3">
         {/* Left: Navigation & Project Breadcrumb */}
         <div className="flex items-center gap-2">
           {isSmallScreen ? <OpenSidebar className="size-8 shrink-0" /> : null}
@@ -100,32 +105,32 @@ export default function WorkspaceHeader({
             variant="ghost"
             size="sm"
             onClick={() => navigate('/projects')}
-            className="-ml-1 h-8 gap-1.5 px-2 text-xs text-text-secondary hover:text-text-primary"
+            className="text-text-secondary hover:text-text-primary -ml-1 h-8 gap-1.5 px-2 text-xs"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{localize('com_ui_all_projects')}</span>
           </Button>
           <span className="text-border-light">/</span>
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-text-primary truncate max-w-[140px] md:max-w-xs">
-            <Folder className="h-3.5 w-3.5 text-primary shrink-0" />
+          <span className="text-text-primary flex max-w-[140px] items-center gap-1.5 truncate text-xs font-semibold md:max-w-xs">
+            <Folder className="text-primary h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{projectName}</span>
           </span>
         </div>
 
         {/* Center: Mode Switcher */}
-        <div className="flex items-center gap-0.5 rounded-lg border border-border-light bg-surface-secondary/80 p-0.5">
+        <div className="border-border-light bg-surface-secondary/80 flex items-center gap-0.5 rounded-lg border p-0.5">
           <TooltipAnchor
             description="Notes"
             render={
               <button
                 type="button"
                 onClick={onNavigateNotes}
-                className="flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-text-secondary transition-all hover:bg-surface-tertiary/60 hover:text-text-primary"
+                className="text-text-secondary hover:bg-surface-tertiary/60 hover:text-text-primary flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-all"
                 aria-label="Notes"
               >
-                <MessageSquare className="h-3.5 w-3.5 text-primary" />
+                <MessageSquare className="text-primary h-3.5 w-3.5" />
                 {project.conversationCount != null && project.conversationCount > 0 && (
-                  <span className="rounded-full bg-surface-tertiary px-1 text-[10px] font-semibold text-text-secondary">
+                  <span className="bg-surface-tertiary text-text-secondary rounded-full px-1 text-[10px] font-semibold">
                     {project.conversationCount}
                   </span>
                 )}
@@ -147,7 +152,7 @@ export default function WorkspaceHeader({
                 )}
                 aria-label="Workspace"
               >
-                <Bot className="h-3.5 w-3.5 text-primary" />
+                <Bot className="text-primary h-3.5 w-3.5" />
                 {conversationId && (
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-xs" />
                 )}
@@ -187,7 +192,7 @@ export default function WorkspaceHeader({
             description={projectStatus?.has_site ? 'Site ready' : 'Site not built'}
             render={
               <div
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-text-secondary"
+                className="text-text-secondary flex h-7 w-7 items-center justify-center rounded-lg"
                 aria-label="Site status"
               >
                 {projectStatus?.has_site ? (
@@ -209,16 +214,24 @@ export default function WorkspaceHeader({
                 size="icon"
                 onClick={onRenderQuarto}
                 disabled={isRendering}
-                className="h-7 w-7 text-text-secondary hover:text-text-primary"
+                className="text-text-secondary hover:text-text-primary h-7 w-7"
                 aria-label="Render report"
               >
                 {isRendering ? (
-                  <Spinner className="h-3 w-3 text-text-primary" />
+                  <Spinner className="text-text-primary h-3 w-3" />
                 ) : (
                   <Play className="text-primary fill-primary/20 h-3 w-3" />
                 )}
               </Button>
             }
+          />
+
+          {/* Publish the rendered site at /r/<name>/ */}
+          <PublishButton
+            projectId={projectId}
+            openhandsBaseUrl={openhandsBaseUrl}
+            workspaceAuthorized={workspaceAuthorized}
+            hasSite={!!projectStatus?.has_site}
           />
 
           {/* Popout preview link */}
@@ -230,7 +243,7 @@ export default function WorkspaceHeader({
                   href={quartoSiteUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-light bg-surface-secondary text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                  className="border-border-light bg-surface-secondary text-text-secondary hover:bg-surface-hover hover:text-text-primary flex h-7 w-7 items-center justify-center rounded-lg border transition-colors"
                   aria-label="Open site"
                 >
                   <ExternalLink className="h-3 w-3" />
@@ -273,7 +286,7 @@ export default function WorkspaceHeader({
                   variant="ghost"
                   size="icon"
                   onClick={onRefreshReport}
-                  className="h-7 w-7 text-text-secondary hover:text-text-primary"
+                  className="text-text-secondary hover:text-text-primary h-7 w-7"
                   aria-label="Refresh report"
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -292,7 +305,7 @@ export default function WorkspaceHeader({
                   variant="ghost"
                   size="icon"
                   onClick={onResetSession}
-                  className="h-7 w-7 text-text-secondary hover:text-text-primary"
+                  className="text-text-secondary hover:text-text-primary h-7 w-7"
                   aria-label="Reset session"
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -309,12 +322,16 @@ export default function WorkspaceHeader({
                 type="button"
                 onClick={() => setIsFullscreen((prev) => !prev)}
                 className={cn(
-                  'flex h-7 w-7 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-surface-hover hover:text-text-primary',
+                  'text-text-tertiary hover:bg-surface-hover hover:text-text-primary flex h-7 w-7 items-center justify-center rounded-lg transition-colors',
                   isFullscreen && 'bg-surface-hover text-text-primary',
                 )}
                 aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
               >
-                {isFullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                {isFullscreen ? (
+                  <Minimize2 className="h-3 w-3" />
+                ) : (
+                  <Maximize2 className="h-3 w-3" />
+                )}
               </button>
             }
           />
@@ -328,7 +345,7 @@ export default function WorkspaceHeader({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-text-secondary hover:text-text-primary"
+                  className="text-text-secondary hover:text-text-primary h-7 w-7"
                   aria-label={localize('com_ui_edit_project')}
                   onClick={onEditProject}
                 >
@@ -342,7 +359,7 @@ export default function WorkspaceHeader({
 
       {/* Optional feedback banner */}
       {renderMessage && (
-        <div className="flex items-center justify-between border-b border-border-light bg-surface-tertiary/50 px-4 py-1.5 text-xs text-text-secondary">
+        <div className="border-border-light bg-surface-tertiary/50 text-text-secondary flex items-center justify-between border-b px-4 py-1.5 text-xs">
           <span>{renderMessage}</span>
           <button
             type="button"
