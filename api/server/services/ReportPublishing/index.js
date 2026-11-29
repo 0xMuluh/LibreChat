@@ -68,7 +68,11 @@ function newName(title) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 50)
     .replace(/-+$/, '');
-  const suffix = crypto.randomBytes(6).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const suffix = crypto
+    .randomBytes(6)
+    .toString('base64url')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   return `${slug || 'report'}-${suffix.slice(0, 6).padEnd(6, '0')}`;
 }
 
@@ -116,7 +120,11 @@ function htmlFiles(dir) {
 }
 
 function footer(date) {
-  const when = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
   return (
     '<div data-omicsbase-published style="margin:2rem auto 1rem;text-align:center;font:13px/1.4 ' +
     'system-ui,sans-serif;opacity:.7">Published from <a href="/">OmicsBase</a> on ' +
@@ -206,7 +214,9 @@ function unzip(zipPath, dest, maxBytes) {
               fail(new PublishError(413, 'The site is larger than the publishing limit.'));
             }
           });
-          stream.on('error', () => fail(new PublishError(400, 'The site archive could not be read.')));
+          stream.on('error', () =>
+            fail(new PublishError(400, 'The site archive could not be read.')),
+          );
           out.on('error', (e) => fail(e));
           out.on('finish', () => zip.readEntry());
           stream.pipe(out);
@@ -231,7 +241,10 @@ function passIsValid(cfg, record, token) {
   }
   const body = Buffer.from(b64, 'base64url').toString();
   const expected = crypto.createHmac('sha256', cfg.secret).update(body).digest('base64url');
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+  if (
+    sig.length !== expected.length ||
+    !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
+  ) {
     return false;
   }
   const [name, version, , exp] = body.split('.');
@@ -312,7 +325,12 @@ function createReportPublishing(deps, env = process.env) {
     };
     let record = await PublishedReport.findOne({ projectId, user: userId });
     if (!record) {
-      record = new PublishedReport({ ...next, projectId, user: userId, name: newName(project.name) });
+      record = new PublishedReport({
+        ...next,
+        projectId,
+        user: userId,
+        name: newName(project.name),
+      });
     } else {
       const narrowed =
         record.visibility !== next.visibility ||
@@ -366,7 +384,11 @@ function createReportPublishing(deps, env = process.env) {
     if (!record) {
       throw new PublishError(409, 'Choose who can see the report before publishing it.');
     }
-    const stage = path.join(cfg.dir, 'incoming', `${record.name}-${crypto.randomBytes(4).toString('hex')}`);
+    const stage = path.join(
+      cfg.dir,
+      'incoming',
+      `${record.name}-${crypto.randomBytes(4).toString('hex')}`,
+    );
     fs.mkdirSync(stage);
     try {
       const { bytes, files } = await unzip(zipPath, stage, cfg.maxBytes);
@@ -424,16 +446,28 @@ function createReportPublishing(deps, env = process.env) {
     const name = match?.[1];
     const record = name && NAME.test(name) ? await byName(name) : null;
     if (!record || !record.publishedAt) {
-      return { status: 404, html: page('Report not found', 'There is no published report at this address.') };
+      return {
+        status: 404,
+        html: page('Report not found', 'There is no published report at this address.'),
+      };
     }
     if (record.unpublishedAt) {
-      return { status: 410, html: page('Report no longer published', 'This report is no longer published.') };
+      return {
+        status: 410,
+        html: page('Report no longer published', 'This report is no longer published.'),
+      };
     }
-    if (record.visibility === 'public' || passIsValid(cfg, record, cookieValue(cookieHeader, `obr_${name}`))) {
+    if (
+      record.visibility === 'public' ||
+      passIsValid(cfg, record, cookieValue(cookieHeader, `obr_${name}`))
+    ) {
       return { status: 204 };
     }
     const rest = (match[2] || '/').replace(/^\//, '');
-    return { status: 302, location: `/reports/open/${name}${rest ? `?next=${encodeURIComponent(rest)}` : ''}` };
+    return {
+      status: 302,
+      location: `/reports/open/${name}${rest ? `?next=${encodeURIComponent(rest)}` : ''}`,
+    };
   }
 
   /** A signed-in visitor asks for a pass to a private report. */
@@ -448,7 +482,9 @@ function createReportPublishing(deps, env = process.env) {
     }
     const email = String(user.email || '').toLowerCase();
     const allowed =
-      record.user === String(user.id) || record.signedIn || (email && record.emails.includes(email));
+      record.user === String(user.id) ||
+      record.signedIn ||
+      (email && record.emails.includes(email));
     if (!allowed) {
       const owner = await deps.getUserById(record.user, 'name username');
       const err = new PublishError(403, 'Your account does not have access to this report.');
@@ -497,12 +533,25 @@ function createReportPublishing(deps, env = process.env) {
       }
     }
     if (removed) {
-      logger.info(`[reports] deleted ${removed} unpublished report copies older than ${KEEP_UNPUBLISHED_DAYS} days`);
+      logger.info(
+        `[reports] deleted ${removed} unpublished report copies older than ${KEEP_UNPUBLISHED_DAYS} days`,
+      );
     }
     return removed;
   }
 
-  return { config, status, saveSettings, precheck, publish, unpublish, check, pass, passCookie, purgeUnpublished };
+  return {
+    config,
+    status,
+    saveSettings,
+    precheck,
+    publish,
+    unpublish,
+    check,
+    pass,
+    passCookie,
+    purgeUnpublished,
+  };
 }
 
 module.exports = { createReportPublishing, PublishError, newName, settings };

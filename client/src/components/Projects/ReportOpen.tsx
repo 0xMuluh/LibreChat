@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
-import { request } from 'librechat-data-provider';
 import { Spinner } from '@librechat/client';
+import { request } from 'librechat-data-provider';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -54,14 +54,14 @@ export default function ReportOpen() {
   }, [name, params, localize]);
 
   return (
-    <main className="flex h-full w-full items-center justify-center p-6 text-text-primary">
+    <main className="text-text-primary flex h-full w-full items-center justify-center p-6">
       {problem ? (
         <div className="max-w-md">
           <h1 className="mb-2 text-xl font-semibold">{problem.title}</h1>
           <p className="text-text-secondary">{problem.text}</p>
         </div>
       ) : (
-        <div role="status" className="flex items-center gap-2 text-text-secondary">
+        <div role="status" className="text-text-secondary flex items-center gap-2">
           <Spinner className="h-4 w-4" />
           {localize('com_report_open_checking')}
         </div>

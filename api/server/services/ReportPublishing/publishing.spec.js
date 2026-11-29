@@ -24,7 +24,11 @@ describe('report publishing', () => {
   let mongo;
   let dir;
   let publishing;
-  const env = () => ({ OMICSBASE_PUBLISH_DIR: dir, JWT_SECRET: 'test', OMICSBASE_PUBLISH_MIN_FREE_BYTES: '1' });
+  const env = () => ({
+    OMICSBASE_PUBLISH_DIR: dir,
+    JWT_SECRET: 'test',
+    OMICSBASE_PUBLISH_MIN_FREE_BYTES: '1',
+  });
   const SITE = {
     'index.html': '<html><head><title>A</title></head><body><p>Alpha</p></body></html>',
     'site_libs/q.js': 'var a=1;',
@@ -45,7 +49,8 @@ describe('report publishing', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-publish-'));
     publishing = createReportPublishing(
       {
-        getChatProject: async (user, id) => (user === OWNER && id === PROJECT ? { name: 'Gut microbiome: alpha' } : null),
+        getChatProject: async (user, id) =>
+          user === OWNER && id === PROJECT ? { name: 'Gut microbiome: alpha' } : null,
         getUserById: async (id, fields) =>
           id === OWNER ? { _id: id, name: 'Ada Author', ...(fields ? {} : {}) } : null,
       },
@@ -58,7 +63,9 @@ describe('report publishing', () => {
   async function publishPublic() {
     const record = await publishing.saveSettings(OWNER, PROJECT, { visibility: 'public' });
     await publishing.precheck(OWNER, PROJECT, 1000);
-    return publishing.publish(OWNER, PROJECT, await zipFile(dir, SITE), ['table.csv']).then(() => record);
+    return publishing
+      .publish(OWNER, PROJECT, await zipFile(dir, SITE), ['table.csv'])
+      .then(() => record);
   }
 
   it('names a report after its title with a random suffix', () => {
@@ -67,7 +74,9 @@ describe('report publishing', () => {
   });
 
   it('refuses a report that is not the caller’s', async () => {
-    await expect(publishing.saveSettings('someone-else', PROJECT, {})).rejects.toMatchObject({ status: 404 });
+    await expect(publishing.saveSettings('someone-else', PROJECT, {})).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('asks for the settings before taking a site', async () => {
@@ -96,12 +105,17 @@ describe('report publishing', () => {
 
   it('sends visitors of a private report for a pass, and the pass ends when access narrows', async () => {
     const { name } = await publishPublic();
-    await publishing.saveSettings(OWNER, PROJECT, { visibility: 'private', emails: ['Bea@Example.org'] });
+    await publishing.saveSettings(OWNER, PROJECT, {
+      visibility: 'private',
+      emails: ['Bea@Example.org'],
+    });
     expect(await publishing.check(`/r/${name}/second.html`, '')).toEqual({
       status: 302,
       location: `/reports/open/${name}?next=second.html`,
     });
-    await expect(publishing.pass({ id: 'x', email: 'eve@example.org' }, name)).rejects.toMatchObject({
+    await expect(
+      publishing.pass({ id: 'x', email: 'eve@example.org' }, name),
+    ).rejects.toMatchObject({
       status: 403,
       owner: 'Ada Author',
     });
@@ -138,7 +152,10 @@ describe('report publishing', () => {
   });
 
   it('is off when no publishing folder is configured', async () => {
-    const off = createReportPublishing({ getChatProject: async () => ({}), getUserById: async () => ({}) }, {});
+    const off = createReportPublishing(
+      { getChatProject: async () => ({}), getUserById: async () => ({}) },
+      {},
+    );
     await expect(off.status(OWNER, PROJECT)).rejects.toMatchObject({ status: 501 });
   });
 });

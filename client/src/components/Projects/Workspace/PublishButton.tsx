@@ -222,8 +222,10 @@ export default function PublishButton({
     return null;
   }
 
-  let publishLabel: 'com_report_publish_again' | 'com_report_publish_publicly' | 'com_report_publish' =
-    'com_report_publish';
+  let publishLabel:
+    | 'com_report_publish_again'
+    | 'com_report_publish_publicly'
+    | 'com_report_publish' = 'com_report_publish';
   if (publication?.live) {
     publishLabel = 'com_report_publish_again';
   } else if (visibility === 'public') {
@@ -259,7 +261,7 @@ export default function PublishButton({
             className="h-7 w-7"
             aria-label={localize('com_report_publish')}
           >
-            <Share className={publication?.live ? 'h-3 w-3 text-status-success' : 'h-3 w-3'} />
+            <Share className={publication?.live ? 'text-status-success h-3 w-3' : 'h-3 w-3'} />
           </Button>
         }
       />
@@ -268,16 +270,16 @@ export default function PublishButton({
           <OGDialogHeader>
             <OGDialogTitle>{localize('com_report_publish_title')}</OGDialogTitle>
           </OGDialogHeader>
-          <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto text-sm text-text-primary">
+          <div className="text-text-primary flex max-h-[70vh] flex-col gap-4 overflow-y-auto text-sm">
             {publication?.live && (
-              <div className="rounded-lg border border-border-light bg-surface-secondary p-3">
+              <div className="border-border-light bg-surface-secondary rounded-lg border p-3">
                 <div className="mb-1 font-medium">{localize('com_report_publish_live_at')}</div>
                 <div className="flex items-center gap-2">
                   <a
                     href={publication.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="min-w-0 flex-1 truncate text-text-primary underline"
+                    className="text-text-primary min-w-0 flex-1 truncate underline"
                   >
                     {address}
                   </a>
@@ -290,11 +292,13 @@ export default function PublishButton({
                       setCopied(true);
                     }}
                   >
-                    {copied ? localize('com_report_publish_copied') : localize('com_report_publish_copy')}
+                    {copied
+                      ? localize('com_report_publish_copied')
+                      : localize('com_report_publish_copy')}
                   </Button>
                 </div>
                 {publication.publishedAt && (
-                  <div className="mt-1 text-xs text-text-secondary">
+                  <div className="text-text-secondary mt-1 text-xs">
                     {localize('com_report_publish_published_on', {
                       0: new Date(publication.publishedAt).toLocaleString(),
                       1: size(publication.bytes),
@@ -316,7 +320,7 @@ export default function PublishButton({
                 />
                 <span>
                   {localize('com_report_publish_private')}
-                  <span className="block text-xs text-text-secondary">
+                  <span className="text-text-secondary block text-xs">
                     {localize('com_report_publish_private_hint')}
                   </span>
                 </span>
@@ -324,14 +328,14 @@ export default function PublishButton({
               {visibility === 'private' && (
                 <div className="ml-6 flex flex-col gap-2">
                   <label className="flex flex-col gap-1">
-                    <span className="text-xs text-text-secondary">
+                    <span className="text-text-secondary text-xs">
                       {localize('com_report_publish_emails')}
                     </span>
                     <textarea
                       value={emails}
                       onChange={(e) => setEmails(e.target.value)}
                       rows={3}
-                      className="rounded-md border border-border-medium bg-surface-primary p-2 text-sm"
+                      className="border-border-medium bg-surface-primary rounded-md border p-2 text-sm"
                     />
                   </label>
                   <label className="flex items-center gap-2">
@@ -379,10 +383,10 @@ export default function PublishButton({
                   </div>
                   {dataFiles.length > 0 && (
                     <div className="flex flex-col gap-1">
-                      <div className="text-xs text-text-secondary">
+                      <div className="text-text-secondary text-xs">
                         {localize('com_report_publish_data_files')}
                       </div>
-                      <div className="max-h-40 overflow-y-auto rounded-md border border-border-light p-2">
+                      <div className="border-border-light max-h-40 overflow-y-auto rounded-md border p-2">
                         {dataFiles.map((f) => (
                           <label key={f.path} className="flex items-center gap-2 py-0.5">
                             <input
@@ -390,8 +394,10 @@ export default function PublishButton({
                               checked={included.has(f.path)}
                               onChange={() => toggle(f.path)}
                             />
-                            <span className="min-w-0 flex-1 truncate font-mono text-xs">{f.path}</span>
-                            <span className="text-xs text-text-secondary">{size(f.bytes)}</span>
+                            <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                              {f.path}
+                            </span>
+                            <span className="text-text-secondary text-xs">{size(f.bytes)}</span>
                           </label>
                         ))}
                       </div>
@@ -399,14 +405,17 @@ export default function PublishButton({
                   )}
                   {tooBig && (
                     <div className="text-status-error">
-                      {localize('com_report_publish_too_big', { 0: size(chosenBytes), 1: size(maxBytes) })}
+                      {localize('com_report_publish_too_big', {
+                        0: size(chosenBytes),
+                        1: size(maxBytes),
+                      })}
                     </div>
                   )}
                 </>
               )}
             </div>
 
-            <p className="text-xs text-text-secondary">{localize('com_report_publish_notice')}</p>
+            <p className="text-text-secondary text-xs">{localize('com_report_publish_notice')}</p>
 
             {error && (
               <div role="alert" className="text-status-error">
@@ -414,7 +423,7 @@ export default function PublishButton({
               </div>
             )}
             {busy && (
-              <div role="status" className="flex items-center gap-2 text-text-secondary">
+              <div role="status" className="text-text-secondary flex items-center gap-2">
                 <Spinner className="h-3 w-3" />
                 {busy}
               </div>

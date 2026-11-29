@@ -98,7 +98,9 @@ router.post(
       } catch {
         excluded = [];
       }
-      res.json(await publishing.publish(req.user.id, req.params.projectId, req.file.path, excluded));
+      res.json(
+        await publishing.publish(req.user.id, req.params.projectId, req.file.path, excluded),
+      );
     } catch (error) {
       reply(res, error);
     }
