@@ -519,6 +519,7 @@ const startServer = async () => {
   app.use('/api/presets', routes.presets);
   app.use('/api/projects', routes.projects);
   app.use('/api/roihu', routes.roihu);
+  app.use('/api/reports', routes.reports);
   app.use('/api/notes', routes.notes);
   app.use('/api/prompts', routes.prompts);
   app.use('/api/skills', routes.skills);

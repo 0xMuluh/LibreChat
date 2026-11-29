@@ -65,6 +65,10 @@ const loadProjectWorkspace = () =>
   importWithRecovery(() => import('~/components/Projects')).then((m) => ({
     Component: m.ProjectWorkspace,
   }));
+const loadReportOpen = () =>
+  importWithRecovery(() => import('~/components/Projects')).then((m) => ({
+    Component: m.ReportOpen,
+  }));
 
 /** These render messages (search results and reviewed conversations) or the agent marketplace,
  *  none of which a fresh chat shows, so they load when first visited; `ShareEntry` does the
@@ -234,6 +238,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'projects/:projectId',
                   lazy: loadProjectWorkspace,
+                },
+                {
+                  /** A private published report sends visitors here for a pass. */
+                  path: 'reports/open/:name',
+                  lazy: loadReportOpen,
                 },
                 {
                   path: 'agents',

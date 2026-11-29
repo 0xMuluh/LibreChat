@@ -28,6 +28,7 @@ import {
 } from './types';
 import ThreadDropdown from './ThreadDropdown';
 import EngineDropdown from './EngineDropdown';
+import PublishButton from './PublishButton';
 
 interface WorkspaceHeaderProps {
   project: WorkspaceCanvasProps['project'];
@@ -45,6 +46,8 @@ interface WorkspaceHeaderProps {
   isRendering: boolean;
   isLaunching: boolean;
   quartoSiteUrl: string;
+  openhandsBaseUrl: string;
+  workspaceAuthorized: boolean;
   renderMessage: string | null;
   setRenderMessage: (msg: string | null) => void;
   onNavigateNotes?: () => void;
@@ -59,7 +62,7 @@ interface WorkspaceHeaderProps {
 
 export default function WorkspaceHeader({
   project,
-  projectId: _projectId,
+  projectId,
   projectName,
   viewMode,
   setViewMode,
@@ -73,6 +76,8 @@ export default function WorkspaceHeader({
   isRendering,
   isLaunching,
   quartoSiteUrl,
+  openhandsBaseUrl,
+  workspaceAuthorized,
   renderMessage,
   setRenderMessage,
   onNavigateNotes,
@@ -219,6 +224,14 @@ export default function WorkspaceHeader({
                 )}
               </Button>
             }
+          />
+
+          {/* Publish the rendered site at /r/<name>/ */}
+          <PublishButton
+            projectId={projectId}
+            openhandsBaseUrl={openhandsBaseUrl}
+            workspaceAuthorized={workspaceAuthorized}
+            hasSite={!!projectStatus?.has_site}
           />
 
           {/* Popout preview link */}

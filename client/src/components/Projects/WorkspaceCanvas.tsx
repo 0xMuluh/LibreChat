@@ -371,6 +371,8 @@ export default function WorkspaceCanvas({
         isRendering={isRendering}
         isLaunching={isLaunching}
         quartoSiteUrl={quartoSiteUrl}
+        openhandsBaseUrl={effectiveOpenhandsUrl}
+        workspaceAuthorized={workspaceAuthorized}
         renderMessage={renderMessage}
         setRenderMessage={setRenderMessage}
         onNavigateNotes={onNavigateNotes}
