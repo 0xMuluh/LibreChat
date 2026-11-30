@@ -9,13 +9,13 @@ function ExampleCard({ example }: { example: DiscoverExample }) {
   const meta = [example.dataset, example.source].filter(Boolean).join(' · ');
   return (
     <a
-      href={exampleShareUrl(example.shareId)}
+      href={exampleShareUrl(example)}
       className="group flex flex-col overflow-hidden rounded-xl border border-border-light bg-surface-primary text-left transition-colors hover:border-border-heavy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
     >
       <div className="relative aspect-video border-b border-border-light bg-white">
         {example.hasCover ? (
           <img
-            src={exampleCoverUrl(example.shareId)}
+            src={exampleCoverUrl(example)}
             alt=""
             loading="lazy"
             className="absolute inset-1.5 h-[calc(100%-0.75rem)] w-[calc(100%-0.75rem)] object-contain"

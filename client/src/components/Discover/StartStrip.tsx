@@ -69,10 +69,10 @@ export default function StartStrip() {
         {suggestions.map((s) => {
           if (s.kind === 'example') {
             return (
-              <a key={s.item.shareId} href={exampleShareUrl(s.item.shareId)} className={card}>
+              <a key={s.item.shareId} href={exampleShareUrl(s.item)} className={card}>
                 <span className="flex size-11 flex-none overflow-hidden rounded-lg bg-white">
                   <img
-                    src={exampleCoverUrl(s.item.shareId)}
+                    src={exampleCoverUrl(s.item)}
                     alt=""
                     loading="lazy"
                     className="size-full object-contain"

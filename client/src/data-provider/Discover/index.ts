@@ -13,6 +13,10 @@ export type DiscoverExample = {
   mode: 'notes' | 'reports';
   hasCover: boolean;
   createdAt: string;
+  /** A published report's address, /r/<name>/; notes open at their share link. */
+  url?: string;
+  /** A published report's cover figure inside its site. */
+  coverUrl?: string;
 };
 
 export type DiscoverExamplesPage = {
@@ -82,10 +86,11 @@ export type DiscoverExamplesParams = {
 
 const BASE = '/api/discover';
 
-export const exampleCoverUrl = (shareId: string) =>
-  `${BASE}/examples/${encodeURIComponent(shareId)}/cover`;
+export const exampleCoverUrl = (example: DiscoverExample) =>
+  example.coverUrl || `${BASE}/examples/${encodeURIComponent(example.shareId)}/cover`;
 
-export const exampleShareUrl = (shareId: string) => `/share/${encodeURIComponent(shareId)}`;
+export const exampleShareUrl = (example: DiscoverExample) =>
+  example.url || `/share/${encodeURIComponent(example.shareId)}`;
 
 /** A starter prompt for a dataset: what a note asks first when a dataset is picked. */
 export const datasetPrompt = (dataset: DiscoverDataset) =>
