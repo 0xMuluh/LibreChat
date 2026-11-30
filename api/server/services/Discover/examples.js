@@ -2,18 +2,22 @@
  * OmicsBase: Examples are the publicly shared notes. A share becomes an example
  * as soon as it is public; the optional `discover_examples` collection adds the
  * card details a share does not carry (field, dataset, summary, cover plot) and
- * lets an example be hidden or pinned.
+ * lets an example be hidden or pinned. A row with `report: <name>` instead of a share
+ * adds a published report, for as long as it is published for anyone with the link.
  */
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { ResourceType, PermissionBits } = require('librechat-data-provider');
 const { findPubliclyAccessibleResources } = require('~/server/services/PermissionService');
 const { fetchArtifactFromEngine } = require('~/server/services/NoteCells/engineClient');
+const { PublishedReport } = require('~/server/services/ReportPublishing/models');
 const { shuffle } = require('./shuffle');
 
 const METADATA_COLLECTION = 'discover_examples';
 const MAX_PAGE_SIZE = 48;
 const COVER_PATH = /^runs\/[\w-]+\/plots\/[\w.-]+\.(png|jpe?g|svg)$/;
+/** A figure inside a published report's site, such as `beta-diversity_files/figure-html/fig-pcoa-1.png`. */
+const REPORT_COVER_PATH = /^(?!.*\.\.)[\w-][\w./-]*\.(png|jpe?g|svg|webp)$/;
 
 const notExpired = () => ({ $or: [{ expiredAt: null }, { expiredAt: { $gt: new Date() } }] });
 
@@ -29,11 +33,21 @@ async function loadMetadata(shareIds) {
   return new Map(rows.map((row) => [row.shareId, row]));
 }
 
-/**
- * All public, unexpired, not hidden shares as example cards: pinned ones first
- * in their `order`, then the rest in a shuffled order for this seed.
- */
-async function listAllExamples(seed) {
+/** The card fields shared by notes and reports, from a `discover_examples` row. */
+function card(meta) {
+  return {
+    summary: meta.summary ?? '',
+    field: meta.field ?? '',
+    dataset: meta.dataset ?? '',
+    source: meta.source ?? '',
+    prompt: meta.prompt ?? '',
+    pinned: meta.pinned === true,
+    order: typeof meta.order === 'number' ? meta.order : Number.MAX_SAFE_INTEGER,
+    hidden: meta.hidden === true,
+  };
+}
+
+async function listNoteExamples() {
   const ids = await findPubliclyAccessibleResources({
     resourceType: ResourceType.SHARED_LINK,
     requiredPermissions: PermissionBits.VIEW,
@@ -49,26 +63,69 @@ async function listAllExamples(seed) {
     .lean();
 
   const metadata = await loadMetadata(shares.map((share) => share.shareId));
-  const examples = shares
-    .map((share) => {
-      const meta = metadata.get(share.shareId) ?? {};
+  return shares.map((share) => {
+    const meta = metadata.get(share.shareId) ?? {};
+    return {
+      ...card(meta),
+      shareId: share.shareId,
+      title: share.title || 'Untitled',
+      mode: meta.mode ?? 'notes',
+      hasCover: typeof meta.cover === 'string' && COVER_PATH.test(meta.cover),
+      createdAt: share.createdAt,
+    };
+  });
+}
+
+/** Published reports named in `discover_examples` that anyone with the link may open. */
+async function listReportExamples() {
+  const db = mongoose.connection.db;
+  if (!db) {
+    return [];
+  }
+  const rows = await db
+    .collection(METADATA_COLLECTION)
+    .find({ report: { $type: 'string' } })
+    .toArray();
+  if (rows.length === 0) {
+    return [];
+  }
+  const reports = await PublishedReport.find({
+    name: { $in: rows.map((row) => row.report) },
+    visibility: 'public',
+    publishedAt: { $ne: null },
+    unpublishedAt: null,
+  })
+    .select('name title publishedAt')
+    .lean();
+  const byName = new Map(reports.map((report) => [report.name, report]));
+
+  return rows
+    .filter((row) => byName.has(row.report))
+    .map((row) => {
+      const report = byName.get(row.report);
+      const url = `/r/${encodeURIComponent(report.name)}/`;
+      const cover =
+        typeof row.cover === 'string' && REPORT_COVER_PATH.test(row.cover) ? row.cover : '';
       return {
-        shareId: share.shareId,
-        title: share.title || 'Untitled',
-        summary: meta.summary ?? '',
-        field: meta.field ?? '',
-        dataset: meta.dataset ?? '',
-        source: meta.source ?? '',
-        prompt: meta.prompt ?? '',
-        mode: meta.mode ?? 'notes',
-        hasCover: typeof meta.cover === 'string' && COVER_PATH.test(meta.cover),
-        pinned: meta.pinned === true,
-        order: typeof meta.order === 'number' ? meta.order : Number.MAX_SAFE_INTEGER,
-        hidden: meta.hidden === true,
-        createdAt: share.createdAt,
+        ...card(row),
+        shareId: `report-${report.name}`,
+        title: row.title || report.title || 'Untitled',
+        mode: 'reports',
+        url,
+        coverUrl: cover ? url + cover : '',
+        hasCover: cover !== '',
+        createdAt: report.publishedAt,
       };
-    })
-    .filter((example) => !example.hidden);
+    });
+}
+
+/**
+ * All examples that are not hidden: pinned ones first in their `order`, then the rest in a
+ * shuffled order for this seed.
+ */
+async function listAllExamples(seed) {
+  const [notes, reports] = await Promise.all([listNoteExamples(), listReportExamples()]);
+  const examples = [...notes, ...reports].filter((example) => !example.hidden);
   const pinned = examples.filter((example) => example.pinned).sort((a, b) => a.order - b.order);
   return [
     ...pinned,
