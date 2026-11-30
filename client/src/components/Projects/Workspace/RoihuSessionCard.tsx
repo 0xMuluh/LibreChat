@@ -91,6 +91,20 @@ const CONNECT_MS = 30_000;
 const clock = (t: number) =>
   new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** Time of day, with the date when it is not today (a CSC token runs for 24 hours). */
+const clockOrDate = (t: number) => {
+  const d = new Date(t * 1000);
+  return d.toDateString() === new Date().toDateString()
+    ? clock(t)
+    : d.toLocaleString([], {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+};
+
 /** Seconds as m:ss. */
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -515,7 +529,7 @@ export default function RoihuSessionCard({
   const until = session?.endsAt ? clock(session.endsAt) : '';
   let token = '';
   if (session?.tokenExpires) {
-    token = localize('com_roihu_bar_token_until', { 0: clock(session.tokenExpires) });
+    token = localize('com_roihu_bar_token_until', { 0: clockOrDate(session.tokenExpires) });
   } else if (session?.launchedAt) {
     token = localize('com_roihu_bar_launched', { 0: clock(session.launchedAt) });
   }
