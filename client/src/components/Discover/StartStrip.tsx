@@ -79,10 +79,10 @@ export default function StartStrip() {
                   />
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="line-clamp-2 text-[13px] font-medium leading-tight text-text-primary">
+                  <span className="text-text-primary line-clamp-2 text-[13px] leading-tight font-medium">
                     {s.item.title}
                   </span>
-                  <span className="text-xs text-text-tertiary">
+                  <span className="text-text-tertiary text-xs">
                     {localize('com_discover_example_label', { 0: s.item.field })}
                   </span>
                 </span>
@@ -97,14 +97,14 @@ export default function StartStrip() {
               className={card}
               onClick={() => setValue('text', datasetPrompt(s.item), { shouldValidate: true })}
             >
-              <span className="flex size-11 flex-none items-center justify-center rounded-lg bg-surface-secondary text-text-secondary">
+              <span className="bg-surface-secondary text-text-secondary flex size-11 flex-none items-center justify-center rounded-lg">
                 <Icon className="size-4" aria-hidden="true" />
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="line-clamp-2 text-[13px] font-medium leading-tight text-text-primary">
+                <span className="text-text-primary line-clamp-2 text-[13px] leading-tight font-medium">
                   {localize('com_discover_explore_dataset', { 0: s.item.name })}
                 </span>
-                <span className="text-xs text-text-tertiary">
+                <span className="text-text-tertiary text-xs">
                   {localize('com_discover_dataset_label', { 0: s.item.pkg })}
                 </span>
               </span>
@@ -116,7 +116,7 @@ export default function StartStrip() {
         <button
           type="button"
           onClick={() => navigate('/examples')}
-          className="rounded-md px-2 py-0.5 text-[13px] text-text-secondary hover:text-text-primary"
+          className="text-text-secondary hover:text-text-primary rounded-md px-2 py-0.5 text-[13px]"
         >
           {localize('com_discover_see_all_examples')}
         </button>
