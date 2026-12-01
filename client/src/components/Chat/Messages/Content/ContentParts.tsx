@@ -49,11 +49,11 @@ import { ParallelContentRenderer, type PartWithIndex } from './ParallelContent';
 import { isPreviewedToolCallPart, PreviewedToolCallPart } from './hydration';
 import { MediaContext, MessageContext, SearchContext } from '~/Providers';
 import MemoryArtifacts, { hasMemoryArtifacts } from './MemoryArtifacts';
+import { PaperRefs, citesPapers } from '~/components/Notes/PaperRefs';
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { EmptyText, AgentUpdate, AttachmentGroup } from './Parts';
 import { selectToolCallUIResources } from '~/utils/mcpApps';
 import { AGENT_STYLE_TOOLS } from './Parts/OpenAIImageGen';
-import { PaperRefs } from '~/components/Notes/PaperRefs';
 import ActivityPhaseGroup from './ActivityPhaseGroup';
 import EditContentParts from './EditContentParts';
 import ApprovalProvider from './ApprovalContext';
@@ -1746,13 +1746,12 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                 </MCPAppSuppressionContext.Provider>
               )}
             </SubagentAttachmentsContext.Provider>
-            {!props.edit && !props.isCreatedByUser && !(props.isSubmitting && props.isLast) && (
-              <PaperRefs
-                conversationId={conversationId}
-                messageId={messageId}
-                content={props.content}
-              />
-            )}
+            {!props.edit &&
+              !props.isCreatedByUser &&
+              !(props.isSubmitting && props.isLast) &&
+              citesPapers(props.content) && (
+                <PaperRefs conversationId={conversationId} messageId={messageId} />
+              )}
           </ToolDisclosureContext.Provider>
         </ReasoningDisclosureContext.Provider>
       </MediaContext.Provider>

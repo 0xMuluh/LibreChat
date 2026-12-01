@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { TooltipAnchor } from '@librechat/client';
 import { ContentTypes } from 'librechat-data-provider';
@@ -14,6 +13,11 @@ const linkClass =
 const CITATION_ID =
   /\b10\.\d{4,9}\/\S+|\bPMID\s*:?\s*\d{4,9}|pubmed\.ncbi\.nlm\.nih\.gov\/\d|\bPMC\d{4,9}\b/i;
 
+/** Whether a reply cites a DOI, PMID or PMCID; only then does it get a Papers row. */
+export function citesPapers(content?: Array<TMessageContentParts | undefined>): boolean {
+  return CITATION_ID.test(replyText(content));
+}
+
 export function replyText(content?: Array<TMessageContentParts | undefined>): string {
   return (content ?? [])
     .map((part) => {
@@ -27,7 +31,10 @@ export function replyText(content?: Array<TMessageContentParts | undefined>): st
 }
 
 function paperLabel(paper: NotePaper): string {
-  const first = paper.authors.split(',')[0]?.replace(/ et al\.$/, '').trim();
+  const first = paper.authors
+    .split(',')[0]
+    ?.replace(/ et al\.$/, '')
+    .trim();
   const many = paper.authors.includes(',');
   return [first ? `${first}${many ? ' et al.' : ''}` : paper.title, paper.year]
     .filter(Boolean)
@@ -36,23 +43,21 @@ function paperLabel(paper: NotePaper): string {
 
 /**
  * One muted line under a reply in a note: the papers it cites that a literature search in
- * this note returned, and any identifier no search returned.
+ * this note returned, and any identifier no search returned. Mount it only for replies that
+ * cite (`citesPapers`).
  */
 export function PaperRefs({
   conversationId,
   messageId,
-  content,
 }: {
   conversationId?: string | null;
   messageId: string;
-  content?: Array<TMessageContentParts | undefined>;
 }) {
   const localize = useLocalize();
-  const cites = useMemo(() => CITATION_ID.test(replyText(content)), [content]);
   const { data } = useQuery(
     ['notePaperRefs', conversationId, messageId],
     () => noteCellsApi.getCitations(conversationId as string, messageId),
-    { enabled: cites && !!conversationId, retry: 2, retryDelay: 1500, staleTime: Infinity },
+    { enabled: !!conversationId, retry: 2, retryDelay: 1500, staleTime: Infinity },
   );
 
   if (!data || (data.matched.length === 0 && data.unmatched.length === 0)) {
@@ -63,7 +68,7 @@ export function PaperRefs({
     .join(', ');
 
   return (
-    <div className="mt-2.5 text-2xs text-text-tertiary" data-testid="note-paper-refs">
+    <div className="text-2xs text-text-tertiary mt-2.5" data-testid="note-paper-refs">
       {data.matched.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <TooltipAnchor
@@ -91,7 +96,7 @@ export function PaperRefs({
         <TooltipAnchor
           description={localize('com_ui_note_papers_not_found_tooltip')}
           render={
-            <div className="mt-0.5 text-text-warning">
+            <div className="text-text-warning mt-0.5">
               {localize('com_ui_note_papers_not_found', { 0: notFound })}
             </div>
           }

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
-import { PaperRefs, replyText } from '../PaperRefs';
+import { PaperRefs, citesPapers, replyText } from '../PaperRefs';
 
 jest.mock('~/hooks', () => {
   const en: Record<string, string> = jest.requireActual('~/locales/en/translation.json');
@@ -39,11 +39,11 @@ const paper = {
 const text = (value: string) =>
   [{ type: ContentTypes.TEXT, text: value }] as unknown as TMessageContentParts[];
 
-function renderRefs(content: TMessageContentParts[]) {
+function renderRefs() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <PaperRefs conversationId="note-1" messageId="m1" content={content} />
+      <PaperRefs conversationId="note-1" messageId="m1" />
     </QueryClientProvider>,
   );
 }
@@ -60,11 +60,11 @@ describe('PaperRefs', () => {
     expect(replyText(content)).toBe('one\n\ntwo');
   });
 
-  it('does not ask when the reply cites nothing', () => {
-    const spy = jest.spyOn(noteCellsApi, 'getCitations');
-    const { container } = renderRefs(text('Shannon diversity was lower in the treated group.'));
-    expect(spy).not.toHaveBeenCalled();
-    expect(container).toBeEmptyDOMElement();
+  it('mounts only for replies that cite a DOI, PMID or PMCID', () => {
+    expect(citesPapers(text('Shannon diversity was lower in the treated group.'))).toBe(false);
+    expect(citesPapers(text('See doi:10.1007/s11274-026-05386-y.'))).toBe(true);
+    expect(citesPapers(text('PMID: 42993212'))).toBe(true);
+    expect(citesPapers(text('PMC1234567'))).toBe(true);
   });
 
   it('links papers the note found and flags the rest', async () => {
@@ -75,7 +75,7 @@ describe('PaperRefs', () => {
         { kind: 'pmid', value: '123456' },
       ],
     });
-    renderRefs(text('As Dai et al. (doi:10.1007/s11274-026-05386-y) and 10.1000/invented report.'));
+    renderRefs();
     const link = await screen.findByRole('link', { name: 'Dai J et al. 2026' });
     expect(link).toHaveAttribute('href', paper.url);
     expect(
@@ -88,7 +88,7 @@ describe('PaperRefs', () => {
     const spy = jest
       .spyOn(noteCellsApi, 'getCitations')
       .mockResolvedValue({ matched: [], unmatched: [] });
-    const { container } = renderRefs(text('PMID: 42993212'));
+    const { container } = renderRefs();
     await waitFor(() => expect(spy).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
