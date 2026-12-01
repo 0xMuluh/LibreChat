@@ -270,7 +270,7 @@ test('a run just created is not taken for an orphan', async () => {
   expect(status).not.toHaveBeenCalled();
 });
 
-test('the note execution and book search tools receive the host conversation binding', () => {
+test('the note execution, book and literature search tools receive the host conversation binding', () => {
   const input = { code: '42', thread_id: 'model-selected' };
   expect(bindNoteThread('notethreads', 'execute_r_cell', input, 'host-chat')).toEqual({
     code: '42',
@@ -279,6 +279,9 @@ test('the note execution and book search tools receive the host conversation bin
   expect(
     bindNoteThread('notethreads', 'search_bioc_books', { query: 'alpha' }, 'host-chat'),
   ).toEqual({ query: 'alpha', thread_id: 'host-chat' });
+  expect(
+    bindNoteThread('notethreads', 'search_literature', { query: 'Akkermansia' }, 'host-chat'),
+  ).toEqual({ query: 'Akkermansia', thread_id: 'host-chat' });
   expect(bindNoteThread('another', 'search_bioc_books', input, 'host-chat')).toBe(input);
   expect(bindNoteThread('another', 'execute_r_cell', input, 'host-chat')).toBe(input);
   expect(bindNoteThread('notethreads', 'other', input, 'host-chat')).toBe(input);

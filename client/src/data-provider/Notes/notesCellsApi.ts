@@ -102,9 +102,30 @@ export type NoteCell = {
   updatedAt?: string;
 };
 
+export type NotePaper = {
+  title: string;
+  authors: string;
+  journal: string;
+  year: string;
+  doi: string;
+  pmid: string;
+  pmcid: string;
+  url: string;
+  preprint: boolean;
+};
+
+export type NoteCitations = {
+  matched: NotePaper[];
+  unmatched: { kind: 'doi' | 'pmid' | 'pmcid'; value: string }[];
+};
+
 const base = (conversationId: string) => `/api/notes/${encodeURIComponent(conversationId)}`;
 
 export const noteCellsApi = {
+  getCitations: (conversationId: string, messageId: string) =>
+    request.get(
+      `${base(conversationId)}/messages/${encodeURIComponent(messageId)}/citations`,
+    ) as Promise<NoteCitations>,
   listCells: (conversationId: string) =>
     request.get(`${base(conversationId)}/cells`) as Promise<{ cells: NoteCell[] }>,
 

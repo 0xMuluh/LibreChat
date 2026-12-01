@@ -4,6 +4,8 @@ const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
 const noteCells = require('~/server/services/NoteCells/service');
+const { checkCitations } = require('~/server/services/NoteCells/engineClient');
+const { getMessages } = require('~/models');
 
 const router = express.Router({ mergeParams: true });
 
@@ -121,6 +123,36 @@ authed.use(
     }
     // A share opens to whom the share page opens (public, signed in, or named people).
     return canAccessSharedNote(req, res, () => loadShareScope(req, res, next).catch(next));
+  }),
+);
+
+/** The reply's own text: the message text and its text parts, not tool calls or their output. */
+function replyText(message) {
+  const parts = Array.isArray(message.content) ? message.content : [];
+  const texts = parts
+    .filter((part) => part?.type === 'text')
+    .map((part) => (typeof part.text === 'string' ? part.text : (part.text?.value ?? '')));
+  return [message.text ?? '', ...texts].join('\n');
+}
+
+/** Which papers a reply cites, and whether this note's literature searches returned them. */
+authed.get(
+  '/messages/:messageId/citations',
+  asyncHandler(async (req, res) => {
+    const [message] = await getMessages(
+      { conversationId: req.noteConversationId, messageId: req.params.messageId },
+      'text content isCreatedByUser',
+      { sort: false, limit: 1 },
+    );
+    if (!message || message.isCreatedByUser) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    try {
+      return res.json(await checkCitations(req.noteConversationId, replyText(message)));
+    } catch (err) {
+      logger.warn('[notes] Citation check failed:', err.message);
+      return sendError(res, err);
+    }
   }),
 );
 
