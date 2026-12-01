@@ -1,6 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { ExplainCompletion, ExplainDependencies } from './explain';
+import type { Explanation } from './contracts';
 import models from '../../../../api/server/services/NoteCells/models';
 import {
   callsOn,
@@ -13,6 +14,8 @@ import {
 } from './explain';
 
 const split = (code: string) => code.split('\n');
+
+type Stored = { explanation?: Explanation | null } | null;
 
 describe('callsOn', () => {
   it('names the calls on the lines, without package prefixes or comments', () => {
@@ -245,7 +248,7 @@ describe('createExplainer', () => {
       }),
       { promptTokens: 900, completionTokens: 300 },
     );
-    const stored = await models.NoteCellExecution.findById(input.executionId).lean();
+    const stored = (await models.NoteCellExecution.findById(input.executionId).lean()) as Stored;
     expect(stored?.explanation?.rows).toHaveLength(2);
 
     const again = await explainer().explainExecution(input);
@@ -289,7 +292,7 @@ describe('createExplainer', () => {
     expect(error).toMatchObject({ code: 'unavailable', status: 503 });
     expect((error as Error).message).not.toContain('socket');
     expect(spendTokens).not.toHaveBeenCalled();
-    const stored = await models.NoteCellExecution.findById(input.executionId).lean();
+    const stored = (await models.NoteCellExecution.findById(input.executionId).lean()) as Stored;
     expect(stored?.explanation).toBeNull();
   });
 

@@ -131,8 +131,8 @@ describe('note routes: Explain', () => {
     });
   });
 
-  it('refuses a share viewer', async () => {
-    mockViewer.current = null;
+  it('refuses a signed-in share viewer', async () => {
+    mockViewer.current = { id: 'viewer' };
     mockNoteCells.assertConversationAccess.mockResolvedValue({
       conversationId: 'convo-private',
       userId: 'owner',
