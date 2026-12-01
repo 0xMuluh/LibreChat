@@ -216,6 +216,20 @@ async function copyNoteFiles(sourceThreadId, targetThreadId, { includeData = tru
   return response.json();
 }
 
+/** Split the DOIs, PMIDs and PMCIDs in a reply into papers the note's literature searches
+ * returned (`matched`) and the rest (`unmatched`). */
+async function checkCitations(threadId, text) {
+  const response = await engineFetch(
+    `${ENGINE_URL}/api/projects/${encodeURIComponent(threadId)}/citations`,
+    { method: 'POST', headers: engineHeaders(), body: JSON.stringify({ text }) },
+  );
+  if (!response.ok) {
+    throw new Error(`Engine HTTP ${response.status} checking citations`);
+  }
+  const { matched = [], unmatched = [] } = await response.json();
+  return { matched, unmatched };
+}
+
 async function signalCancel(conversationId, executionId) {
   await fetch(`${ENGINE_URL}/api/cancel`, {
     method: 'POST',
@@ -226,6 +240,7 @@ async function signalCancel(conversationId, executionId) {
 
 module.exports = {
   signalCancel,
+  checkCitations,
   copyNoteFiles,
   noteHasDataFile,
   uploadNoteDataFile,

@@ -1,5 +1,5 @@
 /** Tools that act on the note the request comes from. */
-const NOTE_BOUND_TOOLS = new Set(['execute_r_cell', 'search_bioc_books']);
+const NOTE_BOUND_TOOLS = new Set(['execute_r_cell', 'search_bioc_books', 'search_literature']);
 
 /** Bind these tools to the authenticated host conversation, never a model-selected thread. */
 export function bindNoteThread<T extends object>(
