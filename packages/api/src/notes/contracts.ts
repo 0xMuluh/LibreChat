@@ -63,6 +63,34 @@ export interface Execution {
   bookRefs?: Record<string, unknown> | null;
   /** The run wrote more files than the engine lists; only the first ones are artifacts. */
   filesTruncated?: boolean;
+  /** The cell's analysis decisions, made on request (Explain); cleared by a new run. */
+  explanation?: Explanation | null;
+}
+/** A book section that uses a function a decision rests on. */
+export interface ExplainBook {
+  label: string;
+  url: string;
+}
+/** One analysis decision in a cell, tied to the code lines that make it. */
+export interface ExplainRow {
+  decision: string;
+  firstLine: number;
+  lastLine: number;
+  /** Functions called on those lines that make the decision, checked against the code. */
+  functions: string[];
+  /** The assumption or alternative to check; empty when there is none. */
+  check: string;
+  /** From the cell's book references, never from the model. */
+  books: ExplainBook[];
+  /** `flag` rows come from OmicsBase's own checks, `model` rows from the model call. */
+  source: 'model' | 'flag';
+}
+export interface Explanation {
+  rows: ExplainRow[];
+  /** Model rows left out because their lines do not call the functions they name. */
+  dropped: number;
+  model: string;
+  createdAt: Date;
 }
 export interface EventPayload {
   error?: string | null;

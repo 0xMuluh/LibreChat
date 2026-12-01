@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useId, useEffect, useRef } from 'react';
 import { TooltipAnchor } from '@librechat/client';
 import { Terminal, Table as TableIcon, Image as ImageIcon, Download, XCircle } from 'lucide-react';
 import type { useRCell } from './useRCell';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import { TERMINAL_STATUSES } from '~/data-provider/Notes/notesCellsApi';
+import { useExplain, ExplainButton, ExplainPanel } from './Explain';
 import { useDownload } from './useDownload';
 import { useLocalize } from '~/hooks';
 import { BookRefs } from './BookRefs';
@@ -16,6 +17,9 @@ type OutputProps = Pick<
 > & {
   /** Why a run ended early (stopped, cancelled, interrupted), shown above its output. */
   endingNotice?: string | null;
+  conversationId?: string | null;
+  /** The owner may ask for an explanation; a share viewer only sees a stored one. */
+  canExplain?: boolean;
 };
 
 /** Lines of console shown while the cell is still running. */
@@ -28,8 +32,12 @@ export function Output({
   authPlotUrls,
   tables,
   endingNotice,
+  conversationId,
+  canExplain = false,
 }: OutputProps) {
   const localize = useLocalize();
+  const explain = useExplain(conversationId, execution, canExplain);
+  const explainId = useId();
   const { download, pending } = useDownload();
   const isRunning = !!execution && !TERMINAL_STATUSES.has(execution.status);
   const consoleText = stdout ? String(stdout).trim() : '';
@@ -181,7 +189,13 @@ export function Output({
           )}
 
           <Files files={files} truncated={execution?.filesTruncated} />
-          <BookRefs bookRefs={execution?.bookRefs} />
+          <BookRefs
+            bookRefs={execution?.bookRefs}
+            action={
+              explain.available ? <ExplainButton state={explain} panelId={explainId} /> : null
+            }
+          />
+          <ExplainPanel state={explain} id={explainId} />
         </div>
       )}
     </>

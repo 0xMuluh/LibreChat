@@ -93,6 +93,7 @@ export function serializeExecution(
     rStartedAt: exec.rStartedAt ?? null,
     bookRefs: exec.bookRefs ?? null,
     filesTruncated: exec.filesTruncated === true,
+    explanation: exec.explanation ?? null,
     serverNow: new Date(),
     createdAt: exec.createdAt,
     updatedAt: exec.updatedAt,
