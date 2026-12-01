@@ -254,9 +254,9 @@ describe('createExplainer', () => {
   });
 
   it('refuses a run without analysis, and a user without balance, before any call', async () => {
-    await expect(
-      explainer().explainExecution(await run({ bookRefs: null })),
-    ).rejects.toMatchObject({ code: 'not_explainable', status: 409 });
+    await expect(explainer().explainExecution(await run({ bookRefs: null }))).rejects.toMatchObject(
+      { code: 'not_explainable', status: 409 },
+    );
     await expect(
       explainer().explainExecution(await run({ status: 'failed', error: 'boom' })),
     ).rejects.toMatchObject({ code: 'not_explainable' });

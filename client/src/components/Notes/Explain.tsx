@@ -34,9 +34,7 @@ export function useExplain(
   canExplain: boolean,
 ) {
   const id = execution?.id ?? null;
-  const [fetched, setFetched] = useState<{ id: string; explanation: NoteExplanation } | null>(
-    null,
-  );
+  const [fetched, setFetched] = useState<{ id: string; explanation: NoteExplanation } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ id: string; code: NoteExplainErrorCode } | null>(null);

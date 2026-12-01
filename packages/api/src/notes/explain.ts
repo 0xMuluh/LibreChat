@@ -457,7 +457,11 @@ export function createAnthropicCompletion(
   };
 }
 
-export function createExplainer(deps: ExplainDependencies) {
+export interface Explainer {
+  explainExecution: (input: ExplainInput) => Promise<Explanation>;
+}
+
+export function createExplainer(deps: ExplainDependencies): Explainer {
   const { NoteCellExecution, NoteCellRevision } = deps.models;
   const now = deps.now ?? (() => new Date());
 
