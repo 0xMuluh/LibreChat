@@ -39,6 +39,7 @@ export default function RCell(props: RCellBlockProps) {
   const conversationId = noteConversationId(messageConvoId, share);
   const { isAgentGenerated } = props;
   const {
+    superseded,
     handleSelectHistory,
     code,
     isEditing,
@@ -102,6 +103,10 @@ export default function RCell(props: RCellBlockProps) {
     }
     return 'border-border-light bg-surface-secondary/60 dark:border-border-heavy dark:bg-surface-secondary/30';
   }, [isActive, execStatus]);
+
+  if (superseded) {
+    return null;
+  }
 
   return (
     <div

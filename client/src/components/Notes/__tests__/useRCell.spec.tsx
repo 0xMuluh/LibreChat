@@ -279,6 +279,23 @@ describe('useRCell: the code shown is the code that runs', () => {
     expect(api.getExecution).toHaveBeenCalledWith('convo1', 'c1', 'e2');
     expect(result.current.code).toBe(editedCode);
     expect(result.current.execution?.id).toBe('e2');
+    expect(result.current.superseded).toBe(false);
+  });
+
+  it('draws nothing for a tool call whose cell the agent reran from a later call', async () => {
+    api.createOrFindCell.mockResolvedValue({
+      ...storedCell(2, editedCode),
+      blockKey: 'tool-call_2',
+      latestExecutionId: 'e2',
+    });
+
+    const { result } = reloadedAgentCell();
+    await tick();
+
+    expect(result.current.superseded).toBe(true);
+    expect(result.current.isBootstrapping).toBe(false);
+    expect(api.getExecution).not.toHaveBeenCalled();
+    expect(api.listExecutions).not.toHaveBeenCalled();
   });
 });
 
@@ -357,6 +374,20 @@ describe('useRCell: a shared note shows what the owner sees', () => {
     await tick();
     expect(api.getExecution).toHaveBeenCalledWith('share1', 'c1', 'e2');
     expect(result.current.execution?.status).toBe('completed');
+  });
+
+  it('draws nothing for an earlier tool call of a cell the agent reran', async () => {
+    const rerun = execution({ id: 'e2', revisionId: 'r2', status: 'completed' });
+    api.getCell.mockResolvedValue({
+      ...sharedCell(2, editedCode, rerun),
+      blockKey: 'tool-call_2',
+    });
+
+    const { result } = sharedAgentCell();
+    await tick();
+
+    expect(result.current.superseded).toBe(true);
+    expect(result.current.execution).toBeNull();
   });
 
   it('shows the tool output when the cell cannot be read', async () => {
