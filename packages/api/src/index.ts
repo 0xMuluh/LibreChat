@@ -157,6 +157,7 @@ export type * from './types';
 export { createNoteAgentLifecycle, buildNoteArtifacts } from './notes/agent';
 
 export { createNoteService } from './notes/service';
+export { createExplainer, createAnthropicCompletion, ExplainError } from './notes/explain';
 export type { NoteShareScope } from './notes/service';
 export { collectCellRefs, cellRefsFilter } from './notes/shareScope';
 

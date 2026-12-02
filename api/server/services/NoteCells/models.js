@@ -54,6 +54,7 @@ const noteCellExecutionSchema = new mongoose.Schema(
     rStartedAt: { type: Date, default: null },
     bookRefs: { type: mongoose.Schema.Types.Mixed, default: null },
     filesTruncated: { type: Boolean, default: false },
+    explanation: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

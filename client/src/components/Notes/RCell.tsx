@@ -400,6 +400,8 @@ export default function RCell(props: RCellBlockProps) {
         authPlotUrls={authPlotUrls}
         tables={tables}
         endingNotice={endingNotice(execution, localize)}
+        conversationId={conversationId}
+        canExplain={!isSharedConvo}
       />
     </div>
   );

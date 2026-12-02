@@ -18,6 +18,8 @@ jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
 });
 jest.mock('~/server/middleware/canAccessSharedNote', () => (_req, _res, next) => next());
 jest.mock('~/server/services/NoteCells/service', () => mockNoteCells);
+jest.mock('~/server/middleware/config/app', () => (_req, _res, next) => next());
+jest.mock('~/server/services/NoteCells/explain', () => ({ explainExecution: jest.fn() }));
 
 const storedCell = () => ({
   id: 'c1',
@@ -92,5 +94,67 @@ describe('note routes: cells read through a share', () => {
     const res = await request(app).get('/api/notes/convo-private/cells/c1').expect(200);
 
     expect(res.body.conversationId).toBe('convo-private');
+  });
+});
+
+describe('note routes: Explain', () => {
+  const { ExplainError } = require('@librechat/api');
+  const { explainExecution } = require('~/server/services/NoteCells/explain');
+  const url = '/api/notes/convo-private/cells/c1/executions/e2/explain';
+  let app;
+
+  beforeAll(() => {
+    app = express();
+    app.use('/api/notes', require('../notes'));
+  });
+
+  beforeEach(() => {
+    explainExecution.mockReset();
+    mockViewer.current = { id: 'owner' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'convo-private',
+      userId: 'owner',
+    });
+  });
+
+  it("explains the owner's run", async () => {
+    explainExecution.mockResolvedValue({ rows: [], dropped: 0, model: 'm' });
+
+    const res = await request(app).post(url).expect(200);
+
+    expect(res.body.model).toBe('m');
+    expect(explainExecution).toHaveBeenCalledWith(expect.anything(), {
+      conversationId: 'convo-private',
+      userId: 'owner',
+      cellId: 'c1',
+      executionId: 'e2',
+    });
+  });
+
+  it('refuses a signed-in share viewer', async () => {
+    mockViewer.current = { id: 'viewer' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'convo-private',
+      userId: 'owner',
+      isShared: true,
+    });
+    mockNoteCells.getShareScope.mockResolvedValue({ cellIds: new Set(['c1']), includeFiles: true });
+
+    await request(app).post('/api/notes/share1/cells/c1/executions/e2/explain').expect(403);
+
+    expect(explainExecution).not.toHaveBeenCalled();
+  });
+
+  it('answers an Explain failure with its status and code', async () => {
+    explainExecution.mockRejectedValue(
+      new ExplainError('Not enough balance to explain this cell', 402, 'no_balance'),
+    );
+
+    const res = await request(app).post(url).expect(402);
+
+    expect(res.body).toEqual({
+      error: 'Not enough balance to explain this cell',
+      code: 'no_balance',
+    });
   });
 });

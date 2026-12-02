@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { TooltipAnchor } from '@librechat/client';
+import type { ReactNode } from 'react';
 import type { NoteBookRef, NoteBookRefs } from '~/data-provider/Notes/notesCellsApi';
 import { stickerUrl } from './stickers';
 import { useLocalize } from '~/hooks';
@@ -34,7 +35,14 @@ function SectionLink({ bookRef, withHeading }: { bookRef: NoteBookRef; withHeadi
 }
 
 /** One muted line under a cell's output: where the books use its analysis functions. */
-export function BookRefs({ bookRefs }: { bookRefs?: NoteBookRefs | null }) {
+export function BookRefs({
+  bookRefs,
+  action,
+}: {
+  bookRefs?: NoteBookRefs | null;
+  /** Shown at the end of the line, e.g. the Explain action. */
+  action?: ReactNode;
+}) {
   const localize = useLocalize();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
@@ -117,6 +125,7 @@ export function BookRefs({ bookRefs }: { bookRefs?: NoteBookRefs | null }) {
             />
           </button>
         )}
+        {action}
       </div>
       {hasDetails && open && (
         <div id={detailsId} className="mt-1 space-y-0.5">
