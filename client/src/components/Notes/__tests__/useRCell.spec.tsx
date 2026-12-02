@@ -1,9 +1,12 @@
+import { AxiosError } from 'axios';
 import { act, renderHook } from '@testing-library/react';
+import type { AxiosResponse } from 'axios';
 import type { NoteCell, NoteCellExecution } from '~/data-provider/Notes/notesCellsApi';
 import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 import { useRCell } from '../useRCell';
 
-jest.mock('@librechat/client', () => ({ useToastContext: () => ({ showToast: jest.fn() }) }));
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({ useToastContext: () => ({ showToast: mockShowToast }) }));
 const mockShareContext = { isSharedConvo: false };
 jest.mock('~/Providers', () => ({ useShareContext: () => mockShareContext }));
 jest.mock('~/data-provider/Notes/notesCellsApi', () => ({
@@ -399,5 +402,68 @@ describe('useRCell: a shared note shows what the owner sees', () => {
     expect(result.current.code).toBe(toolCode);
     expect(result.current.execution?.id).toBe('e1');
     expect(result.current.execution?.markdown).toBe('[cell_id: "c1"]\nrichness 12');
+  });
+});
+
+describe('useRCell: a card binds only in its own note', () => {
+  const storedCell: NoteCell = { id: 'c1', conversationId: 'convo1', blockKey: 'tool-call_1' };
+  const card = (conversationId: string) =>
+    renderHook(
+      ({ convo }) =>
+        useRCell(
+          { initialCode: 'x', isAgentGenerated: true, blockKey: 'tool-call_1', cellId: 'c1' },
+          convo,
+          'msg1',
+        ),
+      { initialProps: { convo: conversationId } },
+    );
+
+  it('stays in its note while the page switches to another note', async () => {
+    api.createOrFindCell.mockResolvedValue(storedCell);
+
+    const { result, rerender } = card('convo1');
+    await tick();
+    rerender({ convo: 'convo2' });
+    await tick();
+
+    expect(api.createOrFindCell).toHaveBeenCalledTimes(1);
+    expect(api.createOrFindCell).toHaveBeenCalledWith('convo1', expect.anything());
+    expect(result.current.cellId).toBe('c1');
+  });
+
+  it('binds once a new note is saved', async () => {
+    api.createOrFindCell.mockResolvedValue(storedCell);
+
+    const { rerender } = card('new');
+    await tick();
+    expect(api.createOrFindCell).not.toHaveBeenCalled();
+
+    rerender({ convo: 'convo1' });
+    await tick();
+    expect(api.createOrFindCell).toHaveBeenCalledWith('convo1', expect.anything());
+  });
+
+  it("says nothing when the server refuses another note's message", async () => {
+    api.createOrFindCell.mockRejectedValue(
+      new AxiosError('conflict', undefined, undefined, undefined, {
+        status: 409,
+        data: { code: 'message_in_other_note' },
+      } as AxiosResponse),
+    );
+
+    const { result } = card('convo2');
+    await tick();
+
+    expect(mockShowToast).not.toHaveBeenCalled();
+    expect(result.current.isBootstrapping).toBe(false);
+  });
+
+  it('still warns when binding fails otherwise', async () => {
+    api.createOrFindCell.mockRejectedValue(new Error('Network Error'));
+
+    card('convo1');
+    await tick();
+
+    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ status: 'warning' }));
   });
 });

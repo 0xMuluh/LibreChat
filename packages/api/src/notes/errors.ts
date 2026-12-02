@@ -2,6 +2,8 @@ export class NoteError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** A stable code the client may act on; the note routes send it with the error. */
+    public code?: string,
   ) {
     super(message);
   }

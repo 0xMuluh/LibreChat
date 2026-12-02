@@ -416,3 +416,56 @@ test('a share scope holds only the cells its messages reference', async () => {
   expect(scope?.includeFiles).toBe(false);
   expect(await sharing.getShareScope('gone')).toBeNull();
 });
+
+describe("findOrCreateCell: a cell belongs to its message's note", () => {
+  const saved: Record<string, string> = { 'msg-a': 'note-a' };
+  const getMessageConversation = jest.fn(async (messageId: string) => saved[messageId] ?? null);
+  const guarded = createNoteService({
+    models,
+    getConversationModel: () => undefined,
+    getMessageConversation,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+  });
+  const create = (conversationId: string, messageId: string) =>
+    guarded.findOrCreateCell({
+      conversationId,
+      userId: 'alice',
+      messageId,
+      blockKey: 'tool-call_1',
+      content: 'x',
+    });
+
+  it("refuses a cell for another note's message and creates nothing", async () => {
+    await expect(create('note-b', 'msg-a')).rejects.toMatchObject({
+      status: 409,
+      code: 'message_in_other_note',
+    });
+    expect(getMessageConversation).toHaveBeenCalledWith('msg-a', 'alice');
+    expect(await models.NoteCell.countDocuments({})).toBe(0);
+    expect(await models.NoteCellRevision.countDocuments({})).toBe(0);
+  });
+
+  it("creates the cell in the message's own note", async () => {
+    const cell = await create('note-a', 'msg-a');
+    expect(cell.conversationId).toBe('note-a');
+  });
+
+  it('creates the cell for a message not saved yet', async () => {
+    const cell = await create('note-b', 'msg-streaming');
+    expect(cell.conversationId).toBe('note-b');
+  });
+
+  it('finds an existing cell without looking the message up', async () => {
+    const cell = await create('note-a', 'msg-a');
+    getMessageConversation.mockClear();
+
+    const same = await create('note-a', 'msg-a');
+
+    expect(same.id).toBe(cell.id);
+    expect(getMessageConversation).not.toHaveBeenCalled();
+  });
+});

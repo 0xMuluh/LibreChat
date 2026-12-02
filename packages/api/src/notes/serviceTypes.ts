@@ -31,6 +31,8 @@ export interface NoteDependencies {
     snapshotFiles?: boolean;
     messages: Array<{ text?: string | null; content?: unknown }>;
   } | null>;
+  /** The conversation a user's saved message belongs to; null when no such message is saved. */
+  getMessageConversation?: (messageId: string, userId: string) => Promise<string | null>;
   bridgeConversationFiles: (conversationId: string, userId: string) => Promise<void>;
   /** Starts the cell on the engine and returns at once. */
   startExecution: (input: NoteEngineStartInput) => Promise<{ phase?: Phase }>;

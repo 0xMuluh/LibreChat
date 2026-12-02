@@ -6,7 +6,7 @@ import {
   serializeExecution,
   serializeArtifact,
 } from './serialization';
-import type { NoteModels, CellInput, RevisionInput } from './serviceTypes';
+import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './serviceTypes';
 
 import type { SerializedCell, SerializedRevision } from './serialization';
 export interface CellStore {
@@ -27,7 +27,10 @@ export interface CellStore {
   ): Promise<SerializedCell>;
   appendRevision(input: RevisionInput): Promise<SerializedRevision>;
 }
-export function createCellStore(models: NoteModels): CellStore {
+export function createCellStore(
+  models: NoteModels,
+  getMessageConversation?: NoteDependencies['getMessageConversation'],
+): CellStore {
   const { NoteCell, NoteCellRevision, NoteCellExecution, NoteExecutionArtifact } = models;
   async function createCell({
     conversationId,
@@ -91,6 +94,15 @@ export function createCellStore(models: NoteModels): CellStore {
           ? await NoteCellRevision.findById(existing.latestRevisionId)
           : null;
         return serializeCell(existing, revision);
+      }
+    }
+
+    // A page switching notes renders the old note's cards under the new note's id for a moment.
+    // A message not saved yet (a reply still streaming) may still get its cell.
+    if (messageId && getMessageConversation) {
+      const owner = await getMessageConversation(messageId, userId);
+      if (owner && owner !== conversationId) {
+        throw new NoteError('The message belongs to another note', 409, 'message_in_other_note');
       }
     }
 
