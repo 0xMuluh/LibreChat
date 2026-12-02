@@ -65,6 +65,10 @@ export function useRCell(
   // revision, not the tool call's code, is what the cell shows and runs.
   const hasSavedRevision = useRef(false);
   const [userEdited, setUserEdited] = useState(false);
+  // The agent reran this cell from a later tool call, whose card shows it; this card draws nothing.
+  const [superseded, setSuperseded] = useState(false);
+  const rerunLater = (cell: NoteCell) =>
+    isAgentGenerated && !!blockKeyProp && !!cell.blockKey && cell.blockKey !== blockKeyProp;
 
   const isDirty = userEdited && code !== savedCode;
   const execStatus = execution?.status ?? null;
@@ -196,6 +200,10 @@ export function useRCell(
             if (cancelled) {
               return;
             }
+            if (rerunLater(shared)) {
+              setSuperseded(true);
+              return;
+            }
             hasSavedRevision.current = holdsSavedRevision(shared);
             if (hasSavedRevision.current) {
               const saved = (shared.revision?.content ?? '').trim();
@@ -303,6 +311,10 @@ export function useRCell(
           cellId: cellIdProp || metaFromOutput.cellId || cellId || undefined,
         });
         if (cancelled) {
+          return;
+        }
+        if (rerunLater(cell)) {
+          setSuperseded(true);
           return;
         }
         setCellId(cell.id);
@@ -463,6 +475,7 @@ export function useRCell(
   );
 
   return {
+    superseded,
     handleSelectHistory,
     code,
     isEditing,
