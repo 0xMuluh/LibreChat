@@ -160,7 +160,7 @@ export function multipleTestingNote(code: string, output: string): string {
   const names = functions.map((name) => `${name}()`).join(', ');
   return (
     `\n\nMultiple testing: this cell gives several p-values from ${names} and none is adjusted. ` +
-    'Adjust them (e.g. p.adjust(method = "BH")) and rerun the cell with its cell_id, ' +
-    'or say in your reply why no correction is needed.'
+    'Adjust them (e.g. p.adjust(method = "BH")) and rerun the cell with its cell_id and its ' +
+    'updated choices, or say in your reply why no correction is needed.'
   );
 }

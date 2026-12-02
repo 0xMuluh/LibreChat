@@ -40,7 +40,7 @@ describe('multipleTestingNote', () => {
   it('tells the agent what to do, and says nothing when there is nothing to correct', () => {
     const note = multipleTestingNote('t.test(a)\nt.test(b)', '');
     expect(note).toContain('several p-values from t.test()');
-    expect(note).toContain('rerun the cell with its cell_id');
+    expect(note).toContain('rerun the cell with its cell_id and its updated choices');
     expect(multipleTestingNote('t.test(a)', '')).toBe('');
   });
 });
