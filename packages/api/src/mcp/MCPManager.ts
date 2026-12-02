@@ -1598,6 +1598,7 @@ Please follow these instructions when using tools from the respective MCP server
       const text = await this.agentCellRunner({
         conversationId: requestBody?.conversationId ?? '',
         code: String(toolArguments?.code ?? ''),
+        choices: toolArguments?.choices == null ? undefined : String(toolArguments.choices),
         cellId: toolArguments?.cell_id == null ? undefined : String(toolArguments.cell_id),
         toolCallId,
         signal: options?.signal,

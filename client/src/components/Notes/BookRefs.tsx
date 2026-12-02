@@ -34,26 +34,29 @@ function SectionLink({ bookRef, withHeading }: { bookRef: NoteBookRef; withHeadi
   );
 }
 
+const rowClass = 'text-text-tertiary text-2xs mt-2.5';
+
 /** One muted line under a cell's output: where the books use its analysis functions. */
 export function BookRefs({
   bookRefs,
   action,
 }: {
   bookRefs?: NoteBookRefs | null;
-  /** Shown at the end of the line, e.g. the Explain action. */
+  /** Shown at the end of the line, or alone when the cell has no book line: Explain. */
   action?: ReactNode;
 }) {
   const localize = useLocalize();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
 
+  const alone = action ? <div className={rowClass}>{action}</div> : null;
   if (!bookRefs) {
-    return null;
+    return alone;
   }
   const { refs, missing, book_versions: versions } = bookRefs;
   const shown = bookRefs.status === 'from_book' ? bookRefs.shown : null;
   if (!shown && missing.length === 0) {
-    return null;
+    return alone;
   }
 
   const others = refs.filter(
@@ -80,7 +83,7 @@ export function BookRefs({
     : '';
 
   return (
-    <div className="text-text-tertiary text-2xs mt-2.5" data-testid="note-cell-book-refs">
+    <div className={rowClass} data-testid="note-cell-book-refs">
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         {shown ? (
           <>
@@ -125,7 +128,12 @@ export function BookRefs({
             />
           </button>
         )}
-        {action}
+        {action && (
+          <>
+            <span aria-hidden="true">·</span>
+            {action}
+          </>
+        )}
       </div>
       {hasDetails && open && (
         <div id={detailsId} className="mt-1 space-y-0.5">

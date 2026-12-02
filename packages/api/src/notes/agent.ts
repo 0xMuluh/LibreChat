@@ -14,6 +14,7 @@ import type {
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { createEventStore } from './events';
+import { multipleTestingNote } from './multipleTesting';
 export type { NoteEngineResult } from './contracts';
 
 function decodePath(path: string | null): string | null {
@@ -146,6 +147,8 @@ interface AgentLifecycle {
     targetCellId?: string,
     /** Key the page already computes for the cell's card, so the card finds the run. */
     blockKey?: string,
+    /** The agent's account of the analysis choices in the code. */
+    choices?: string,
   ): Promise<AgentCellIds>;
   finish(
     conversationId: string,
@@ -170,6 +173,7 @@ export function createNoteAgentLifecycle(models: {
       timeoutSeconds = 600,
       targetCellId?: string,
       blockKey?: string,
+      choices?: string,
     ): Promise<AgentCellIds> {
       let cellId: Types.ObjectId;
       let revisionNumber = 1;
@@ -203,6 +207,7 @@ export function createNoteAgentLifecycle(models: {
 
       const revisionId = new Types.ObjectId();
       const executionId = new Types.ObjectId();
+      const savedChoices = choices?.trim() || null;
       await models.NoteCellRevision.create({
         _id: revisionId,
         cellId,
@@ -210,6 +215,7 @@ export function createNoteAgentLifecycle(models: {
         user,
         revision: revisionNumber,
         content,
+        choices: savedChoices,
       });
       await models.NoteCellExecution.create({
         _id: executionId,
@@ -219,6 +225,7 @@ export function createNoteAgentLifecycle(models: {
         user,
         status: 'running',
         attempt: attemptNumber,
+        choices: savedChoices,
         timeoutSeconds,
         startedAt: new Date(),
       });
@@ -309,6 +316,8 @@ export function createNoteAgentLifecycle(models: {
 export type AgentCellRunner = (input: {
   conversationId: string;
   code: string;
+  /** The agent's account of the analysis choices in the code, shown by the cell's Explain. */
+  choices?: string;
   cellId?: string;
   /** Id of the agent's tool call; the page keys the cell's card on it. */
   toolCallId?: string;
@@ -397,14 +406,25 @@ export function createAgentCellRunner(deps: {
         })
         .catch(() => ({ status: 'failed' as Status })));
     }
+    const check =
+      status === 'completed'
+        ? multipleTestingNote(code, `${result.markdown ?? ''}\n${result.stdout ?? ''}`)
+        : '';
     return (
       `<!-- noteCell cellId=${ids.cellId} executionId=${ids.executionId} status=${status} -->\n` +
       `[cell_id: "${ids.cellId}"]\n${labelEngineFiles(result.markdown ?? '')}` +
-      `${savedFilesLine(result)}${warning}`
+      `${savedFilesLine(result)}${warning}${check}`
     );
   }
 
-  return async function runAgentCell({ conversationId, code, cellId, toolCallId, signal }) {
+  return async function runAgentCell({
+    conversationId,
+    code,
+    choices,
+    cellId,
+    toolCallId,
+    signal,
+  }) {
     let ids: AgentCellIds;
     let user: string;
     try {
@@ -420,6 +440,7 @@ export function createAgentCellRunner(deps: {
         AGENT_CELL_TIMEOUT_SECONDS,
         cellId?.trim() || undefined,
         toolCallId ? `tool-${toolCallId}` : undefined,
+        choices,
       );
     } catch (error) {
       return `Could not save the code cell; R was not executed: ${(error as Error).message}`;

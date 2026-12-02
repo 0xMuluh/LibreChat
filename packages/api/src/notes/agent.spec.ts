@@ -392,6 +392,26 @@ describe('agent cells run through OmicsBase', () => {
     expect(execution.filesTruncated).toBe(true);
   });
 
+  test('stores the analysis choices with the code, and tells the agent of unadjusted p-values', async () => {
+    engineReturns({ success: true, markdown: 'p = 0.01, 0.20' });
+    const code = 'p <- sapply(genera, function(g) wilcox.test(x[g, ] ~ group)$p.value)';
+    const choices = 'A Wilcoxon test per genus ([OMA › Differential abundance](https://oma/daa)).';
+    const text = await run({ conversationId: 'note', code, choices: ` ${choices} ` });
+    const revision = await models.NoteCellRevision.findOne({ conversationId: 'note' });
+    const execution = await models.NoteCellExecution.findOne({ conversationId: 'note' });
+    expect(revision.choices).toBe(choices);
+    expect(execution.choices).toBe(choices);
+    expect(text).toContain('several p-values from wilcox.test() and none is adjusted');
+  });
+
+  test('says nothing of p-values for a run that did not complete', async () => {
+    engineReturns({ success: false, error: 'boom', markdown: 'Error: boom' });
+    const text = await run({ conversationId: 'note', code: 't.test(a)\nt.test(b)' });
+    const revision = await models.NoteCellRevision.findOne({ conversationId: 'note' });
+    expect(revision.choices).toBeNull();
+    expect(text).not.toContain('Multiple testing');
+  });
+
   test('names plots for the agent instead of giving it engine URLs it would link', async () => {
     const plot =
       'https://omicsbase.utu.fi/omics-engine/projects/note/runs/cell_a/plots/plot_001.png';

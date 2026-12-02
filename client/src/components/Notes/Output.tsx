@@ -17,9 +17,6 @@ type OutputProps = Pick<
 > & {
   /** Why a run ended early (stopped, cancelled, interrupted), shown above its output. */
   endingNotice?: string | null;
-  conversationId?: string | null;
-  /** The owner may ask for an explanation; a share viewer only sees a stored one. */
-  canExplain?: boolean;
 };
 
 /** Lines of console shown while the cell is still running. */
@@ -32,11 +29,9 @@ export function Output({
   authPlotUrls,
   tables,
   endingNotice,
-  conversationId,
-  canExplain = false,
 }: OutputProps) {
   const localize = useLocalize();
-  const explain = useExplain(conversationId, execution, canExplain);
+  const explain = useExplain(execution);
   const explainId = useId();
   const { download, pending } = useDownload();
   const isRunning = !!execution && !TERMINAL_STATUSES.has(execution.status);
@@ -191,9 +186,7 @@ export function Output({
           <Files files={files} truncated={execution?.filesTruncated} />
           <BookRefs
             bookRefs={execution?.bookRefs}
-            action={
-              explain.available ? <ExplainButton state={explain} panelId={explainId} /> : null
-            }
+            action={explain.choices ? <ExplainButton state={explain} panelId={explainId} /> : null}
           />
           <ExplainPanel state={explain} id={explainId} />
         </div>

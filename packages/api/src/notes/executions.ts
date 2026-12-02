@@ -82,6 +82,7 @@ export function createExecutionStore(
       user: userId,
       attempt,
       status: 'queued',
+      choices: revision.choices ?? null,
       timeoutSeconds,
     });
 
