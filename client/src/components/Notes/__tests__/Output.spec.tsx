@@ -61,3 +61,55 @@ describe('Output table download', () => {
     expect(triggerDownload).not.toHaveBeenCalled();
   });
 });
+
+describe('Output console', () => {
+  const text = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
+  const run = (status: 'completed' | 'running') => ({
+    id: 'e1',
+    cellId: 'c1',
+    revisionId: 'r1',
+    attempt: 1,
+    status,
+    timeoutSeconds: 600,
+  });
+  const show = (stdout: string, status: 'completed' | 'running' = 'completed') =>
+    render(
+      <Output
+        execution={run(status)}
+        stdout={stdout}
+        executionError={null}
+        authPlotUrls={[]}
+        tables={[]}
+      />,
+    );
+  const consoleText = () => screen.getByTestId('note-cell-console').textContent ?? '';
+
+  it('opens a long console 20 lines at first, then 200 more at a time, all, or back to 20', () => {
+    show(text(250));
+    expect(consoleText()).toContain('line 20');
+    expect(consoleText()).not.toContain('line 21');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 200 more lines' }));
+    expect(consoleText()).toContain('line 220');
+    expect(consoleText()).not.toContain('line 221');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 250 lines' }));
+    expect(consoleText()).toContain('line 250');
+    expect(screen.queryByRole('button', { name: /more lines/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(consoleText()).not.toContain('line 21');
+  });
+
+  it('shows short output whole, and the last 40 lines while the cell runs', () => {
+    const { unmount } = show(text(12));
+    expect(consoleText()).toContain('line 12');
+    expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+    unmount();
+
+    show(text(100), 'running');
+    expect(consoleText()).toContain('line 100');
+    expect(consoleText()).not.toContain('line 60\n');
+    expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+  });
+});
