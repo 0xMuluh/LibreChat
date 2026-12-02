@@ -1,6 +1,14 @@
-import { useId, useEffect, useRef } from 'react';
+import { useId, useState, useEffect, useRef } from 'react';
 import { TooltipAnchor } from '@librechat/client';
-import { Terminal, Table as TableIcon, Image as ImageIcon, Download, XCircle } from 'lucide-react';
+import {
+  Terminal,
+  Table as TableIcon,
+  Image as ImageIcon,
+  Download,
+  XCircle,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import type { useRCell } from './useRCell';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import { TERMINAL_STATUSES } from '~/data-provider/Notes/notesCellsApi';
@@ -21,6 +29,13 @@ type OutputProps = Pick<
 
 /** Lines of console shown while the cell is still running. */
 const LIVE_CONSOLE_LINES = 40;
+/** Lines of a finished run's console shown at first. */
+const CONSOLE_LINES = 20;
+/** Lines each "Show more" adds. */
+const CONSOLE_STEP = 200;
+
+const moreClass =
+  'hover:text-text-primary focus-visible:outline-border-heavy inline-flex items-center gap-1 rounded focus-visible:outline focus-visible:outline-1';
 
 export function Output({
   execution,
@@ -36,9 +51,18 @@ export function Output({
   const { download, pending } = useDownload();
   const isRunning = !!execution && !TERMINAL_STATUSES.has(execution.status);
   const consoleText = stdout ? String(stdout).trim() : '';
+  const lines = consoleText ? consoleText.split('\n') : [];
+  const consoleId = useId();
+  // How much of a finished run's console is open, kept per run.
+  const [view, setView] = useState<{ id: string | null; limit: number } | null>(null);
+  const runId = execution?.id ?? null;
+  const limit = view && view.id === runId ? view.limit : CONSOLE_LINES;
+  const showLines = (next: number) => setView({ id: runId, limit: next });
   const shownConsole = isRunning
-    ? consoleText.split('\n').slice(-LIVE_CONSOLE_LINES).join('\n')
-    : consoleText;
+    ? lines.slice(-LIVE_CONSOLE_LINES).join('\n')
+    : lines.slice(0, limit).join('\n');
+  const hidden = isRunning ? 0 : Math.max(0, lines.length - limit);
+  const expandable = !isRunning && lines.length > CONSOLE_LINES;
   const consoleRef = useRef<HTMLDivElement>(null);
   const files = (execution?.artifacts ?? []).filter(
     (artifact) => artifact.artifactType === 'file' && artifact.contentUrl,
@@ -87,6 +111,7 @@ export function Output({
           {shownConsole && (
             <div
               ref={consoleRef}
+              id={consoleId}
               data-testid="note-cell-console"
               className={cn(
                 'text-status-success-border dark:text-status-success mb-2.5 overflow-x-auto rounded-lg bg-black/90 p-3 font-mono text-xs',
@@ -94,6 +119,43 @@ export function Output({
               )}
             >
               <pre className="whitespace-pre-wrap">{shownConsole}</pre>
+            </div>
+          )}
+
+          {expandable && (
+            <div className="text-text-secondary text-2xs -mt-1.5 mb-2.5 flex flex-wrap items-center gap-x-3">
+              {hidden > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => showLines(limit + CONSOLE_STEP)}
+                    aria-controls={consoleId}
+                    className={moreClass}
+                  >
+                    <ChevronDown className="size-3" aria-hidden="true" />
+                    {localize('com_ui_note_console_more', { 0: Math.min(CONSOLE_STEP, hidden) })}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => showLines(lines.length)}
+                    aria-controls={consoleId}
+                    className={moreClass}
+                  >
+                    {localize('com_ui_note_console_all', { 0: lines.length })}
+                  </button>
+                </>
+              )}
+              {limit > CONSOLE_LINES && (
+                <button
+                  type="button"
+                  onClick={() => showLines(CONSOLE_LINES)}
+                  aria-controls={consoleId}
+                  className={moreClass}
+                >
+                  <ChevronUp className="size-3" aria-hidden="true" />
+                  {localize('com_ui_note_console_less')}
+                </button>
+              )}
             </div>
           )}
 
