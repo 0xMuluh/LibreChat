@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { createNoteService } = require('@librechat/api');
-const { getSharedLinkSource } = require('~/models');
+const { getSharedLinkSource, getMessages } = require('~/models');
 const models = require('./models');
 const {
   startExecution,
@@ -17,6 +17,13 @@ module.exports = createNoteService({
   getConversationModel: () => mongoose.models.Conversation,
   getSharedLinkModel: () => mongoose.models.SharedLink,
   getSharedLinkSource,
+  getMessageConversation: async (messageId, userId) => {
+    const [message] = await getMessages({ messageId, user: userId }, 'conversationId', {
+      sort: false,
+      limit: 1,
+    });
+    return message?.conversationId ?? null;
+  },
   startExecution,
   getExecutionStatus,
   fetchArtifactFromEngine,

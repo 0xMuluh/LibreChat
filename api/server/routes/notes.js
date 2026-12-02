@@ -1,5 +1,6 @@
 const express = require('express');
 const { pipeline } = require('stream');
+const { NoteError } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
@@ -17,7 +18,8 @@ const asyncHandler = (fn) => (req, res, next) => {
 
 function sendError(res, err) {
   const status = err.status || 500;
-  return res.status(status).json({ error: err.message || 'Internal error' });
+  const code = err instanceof NoteError ? err.code : undefined;
+  return res.status(status).json({ error: err.message || 'Internal error', ...(code && { code }) });
 }
 
 function withArtifactUrls(conversationId, cellId, executionId, payload) {

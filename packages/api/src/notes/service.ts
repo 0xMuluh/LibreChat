@@ -33,7 +33,7 @@ export interface NoteShareScope {
 }
 
 export function createNoteService(deps: NoteDependencies): NoteService {
-  const cells = createCellStore(deps.models);
+  const cells = createCellStore(deps.models, deps.getMessageConversation);
   const events = createEventStore(deps.models);
   const runner = createEngineRunner(deps, events.appendEvent);
   const agentLifecycle = createNoteAgentLifecycle(deps.models);

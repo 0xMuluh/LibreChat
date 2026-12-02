@@ -1,11 +1,13 @@
 const express = require('express');
 const request = require('supertest');
+const { NoteError } = require('@librechat/api');
 
 const mockViewer = { current: null };
 const mockNoteCells = {
   assertConversationAccess: jest.fn(),
   getCell: jest.fn(),
   getCellByBlockKey: jest.fn(),
+  findOrCreateCell: jest.fn(),
   getShareScope: jest.fn(),
   listCells: jest.fn(),
 };
@@ -92,5 +94,54 @@ describe('note routes: cells read through a share', () => {
     const res = await request(app).get('/api/notes/convo-private/cells/c1').expect(200);
 
     expect(res.body.conversationId).toBe('convo-private');
+  });
+});
+
+describe('note routes: creating a cell', () => {
+  let app;
+
+  beforeAll(() => {
+    app = express();
+    app.use(express.json());
+    app.use('/api/notes', require('../notes'));
+  });
+
+  beforeEach(() => {
+    mockViewer.current = { id: 'owner' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'convo-b',
+      userId: 'owner',
+    });
+  });
+
+  const post = () =>
+    request(app)
+      .post('/api/notes/convo-b/cells')
+      .send({ messageId: 'msg-of-a', blockKey: 'tool-call_1', content: 'x' });
+
+  it("sends the code with a refusal for another note's message", async () => {
+    mockNoteCells.findOrCreateCell.mockRejectedValue(
+      new NoteError('The message belongs to another note', 409, 'message_in_other_note'),
+    );
+
+    const res = await post().expect(409);
+
+    expect(res.body).toEqual({
+      error: 'The message belongs to another note',
+      code: 'message_in_other_note',
+    });
+    expect(mockNoteCells.findOrCreateCell).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'convo-b', messageId: 'msg-of-a' }),
+    );
+  });
+
+  it('sends no code from other errors', async () => {
+    mockNoteCells.findOrCreateCell.mockRejectedValue(
+      Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+    );
+
+    const res = await post().expect(500);
+
+    expect(res.body.code).toBeUndefined();
   });
 });

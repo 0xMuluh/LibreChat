@@ -12,6 +12,15 @@ import {
 import { parseCellMeta, parseMarkdownOutput } from './parsing';
 import { useShareContext } from '~/Providers';
 
+/** The server refused the card's cell because its message is saved in another note. */
+function inOtherNote(err: unknown): boolean {
+  return (
+    axios.isAxiosError(err) &&
+    err.response?.status === 409 &&
+    err.response.data?.code === 'message_in_other_note'
+  );
+}
+
 /** True once the cell holds a revision saved after the tool call created it. */
 function holdsSavedRevision(cell: NoteCell): boolean {
   return (cell.revision?.revision ?? 1) > 1;
@@ -69,6 +78,9 @@ export function useRCell(
   const [superseded, setSuperseded] = useState(false);
   const rerunLater = (cell: NoteCell) =>
     isAgentGenerated && !!blockKeyProp && !!cell.blockKey && cell.blockKey !== blockKeyProp;
+  // The note this card's message belongs to: the first saved note id it is drawn under. While the
+  // page switches notes, the old note's cards are drawn under the new note's id; they stay put.
+  const ownNote = useRef<{ messageId: string; conversationId: string } | null>(null);
 
   const isDirty = userEdited && code !== savedCode;
   const execStatus = execution?.status ?? null;
@@ -184,6 +196,13 @@ export function useRCell(
 
   // Bootstrap: bind durable cell
   useEffect(() => {
+    if (!isSharedConvo && messageId && conversationId && conversationId !== 'new') {
+      const own = ownNote.current;
+      if (own?.messageId === messageId && own.conversationId !== conversationId) {
+        return;
+      }
+      ownNote.current = { messageId, conversationId };
+    }
     let cancelled = false;
     async function boot() {
       if (isSharedConvo) {
@@ -356,7 +375,7 @@ export function useRCell(
           setHistory(hist.executions || []);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !inOtherNote(err)) {
           showToast({
             message: err instanceof Error ? err.message : 'Failed to bind note cell',
             status: 'warning',
