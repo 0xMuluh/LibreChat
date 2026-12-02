@@ -26,6 +26,8 @@ const noteCellRevisionSchema = new mongoose.Schema(
     revision: { type: Number, required: true },
     language: { type: String, default: 'r' },
     content: { type: String, default: '' },
+    /** The agent's account of the analysis choices in this code, with links to the books. */
+    choices: { type: String, default: null },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -53,8 +55,9 @@ const noteCellExecutionSchema = new mongoose.Schema(
     phaseStartedAt: { type: Date, default: null },
     rStartedAt: { type: Date, default: null },
     bookRefs: { type: mongoose.Schema.Types.Mixed, default: null },
+    /** Copied from the revision it ran. */
+    choices: { type: String, default: null },
     filesTruncated: { type: Boolean, default: false },
-    explanation: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

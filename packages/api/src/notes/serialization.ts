@@ -6,7 +6,7 @@ export type SerializedArtifact = Omit<
 > & { id: string; executionId: string; contentUrl: null };
 export type SerializedRevision = Pick<
   Revision,
-  'revision' | 'language' | 'content' | 'createdAt'
+  'revision' | 'language' | 'content' | 'choices' | 'createdAt'
 > & { id: string; cellId: string };
 export type SerializedExecution = Omit<
   Execution,
@@ -65,6 +65,7 @@ export function serializeRevision(rev: Revision & { _id: Identifier }): Serializ
     revision: rev.revision,
     language: rev.language,
     content: rev.content,
+    choices: rev.choices ?? null,
     createdAt: rev.createdAt,
   };
 }
@@ -92,8 +93,8 @@ export function serializeExecution(
     phaseStartedAt: exec.phaseStartedAt ?? null,
     rStartedAt: exec.rStartedAt ?? null,
     bookRefs: exec.bookRefs ?? null,
+    choices: exec.choices ?? null,
     filesTruncated: exec.filesTruncated === true,
-    explanation: exec.explanation ?? null,
     serverNow: new Date(),
     createdAt: exec.createdAt,
     updatedAt: exec.updatedAt,

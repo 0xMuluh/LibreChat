@@ -1,8 +1,8 @@
 import React, { useId } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { NoteCellExecution, NoteExplanation } from '~/data-provider/Notes/notesCellsApi';
-import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
-import { useExplain, ExplainButton, ExplainPanel } from '../Explain';
+import type { NoteCellExecution } from '~/data-provider/Notes/notesCellsApi';
+import { useExplain, inlineParts, ExplainButton, ExplainPanel } from '../Explain';
+import { BookRefs } from '../BookRefs';
 
 jest.mock('~/hooks', () => {
   const en: Record<string, string> = jest.requireActual('~/locales/en/translation.json');
@@ -22,38 +22,12 @@ jest.mock('@librechat/client', () => ({
   }) => jest.requireActual('react').cloneElement(element, { title: description }),
 }));
 
-jest.mock('~/data-provider/Notes/notesCellsApi', () => ({
-  ...jest.requireActual('~/data-provider/Notes/notesCellsApi'),
-  noteCellsApi: { explainExecution: jest.fn() },
-}));
-
-const explainExecution = noteCellsApi.explainExecution as jest.Mock;
-
-const explanation: NoteExplanation = {
-  rows: [
-    {
-      decision: 'CLR transform with pseudocount 1',
-      firstLine: 1,
-      lastLine: 1,
-      functions: ['transformAssay'],
-      check: 'Pseudocount 1 added to all counts',
-      books: [{ label: 'OMA › Transformation', url: 'https://oma/transformation' }],
-      source: 'model',
-    },
-    {
-      decision: 'No multiple-testing correction found',
-      firstLine: 3,
-      lastLine: 5,
-      functions: ['wilcox.test'],
-      check: '',
-      books: [],
-      source: 'flag',
-    },
-  ],
-  dropped: 1,
-  model: 'claude-sonnet-5-5',
-  createdAt: '2026-12-01T12:00:00Z',
-};
+const daa = 'https://bioconductor.org/books/release/OMA/pages/differential_abundance.html';
+const choices = [
+  `Age is compared with a Wilcoxon rank-sum test per genus ([OMA › Differential abundance](${daa})).`,
+  '',
+  `\`exact = FALSE\` uses the normal approximation. The p-values are adjusted with BH [OMA › Differential abundance](${daa}).`,
+].join('\n');
 
 const run = (overrides: Partial<NoteCellExecution> = {}): NoteCellExecution => ({
   id: 'e1',
@@ -62,74 +36,64 @@ const run = (overrides: Partial<NoteCellExecution> = {}): NoteCellExecution => (
   attempt: 1,
   status: 'completed',
   timeoutSeconds: 600,
-  bookRefs: { status: 'not_in_books', shown: null, refs: [], missing: [], book_versions: {} },
+  bookRefs: null,
+  choices,
   ...overrides,
 });
 
-function Harness({ execution, canExplain }: { execution: NoteCellExecution; canExplain: boolean }) {
-  const state = useExplain('convo1', execution, canExplain);
+function Harness({ execution }: { execution: NoteCellExecution }) {
+  const state = useExplain(execution);
   const id = useId();
   return (
     <>
-      {state.available && <ExplainButton state={state} panelId={id} />}
+      <BookRefs
+        bookRefs={execution.bookRefs}
+        action={state.choices ? <ExplainButton state={state} panelId={id} /> : null}
+      />
       <ExplainPanel state={state} id={id} />
     </>
   );
 }
 
 describe('Explain', () => {
-  beforeEach(() => explainExecution.mockReset());
+  it('shows the analysis choices with each book section as a numbered citation', () => {
+    render(<Harness execution={run()} />);
+    const button = screen.getByRole('button', { name: 'Explain' });
+    expect(button).toHaveAttribute('title', 'Explain the analysis choices');
 
-  it('asks for an explanation once and shows the checked rows', async () => {
-    explainExecution.mockResolvedValue(explanation);
-    render(<Harness execution={run()} canExplain />);
+    fireEvent.click(button);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    const panel = screen.getByTestId('note-cell-explanation');
+    expect(panel.querySelectorAll('p')).toHaveLength(2);
+    expect(panel).toHaveTextContent('Wilcoxon rank-sum test per genus [1].');
+    expect(screen.getByText('exact = FALSE').tagName).toBe('CODE');
+    const links = screen.getAllByRole('link', { name: /OMA › Differential abundance/ });
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.textContent)).toEqual(['[1]', '[1]']);
+    expect(links[0]).toHaveAttribute('href', daa);
+    expect(links[0]).toHaveAttribute('title', 'OMA › Differential abundance');
 
-    expect(await screen.findByText('CLR transform with pseudocount 1')).toBeInTheDocument();
-    expect(explainExecution).toHaveBeenCalledWith('convo1', 'c1', 'e1');
-    expect(screen.getByText('line 1')).toBeInTheDocument();
-    expect(screen.getByText('lines 3–5')).toBeInTheDocument();
-    expect(screen.getByText('wilcox.test()')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /OMA › Transformation/ })).toHaveAttribute(
-      'href',
-      'https://oma/transformation',
-    );
-    expect(screen.getByLabelText("Found by OmicsBase's own check, not by the model")).toBeTruthy();
-    expect(screen.getByText(/Listed by Claude Sonnet 5\.5/)).toHaveTextContent(
-      'Rows left out because their lines did not match the code: 1.',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    fireEvent.click(button);
     expect(screen.queryByTestId('note-cell-explanation')).not.toBeInTheDocument();
-    expect(explainExecution).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a stored explanation to a share viewer without asking again', () => {
-    render(<Harness execution={run({ explanation })} canExplain={false} />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
-
-    expect(screen.getByTestId('note-cell-explanation')).toBeInTheDocument();
-    expect(explainExecution).not.toHaveBeenCalled();
-  });
-
-  it('offers nothing to a viewer when there is no stored explanation, or before the run ends', () => {
-    const { rerender } = render(<Harness execution={run()} canExplain={false} />);
+  it('offers nothing without choices, or before the run completes', () => {
+    const { rerender } = render(<Harness execution={run({ choices: null })} />);
     expect(screen.queryByTestId('note-cell-explain')).not.toBeInTheDocument();
 
-    rerender(<Harness execution={run({ status: 'running' })} canExplain />);
+    rerender(<Harness execution={run({ status: 'running' })} />);
     expect(screen.queryByTestId('note-cell-explain')).not.toBeInTheDocument();
   });
+});
 
-  it('says why when the explanation cannot be made', async () => {
-    explainExecution.mockRejectedValue({ response: { data: { code: 'no_balance' } } });
-    render(<Harness execution={run()} canExplain />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Not enough balance to explain this cell.',
-    );
+describe('inlineParts', () => {
+  it('keeps the brackets of the sentence and links only web addresses', () => {
+    expect(inlineParts('(a test [B](https://b)) and [C](javascript:x)')).toEqual([
+      '(a test ',
+      { label: 'B', url: 'https://b' },
+      ') and ',
+      'C',
+    ]);
+    expect(inlineParts('**bold** `x`')).toEqual(['bold ', { code: 'x' }]);
   });
 });

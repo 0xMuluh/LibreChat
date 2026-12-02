@@ -190,12 +190,15 @@ test('an agent cell is found by its tool-call key with its latest execution', as
   const text = await agentService.runAgentCell({
     conversationId: 'chat',
     code: 'print(42)',
+    choices: 'Prints the answer.',
     toolCallId: 'call_1',
   });
   expect(text).toContain('status=completed');
   const cell = await agentService.getCellByBlockKey('chat', 'alice', 'tool-call_1');
   expect(cell.blockKey).toBe('tool-call_1');
   expect(cell.revision?.content).toBe('print(42)');
+  expect(cell.revision?.choices).toBe('Prints the answer.');
+  expect(cell.latestExecution?.choices).toBe('Prints the answer.');
   expect(cell.latestExecution?.status).toBe('completed');
   expect(cell.latestExecution?.phase).toBe('done');
   expect(cell.latestExecution?.artifacts).toHaveLength(1);
@@ -205,6 +208,14 @@ test('an agent cell is found by its tool-call key with its latest execution', as
   await expect(agentService.getCellByBlockKey('chat', 'alice', 'tool-other')).rejects.toMatchObject(
     { status: 404 },
   );
+
+  const rerun = await agentService.executeCell({
+    conversationId: 'chat',
+    userId: 'alice',
+    cellId: cell.id,
+  });
+  expect(rerun.choices).toBe('Prints the answer.');
+  await agentService.waitForExecution(rerun.id);
 });
 
 test('the restart sweep closes runs the engine no longer knows as interrupted', async () => {

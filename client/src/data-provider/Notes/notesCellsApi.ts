@@ -27,6 +27,8 @@ export type NoteCellRevision = {
   revision: number;
   language: string;
   content: string;
+  /** The agent's account of the analysis choices in this code, with links to the books. */
+  choices?: string | null;
   createdAt?: string;
 };
 
@@ -62,27 +64,6 @@ export type NoteBookRefs = {
   book_versions: Record<string, string>;
 };
 
-export type NoteExplainRow = {
-  decision: string;
-  firstLine: number;
-  lastLine: number;
-  functions: string[];
-  check: string;
-  books: Array<{ label: string; url: string }>;
-  /** `flag` rows come from OmicsBase's own check, `model` rows from the model. */
-  source: 'model' | 'flag';
-};
-
-export type NoteExplanation = {
-  rows: NoteExplainRow[];
-  /** Model rows left out because their lines did not call what they named. */
-  dropped: number;
-  model: string;
-  createdAt: string;
-};
-
-export type NoteExplainErrorCode = 'not_explainable' | 'no_balance' | 'unavailable';
-
 export type NoteCellExecution = {
   id: string;
   cellId: string;
@@ -99,10 +80,10 @@ export type NoteCellExecution = {
   rStartedAt?: string | null;
   serverNow?: string | null;
   bookRefs?: NoteBookRefs | null;
+  /** The analysis choices of the code it ran, as the agent wrote them. */
+  choices?: string | null;
   /** The run wrote more files than are listed. */
   filesTruncated?: boolean;
-  /** The run's analysis decisions, once someone pressed Explain. */
-  explanation?: NoteExplanation | null;
   createdAt?: string;
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -186,11 +167,6 @@ export const noteCellsApi = {
     request.get(
       `${base(conversationId)}/cells/${encodeURIComponent(cellId)}/executions/${encodeURIComponent(executionId)}`,
     ) as Promise<NoteCellExecution>,
-
-  explainExecution: (conversationId: string, cellId: string, executionId: string) =>
-    request.post(
-      `${base(conversationId)}/cells/${encodeURIComponent(cellId)}/executions/${encodeURIComponent(executionId)}/explain`,
-    ) as Promise<NoteExplanation>,
 
   listExecutions: (conversationId: string, cellId: string) =>
     request.get(

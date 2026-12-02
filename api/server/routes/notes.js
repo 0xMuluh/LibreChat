@@ -1,13 +1,10 @@
 const express = require('express');
 const { pipeline } = require('stream');
-const { ExplainError } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
 const noteCells = require('~/server/services/NoteCells/service');
 const { checkCitations } = require('~/server/services/NoteCells/engineClient');
-const { explainExecution } = require('~/server/services/NoteCells/explain');
-const configMiddleware = require('~/server/middleware/config/app');
 const { getMessages } = require('~/models');
 
 const router = express.Router({ mergeParams: true });
@@ -20,8 +17,7 @@ const asyncHandler = (fn) => (req, res, next) => {
 
 function sendError(res, err) {
   const status = err.status || 500;
-  const code = err instanceof ExplainError ? { code: err.code } : {};
-  return res.status(status).json({ error: err.message || 'Internal error', ...code });
+  return res.status(status).json({ error: err.message || 'Internal error' });
 }
 
 function withArtifactUrls(conversationId, cellId, executionId, payload) {
@@ -313,24 +309,6 @@ authed.get(
       execution,
     );
     res.json(executionForViewer(req, execution));
-  }),
-);
-
-/** The run's analysis decisions (Explain): one model call on the owner's balance, then stored. */
-authed.post(
-  '/cells/:cellId/executions/:executionId/explain',
-  configMiddleware,
-  asyncHandler(async (req, res) => {
-    if (req.noteIsShared) {
-      return res.status(403).json({ error: 'Only the note owner can explain a cell' });
-    }
-    const explanation = await explainExecution(req, {
-      conversationId: req.noteConversationId,
-      userId: req.noteUserId,
-      cellId: req.params.cellId,
-      executionId: req.params.executionId,
-    });
-    res.json(explanation);
   }),
 );
 
