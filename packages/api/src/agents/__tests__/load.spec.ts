@@ -826,6 +826,27 @@ describe('loadAgent', () => {
     expect(result?.subagents).toEqual(subagents);
   });
 
+  test('should let every note agent start subagents', async () => {
+    const { EPHEMERAL_AGENT_ID } = Constants;
+    mockGetMCPServerTools.mockImplementation(async (_userId: string, server: string) =>
+      server === 'notethreads' ? { execute_r_cell_mcp_notethreads: {} } : null,
+    );
+
+    const load = (mcp: string[]) =>
+      loadAgent(
+        {
+          req: { user: { id: 'user123' }, body: { ephemeralAgent: { mcp } } },
+          agent_id: EPHEMERAL_AGENT_ID as string,
+          endpoint: 'openai',
+          model_parameters: { model: 'gpt-4' } as unknown as AgentModelParameters,
+        },
+        deps,
+      );
+
+    expect((await load(['notethreads']))?.subagents).toEqual({ enabled: true });
+    expect((await load([]))?.subagents).toBeUndefined();
+  });
+
   test('should ignore request subagents for ephemeral agents', async () => {
     const { EPHEMERAL_AGENT_ID } = Constants;
 
