@@ -29,6 +29,7 @@ import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
 import { getLookupConcurrency } from '~/utils/concurrency';
 import { getCustomEndpointConfig } from '~/app/config';
 import { mapWithConcurrency } from '~/utils/promise';
+import { NOTES_MCP_SERVER } from '~/notes/mcp';
 
 const { mcp_all, mcp_delimiter } = Constants;
 type ModelParametersWithPromptPrefix = AgentModelParameters & { promptPrefix?: string | null };
@@ -190,6 +191,10 @@ export async function loadEphemeralAgent(
   }
   if (modelSpec?.subagents) {
     result.subagents = modelSpec.subagents;
+  } else if (mcpServers.has(NOTES_MCP_SERVER)) {
+    /** Every note agent can start subagents (e.g. the check after each analysis cell),
+     *  whichever spec or own-key model it runs on. */
+    result.subagents = { enabled: true };
   }
   if (modelSpec && Object.prototype.hasOwnProperty.call(modelSpec, 'skills')) {
     const skillsEnabled = resolveSpecSkillsEnabled(ephemeralAgent?.skills, modelSpec.skills);

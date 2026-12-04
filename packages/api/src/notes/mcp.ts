@@ -1,3 +1,6 @@
+/** The MCP server that runs notes. */
+export const NOTES_MCP_SERVER = 'notethreads';
+
 /** Tools that act on the note the request comes from. */
 const NOTE_BOUND_TOOLS = new Set(['execute_r_cell', 'search_bioc_books', 'search_literature']);
 
