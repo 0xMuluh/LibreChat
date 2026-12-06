@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const passport = require('passport');
-const { ErrorTypes } = require('librechat-data-provider');
+const { CacheKeys, DEFAULT_OAUTH_STATE_TTL_MS, ErrorTypes } = require('librechat-data-provider');
 const { hashToken, logger } = require('@librechat/data-schemas');
 const { Strategy: SamlStrategy, MultiSamlStrategy } = require('@node-saml/passport-saml');
 const {
@@ -21,13 +21,17 @@ const {
   getFederationSamlOptions,
   resolveFederatedSamlSubject,
   createSamlFederationGuard,
+  createSamlRequestStore,
+  createSamlRelayBinding,
+  withSamlRequestCorrelation,
   TRANSIENT_SAML_NAME_ID_FORMAT,
 } = require('@librechat/api');
+const getLogStores = require('~/cache/getLogStores');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { resizeAvatar } = require('~/server/services/Files/images/avatar');
 const {
   findUser,
-  updateUser,
+  updateProviderUser: updateUser,
   findBalanceByUser,
   claimSamlIdentity,
   createUserIfAbsent,
@@ -405,6 +409,8 @@ function getBaseSamlConfig() {
   return {
     entryPoint: process.env.SAML_ENTRY_POINT,
     issuer: process.env.SAML_ISSUER,
+    validateInResponseTo: 'always',
+    requestIdExpirationPeriodMs: DEFAULT_OAUTH_STATE_TTL_MS,
     idpCert: getCertificateContent(process.env.SAML_CERT),
     wantAssertionsSigned: process.env.SAML_USE_AUTHN_RESPONSE_SIGNED === 'true' ? false : true,
     wantAuthnResponseSigned: process.env.SAML_USE_AUTHN_RESPONSE_SIGNED === 'true' ? true : false,
@@ -415,21 +421,30 @@ function getBaseSamlConfig() {
   };
 }
 
-async function setupSaml() {
+async function setupSaml(maxLocalRequests) {
   try {
     const baseConfig = getBaseSamlConfig();
+    const store = createSamlRequestStore(
+      getLogStores(CacheKeys.SAML_REQUEST),
+      'saml',
+      maxLocalRequests,
+    );
     const samlConfig = {
+      cacheProvider: store.cacheProvider,
       ...baseConfig,
       callbackUrl: process.env.SAML_CALLBACK_URL,
     };
 
     const metadataUrl = process.env.SAML_FEDERATION_METADATA_URL?.trim();
     if (metadataUrl) {
-      setupSamlFederation(samlConfig, metadataUrl);
+      setupSamlFederation(samlConfig, metadataUrl, store);
     } else {
-      passport.use('saml', new SamlStrategy(samlConfig, createSamlCallback(false)));
+      passport.use(
+        'saml',
+        new SamlStrategy(samlConfig, withSamlRequestCorrelation(store, createSamlCallback())),
+      );
     }
-    setupSamlAdmin(baseConfig);
+    setupSamlAdmin(baseConfig, maxLocalRequests);
   } catch (err) {
     logger.error('[samlStrategy]', err);
   }
@@ -441,8 +456,9 @@ async function setupSaml() {
  * metadata as well, its identity providers sign in too; Haka's copy wins for those in both.
  * @param {object} samlConfig - Our service provider settings.
  * @param {string} url - The federation metadata URL.
+ * @param {ReturnType<typeof createSamlRequestStore>} store - Pairs each response with our request.
  */
-function setupSamlFederation(samlConfig, url) {
+function setupSamlFederation(samlConfig, url, store) {
   const discoveryUrl = process.env.SAML_DISCOVERY_URL?.trim();
   if (!discoveryUrl || !process.env.SAML_IDP_ISSUER?.trim()) {
     throw new Error(
@@ -497,7 +513,12 @@ function setupSamlFederation(samlConfig, url) {
   };
   passport.use(
     'saml',
-    new MultiSamlStrategy(options, (req, profile, done) => verify(profile, done, req.samlIdp)),
+    new MultiSamlStrategy(options, (req, profile, done) =>
+      withSamlRequestCorrelation(store, (accepted, next) => verify(accepted, next, req.samlIdp))(
+        profile,
+        done,
+      ),
+    ),
   );
   logger.info('[samlStrategy] SAML federation configured.');
 }
@@ -507,18 +528,44 @@ function setupSamlFederation(samlConfig, url) {
  * Rejects users that don't already exist.
  * @param {object} [baseConfig] - Pre-parsed base SAML config to avoid redundant cert parsing.
  */
-function setupSamlAdmin(baseConfig) {
+function setupSamlAdmin(baseConfig, maxLocalRequests) {
   try {
+    const store = createSamlRequestStore(
+      getLogStores(CacheKeys.SAML_REQUEST),
+      'samlAdmin',
+      maxLocalRequests,
+    );
     const samlAdminConfig = {
+      cacheProvider: store.cacheProvider,
       ...(baseConfig ?? getBaseSamlConfig()),
       callbackUrl: `${process.env.DOMAIN_SERVER}/api/admin/oauth/saml/callback`,
     };
 
-    passport.use('samlAdmin', new SamlStrategy(samlAdminConfig, createSamlCallback(true)));
+    passport.use(
+      'samlAdmin',
+      new SamlStrategy(
+        samlAdminConfig,
+        withSamlRequestCorrelation(store, createSamlCallback(true)),
+      ),
+    );
     logger.info('[samlStrategy] Admin SAML strategy registered.');
   } catch (err) {
     logger.error('[samlStrategy] setupSamlAdmin', err);
   }
 }
 
-module.exports = { setupSaml, getCertificateContent, getPrivateKeyContent };
+const getRelayOptions = () => ({
+  secret: process.env.SAML_SESSION_SECRET,
+  secureCookie: /^https:\/\//i.test(process.env.DOMAIN_SERVER ?? ''),
+});
+
+const samlRelay = createSamlRelayBinding('saml', getRelayOptions);
+const adminSamlRelay = createSamlRelayBinding('samlAdmin', getRelayOptions);
+
+module.exports = {
+  setupSaml,
+  getCertificateContent,
+  getPrivateKeyContent,
+  samlRelay,
+  adminSamlRelay,
+};

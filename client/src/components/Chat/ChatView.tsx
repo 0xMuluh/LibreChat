@@ -9,16 +9,18 @@ import {
   submissionByIndex,
   ChatSessionProvider,
   useScrollbarGutterSeed,
+  useChatSessionMessages,
   ComposerRestoreProvider,
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
-import type { TChatProject, TMessage } from 'librechat-data-provider';
+import type { TChatProject, TSubmission } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import { AssistantsMapContext, useAssistantsMapContext } from '~/Providers/AssistantsMapContext';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
+import { ConversationFilesProvider } from '~/Providers/MediaContext';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
@@ -27,6 +29,7 @@ import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import StartStrip from '~/components/Discover/StartStrip';
 import { TargetContext } from '~/Providers/TargetContext';
+import PlaygroundHost from './Playground/Host';
 import useTarget from '~/hooks/Chat/target';
 import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
@@ -34,6 +37,7 @@ import WelcomeBackdrop from './Backdrop';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
 import Lia from '~/components/Lia';
+import Watching from './Watching';
 import AskHost from './AskHost';
 import Landing from './Landing';
 import Header from './Header';
@@ -67,17 +71,107 @@ function warmMessages() {
   preloadMessages().catch(() => undefined);
 }
 
+type ChatViewScreenProps = Required<Pick<ChatViewProps, 'index' | 'routePending'>> &
+  Pick<ChatViewProps, 'project'> & {
+    conversationId?: string;
+    fileMap: ReturnType<typeof useFileMapContext>;
+    isSubmitting: boolean;
+    enterToSend: boolean;
+    autoSendText: number;
+    speechSettingsInitialized: boolean;
+    centerFormOnLanding: boolean;
+    landingFooter: ReturnType<typeof useLandingFooter>;
+    configuredFooter: ReturnType<typeof useConfiguredFooter>;
+    submission: TSubmission | null;
+  };
+
+/**
+ * The pane's screen, which is what the session's messages are drawn in. It subscribes to them
+ * itself and is the one thing under the pane's providers that does, so while a reply streams it
+ * re-renders with every frame and the providers around it do not.
+ */
+function ChatViewScreen({
+  index,
+  project,
+  routePending,
+  conversationId,
+  fileMap,
+  isSubmitting,
+  enterToSend,
+  autoSendText,
+  speechSettingsInitialized,
+  centerFormOnLanding,
+  landingFooter,
+  configuredFooter,
+  submission,
+}: ChatViewScreenProps) {
+  const { messages, isLoading } = useChatSessionMessages(conversationId, index);
+  return (
+    <ChatScreen
+      index={index}
+      conversationId={conversationId}
+      messages={messages}
+      fileMap={fileMap}
+      isLoading={isLoading}
+      project={project}
+      landingFooter={landingFooter}
+      configuredFooter={configuredFooter}
+      renderHeader={({ parentConversationId, readOnly }) => (
+        <Header parentConversationId={parentConversationId} readOnly={readOnly} />
+      )}
+      renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
+      renderMessages={renderMessages}
+      landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
+      renderColumn={(column, { isLanding }) => (
+        <OwnerTextProvider
+          messages={messages}
+          conversationId={conversationId}
+          isSubmitting={isSubmitting}
+        >
+          {/* The welcome screen only, behind its column: a theme's backdrop covers the
+              greeting and the composer together and goes with them on the first message. It
+              paints nothing unless the theme asks and the build registers one. */}
+          {isLanding && <WelcomeBackdrop />}
+          <ConversationFilesProvider messages={messages}>{column}</ConversationFilesProvider>
+        </OwnerTextProvider>
+      )}
+      starters={<ConversationStarters />}
+      renderComposer={({ isLanding, footerBelow, project: composerProject, placeholder }) => (
+        /* Typing a first message is the cue that the list is next. */
+        <div className="contents" onFocusCapture={warmMessages}>
+          {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          <ChatForm
+            index={index}
+            routePending={routePending}
+            placeholder={placeholder}
+            project={composerProject}
+            isLandingPage={isLanding}
+            enterToSend={enterToSend}
+            autoSendText={autoSendText}
+            speechSettingsInitialized={speechSettingsInitialized}
+            footerBelow={footerBelow}
+            centerFormOnLanding={centerFormOnLanding}
+          />
+          {/* OmicsBase: suggestions under the composer of a new note, outside a project. A
+              read-only thread shows no composer. */}
+          {isLanding && composerProject == null && <StartStrip />}
+        </div>
+      )}
+      renderFooter={renderFooter}
+      renderMascot={(bandRef, landing) => (
+        <Lia bandRef={bandRef} landing={landing} submission={submission} />
+      )}
+    />
+  );
+}
+
 function ChatViewPane({
   index = 0,
   project,
   routePending = false,
   conversationId,
-  messages,
-  isLoading,
 }: ChatViewProps & {
   conversationId?: string;
-  messages: TMessage[] | null;
-  isLoading: boolean;
 }) {
   const rootSubmission = useAtomValue(submissionByIndex(index));
   const { saveDrafts } = useChatSettings();
@@ -86,6 +180,12 @@ function ChatViewPane({
   const modularChat = useRecoilValue(store.modularChat);
   const speechSettingsInitialized = useRecoilValue(store.speechSettingsInitialized);
   const centerFormOnLanding = useRecoilValue(store.centerFormOnLanding);
+  const speechToText = useRecoilValue(store.speechToText);
+  const textToSpeech = useRecoilValue(store.textToSpeech);
+  const automaticPlayback = useRecoilValue(store.automaticPlayback);
+  const maximizeChatSpace = useRecoilValue(store.maximizeChatSpace);
+  const slashCommand = useRecoilValue(store.slashCommand);
+  const atCommand = useRecoilValue(store.atCommand);
   const pendingAction = useAtomValue(
     pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO),
   );
@@ -120,8 +220,30 @@ function ChatViewPane({
     defaultValues: { text: '' },
   });
   const composerPreferences = useMemo(
-    () => ({ enterToSend, autoSendText, speechSettingsInitialized, modularChat }),
-    [enterToSend, autoSendText, speechSettingsInitialized, modularChat],
+    () => ({
+      enterToSend,
+      autoSendText,
+      speechSettingsInitialized,
+      modularChat,
+      speechToText,
+      textToSpeech,
+      automaticPlayback,
+      maximizeChatSpace,
+      slashCommand,
+      atCommand,
+    }),
+    [
+      enterToSend,
+      autoSendText,
+      speechSettingsInitialized,
+      modularChat,
+      speechToText,
+      textToSpeech,
+      automaticPlayback,
+      maximizeChatSpace,
+      slashCommand,
+      atCommand,
+    ],
   );
 
   const fileMap = useFileMapContext();
@@ -129,10 +251,14 @@ function ChatViewPane({
   const target = useTarget(chat.conversation, chat.setConversation);
   const agentsMap = useAgentsMapContext();
   const assistantsMap = useAssistantsMapContext();
-  const selectedAgents = useMemo(
-    () => (target.agent ? { ...agentsMap, [target.agent.id]: target.agent } : agentsMap),
-    [agentsMap, target.agent],
-  );
+  const selectedAgents = useMemo(() => {
+    const agent = target.agent;
+    if (!agent) {
+      return agentsMap;
+    }
+    // Keep chat metadata already authorized by the catalog, such as the agent's skill scope.
+    return { ...agentsMap, [agent.id]: { ...agentsMap?.[agent.id], ...agent } };
+  }, [agentsMap, target.agent]);
   const selectedAssistants = useMemo(
     () =>
       target.assistant && chat.conversation?.endpoint
@@ -153,6 +279,8 @@ function ChatViewPane({
       ready: target.ready && (addedChatHelpers.conversation == null || addedTarget.ready),
       pending: target.pending || (addedChatHelpers.conversation != null && addedTarget.pending),
       failed: target.failed || (addedChatHelpers.conversation != null && addedTarget.failed),
+      denied: target.denied || (addedChatHelpers.conversation != null && addedTarget.denied),
+      missing: target.missing || (addedChatHelpers.conversation != null && addedTarget.missing),
       retry: () => {
         target.retry();
         if (addedChatHelpers.conversation) addedTarget.retry();
@@ -174,72 +302,20 @@ function ChatViewPane({
                       <ComposerPreferencesContext.Provider value={composerPreferences}>
                         <Presentation routePending={routePending} helix={isLandingPage}>
                           <TraceSurface conversationId={conversationId}>
-                            <ChatScreen
+                            <ChatViewScreen
                               index={index}
-                              conversationId={conversationId}
-                              messages={messages}
-                              fileMap={fileMap}
-                              isLoading={isLoading}
                               project={project}
+                              routePending={routePending}
+                              conversationId={conversationId}
+                              fileMap={fileMap}
+                              isSubmitting={chat.isSubmitting}
+                              enterToSend={enterToSend}
+                              autoSendText={autoSendText}
+                              speechSettingsInitialized={speechSettingsInitialized}
+                              centerFormOnLanding={centerFormOnLanding}
                               landingFooter={landingFooter}
                               configuredFooter={configuredFooter}
-                              renderHeader={({ parentConversationId, readOnly }) => (
-                                <Header
-                                  parentConversationId={parentConversationId}
-                                  readOnly={readOnly}
-                                />
-                              )}
-                              renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
-                              renderMessages={renderMessages}
-                              landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
-                              renderColumn={(column, { isLanding }) => (
-                                <OwnerTextProvider
-                                  messages={messages}
-                                  conversationId={conversationId}
-                                  isSubmitting={chat.isSubmitting}
-                                >
-                                  {/* The welcome screen only, behind its column: a theme's
-                                backdrop covers the greeting and the composer together and
-                                goes with them on the first message. It paints nothing unless
-                                the theme asks and the build registers one. */}
-                                  {isLanding && <WelcomeBackdrop />}
-                                  {column}
-                                </OwnerTextProvider>
-                              )}
-                              starters={<ConversationStarters />}
-                              renderComposer={({
-                                isLanding,
-                                footerBelow,
-                                project,
-                                placeholder,
-                              }) => (
-                                /* Typing a first message is the cue that the list is next. */
-                                <div className="contents" onFocusCapture={warmMessages}>
-                                  <ChatForm
-                                    index={index}
-                                    routePending={routePending}
-                                    placeholder={placeholder}
-                                    project={project}
-                                    isLandingPage={isLanding}
-                                    enterToSend={enterToSend}
-                                    autoSendText={autoSendText}
-                                    speechSettingsInitialized={speechSettingsInitialized}
-                                    footerBelow={footerBelow}
-                                    centerFormOnLanding={centerFormOnLanding}
-                                  />
-                                  {/* OmicsBase: suggestions under the composer of a new note,
-                                      outside a project. A read-only thread shows no composer. */}
-                                  {isLanding && project == null && <StartStrip />}
-                                </div>
-                              )}
-                              renderFooter={renderFooter}
-                              renderMascot={(bandRef, landing) => (
-                                <Lia
-                                  bandRef={bandRef}
-                                  landing={landing}
-                                  submission={rootSubmission}
-                                />
-                              )}
+                              submission={rootSubmission}
                             />
                           </TraceSurface>
                         </Presentation>
@@ -262,14 +338,9 @@ function ChatView(props: ChatViewProps) {
 
   return (
     <ChatSessionProvider index={index} conversationId={conversationId} historyReady={historyReady}>
-      {({ messages, isLoading }) => (
-        <ChatViewPane
-          {...props}
-          conversationId={conversationId}
-          messages={messages}
-          isLoading={isLoading}
-        />
-      )}
+      <PlaygroundHost conversationId={conversationId}>
+        <ChatViewPane {...props} conversationId={conversationId} />
+      </PlaygroundHost>
     </ChatSessionProvider>
   );
 }

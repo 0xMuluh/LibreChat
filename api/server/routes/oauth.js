@@ -1,5 +1,6 @@
 // file deepcode ignore NoRateLimitingForLogin: Rate limiting is handled by the `loginLimiter` middleware
 const express = require('express');
+const { samlRelay } = require('~/strategies/samlStrategy');
 const passport = require('passport');
 const { randomState } = require('openid-client');
 const { logger } = require('@librechat/data-schemas');
@@ -208,15 +209,19 @@ router.get(
   '/saml',
   requirePreAuthTenantContext,
   samlFederation,
+  samlRelay.start,
+  (req, res, next) =>
   passport.authenticate('saml', {
     session: false,
-  }),
+    additionalParams: { RelayState: req.oauthState },
+  })(req, res, next),
 );
 
 router.post(
   '/saml/callback',
   requireCallbackTenant,
   samlFederation,
+  samlRelay.verify(`${domains.client}/oauth/error`),
   passport.authenticate('saml', {
     failureRedirect: `${domains.client}/oauth/error`,
     failureMessage: true,

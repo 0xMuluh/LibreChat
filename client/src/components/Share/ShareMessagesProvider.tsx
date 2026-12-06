@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { TMessage } from 'librechat-data-provider';
 import type { MessagesViewContextValue, MessagesOperations } from '~/Providers/MessagesViewContext';
 import { MessagesViewContext, MessagesOperationsContext } from '~/Providers/MessagesViewContext';
+import { ConversationFilesProvider } from '~/Providers/MediaContext';
 
 interface ShareMessagesProviderProps {
   messages: TMessage[];
@@ -54,7 +55,9 @@ export function ShareMessagesProvider({
 
   return (
     <MessagesOperationsContext.Provider value={operations}>
-      <MessagesViewContext.Provider value={contextValue}>{children}</MessagesViewContext.Provider>
+      <MessagesViewContext.Provider value={contextValue}>
+        <ConversationFilesProvider messages={messages}>{children}</ConversationFilesProvider>
+      </MessagesViewContext.Provider>
     </MessagesOperationsContext.Provider>
   );
 }

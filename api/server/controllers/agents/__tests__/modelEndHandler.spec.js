@@ -4,6 +4,7 @@ jest.mock('@librechat/data-schemas', () => ({
 jest.mock('@librechat/api', () => {
   const {
     getModelRefusalInfo,
+    recordModelTruncation,
     getModelEndUsage,
     captureResponseAccountingUsage,
     collectGoogleThoughtSignatures,
@@ -14,6 +15,7 @@ jest.mock('@librechat/api', () => {
     createToolExecuteHandler: jest.fn(),
     markSummarizationUsage: (usage) => usage,
     getModelRefusalInfo,
+    recordModelTruncation,
     getModelEndUsage,
     captureResponseAccountingUsage,
     collectGoogleThoughtSignatures,
@@ -331,6 +333,70 @@ describe('ModelEndHandler: Google thoughtSignature capture (issue #13006 follow-
   });
 });
 
+describe('ModelEndHandler: Gemini output budget (issue #18649)', () => {
+  const usage_metadata = { input_tokens: 68641, output_tokens: 65536, total_tokens: 134177 };
+  const metadata = { ls_model_name: 'gemini-3-pro', user_id: 'u', run_id: 'r', thread_id: 't' };
+
+  it('records a reasoning-only MAX_TOKENS call without failing the run', async () => {
+    const collectedUsage = [];
+    const truncationSink = {};
+    const handler = new ModelEndHandler(collectedUsage, {}, null, truncationSink);
+
+    await expect(
+      handler.handle(
+        'on_chat_model_end',
+        {
+          output: {
+            content: '',
+            usage_metadata,
+            additional_kwargs: { reasoning: 'Thinking about the question...' },
+            response_metadata: { index: 0, finishReason: 'MAX_TOKENS' },
+          },
+        },
+        metadata,
+        buildGraph(),
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(truncationSink).toEqual({ calls: { '': 'exhausted' } });
+    expect(collectedUsage).toHaveLength(1);
+  });
+
+  it('clears an earlier truncation when a later call completes', async () => {
+    const truncationSink = { calls: { '': 'exhausted' } };
+    const handler = new ModelEndHandler([], {}, null, truncationSink);
+
+    await handler.handle(
+      'on_chat_model_end',
+      { output: { content: 'Done', usage_metadata, response_metadata: { finishReason: 'STOP' } } },
+      metadata,
+      buildGraph(),
+    );
+
+    expect(truncationSink).toEqual({ calls: { '': 'complete' } });
+  });
+
+  it('leaves the sink to answer calls when a summarization call is truncated', async () => {
+    const truncationSink = {};
+    const handler = new ModelEndHandler([], {}, null, truncationSink);
+
+    await handler.handle(
+      'on_chat_model_end',
+      {
+        output: {
+          content: '',
+          usage_metadata,
+          response_metadata: { finishReason: 'MAX_TOKENS' },
+        },
+      },
+      { ...metadata, langgraph_node: 'summarize=agent_1' },
+      buildGraph(),
+    );
+
+    expect(truncationSink).toEqual({});
+  });
+});
+
 describe('ModelStartHandler — model call latency', () => {
   const end = (handler, metadata, usage = { input_tokens: 5, output_tokens: 5 }) =>
     handler.handle(
@@ -350,7 +416,7 @@ describe('ModelStartHandler — model call latency', () => {
   it('passes the seconds between start and end on the collected usage', async () => {
     const collectedUsage = [];
     const starts = new ModelStartHandler();
-    const handler = new ModelEndHandler(collectedUsage, null, null, starts);
+    const handler = new ModelEndHandler(collectedUsage, null, null, null, starts);
     const metadata = { run_id: 'run-1', langgraph_checkpoint_ns: 'agent:task-1' };
 
     starts.handle('on_chat_model_start', {}, metadata);
@@ -363,7 +429,7 @@ describe('ModelStartHandler — model call latency', () => {
   it('pairs parallel calls by their graph task, not by arrival order', async () => {
     const collectedUsage = [];
     const starts = new ModelStartHandler();
-    const handler = new ModelEndHandler(collectedUsage, null, null, starts);
+    const handler = new ModelEndHandler(collectedUsage, null, null, null, starts);
     const first = { run_id: 'run-1', langgraph_checkpoint_ns: 'agent_a:task-1' };
     const second = { run_id: 'run-1', langgraph_checkpoint_ns: 'agent_b:task-2' };
 
@@ -381,7 +447,7 @@ describe('ModelStartHandler — model call latency', () => {
   it('times each sequential call of one task from its own start', async () => {
     const collectedUsage = [];
     const starts = new ModelStartHandler();
-    const handler = new ModelEndHandler(collectedUsage, null, null, starts);
+    const handler = new ModelEndHandler(collectedUsage, null, null, null, starts);
     const metadata = { run_id: 'run-1', langgraph_node: 'agent' };
 
     starts.handle('on_chat_model_start', {}, metadata);
@@ -399,7 +465,7 @@ describe('ModelStartHandler — model call latency', () => {
     const collectedUsage = [];
     const metadata = { run_id: 'run-1', langgraph_node: 'agent' };
 
-    await end(new ModelEndHandler(collectedUsage, null, null, new ModelStartHandler()), metadata);
+    await end(new ModelEndHandler(collectedUsage, null, null, null, new ModelStartHandler()), metadata);
     await end(new ModelEndHandler(collectedUsage), metadata);
 
     expect(collectedUsage).toHaveLength(2);
@@ -409,7 +475,7 @@ describe('ModelStartHandler — model call latency', () => {
   it('forgets the start of a call that reported no usage', async () => {
     const collectedUsage = [];
     const starts = new ModelStartHandler();
-    const handler = new ModelEndHandler(collectedUsage, null, null, starts);
+    const handler = new ModelEndHandler(collectedUsage, null, null, null, starts);
     const metadata = { run_id: 'run-1', langgraph_node: 'agent' };
 
     starts.handle('on_chat_model_start', {}, metadata);

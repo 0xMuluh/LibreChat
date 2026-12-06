@@ -266,6 +266,7 @@ export const tokenValues: Record<string, { prompt: number; completion: number }>
     'gemini-4-argon': { prompt: 4, completion: 20 },
     'gemini-4-hydrogen': getGeminiHydrogenRates(),
     'gemini-4': { prompt: 4, completion: 20 },
+    'gemini-4-neon': { prompt: 3, completion: 15 },
     'gemini-pro-vision': { prompt: 0.5, completion: 1.5 },
     grok: { prompt: 2.0, completion: 10.0 },
     'grok-beta': { prompt: 5.0, completion: 15.0 },
@@ -494,6 +495,8 @@ export const cacheTokenValues: Record<string, CacheRates> = {
   'gemini-4-argon': { write: 4, read: 0.2 },
   'gemini-4-hydrogen': { write: 1.5, read: getGeminiHydrogenRates().read },
   'gemini-4': { write: 4, read: 0.2 },
+  // Gemini 4 Neon supports implicit caching only.
+  'gemini-4-neon': { write: 3, read: 0.15 },
 };
 
 /**
@@ -563,17 +566,26 @@ type CacheType = 'write' | 'read' | 'write1h' | 'write12h';
 /** Anthropic bills 1-hour cache writes at 2x the input rate on every model and tier */
 export const ONE_HOUR_CACHE_WRITE_FACTOR = 2;
 
-/** An endpoint token config entry under this key prices every model the config does not list */
-export const ANY_MODEL_RATE_KEY = '*';
-
-function getModelRates(
-  endpointTokenConfig: Record<string, Record<string, number>> | undefined,
-  model: string | undefined,
-): Record<string, number> | undefined {
+/**
+ * Resolves a model's override entry from `endpointTokenConfig`, falling back
+ * to the wildcard (`'*'`) entry when the model is not explicitly listed.
+ */
+export function getEndpointTokenConfigEntry<T extends Record<string, number>>(
+  endpointTokenConfig?: Record<string, T>,
+  model?: string,
+): T | undefined {
   if (!endpointTokenConfig || !model) {
     return undefined;
   }
-  return endpointTokenConfig[model] ?? endpointTokenConfig[ANY_MODEL_RATE_KEY];
+  if (Object.prototype.hasOwnProperty.call(endpointTokenConfig, model)) {
+    const exact = endpointTokenConfig[model];
+    if (exact != null) {
+      return exact;
+    }
+  }
+  return Object.prototype.hasOwnProperty.call(endpointTokenConfig, '*')
+    ? endpointTokenConfig['*']
+    : undefined;
 }
 
 export function createTxMethods(
@@ -717,10 +729,11 @@ export function createTxMethods(
     inputTokenCount?: number;
     endpointTokenConfig?: Record<string, Record<string, number>>;
   }): number {
-    /** A partial override only prices the models it lists; others fall
-     *  through to the standard tables so billing matches the advertised
-     *  token config instead of charging defaultRate */
-    const modelConfig = getModelRates(endpointTokenConfig, model);
+    const modelConfig = getEndpointTokenConfigEntry(endpointTokenConfig, model);
+    /** A partial override only prices the models it lists; a wildcard (`*`)
+     *  supplies fallback rates for unlisted models. Otherwise fall through
+     *  to the standard tables so billing matches the advertised token config
+     *  instead of charging defaultRate. */
     if (modelConfig) {
       return modelConfig[tokenType as string] ?? defaultRate;
     }
@@ -791,7 +804,7 @@ export function createTxMethods(
     inputTokenCount?: number | null;
   }): number | null {
     if (cacheType === 'write12h') {
-      const override = getModelRates(endpointTokenConfig, model);
+      const override = getEndpointTokenConfigEntry(endpointTokenConfig, model);
       if (override != null) return override.write12h ?? null;
       const key = valueKey ?? (model ? getValueKey(model, endpoint) : undefined);
       if (
@@ -804,9 +817,9 @@ export function createTxMethods(
     }
 
     if (cacheType === 'write1h') {
-      const override = getModelRates(endpointTokenConfig, model)?.write1h;
-      if (override != null) {
-        return override;
+      const override = getEndpointTokenConfigEntry(endpointTokenConfig, model);
+      if (override?.write1h != null) {
+        return override.write1h;
       }
       if ((valueKey ?? (model ? getValueKey(model, endpoint) : undefined)) === 'gpt-6-cyber') {
         return null;
@@ -822,9 +835,9 @@ export function createTxMethods(
       return promptRate * ONE_HOUR_CACHE_WRITE_FACTOR;
     }
 
-    /** Models absent from a partial override fall through to standard
-     *  cache rates rather than reporting no cache pricing */
-    const modelConfig = getModelRates(endpointTokenConfig, model);
+    const modelConfig = getEndpointTokenConfigEntry(endpointTokenConfig, model);
+    /** Models absent from a partial override fall through to standard cache
+     *  rates unless a wildcard (`*`) supplies fallback rates. */
     if (modelConfig) {
       return modelConfig[cacheType as string] ?? null;
     }
