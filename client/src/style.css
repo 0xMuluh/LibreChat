@@ -6,6 +6,8 @@
 /* The chat components' own hand-written rules, which ship with the package as
  * `@librechat/chat/style.css`. Imported from source for the same reason as the tokens. */
 @import '../../packages/chat/src/style.css';
+/* The notes' R cell code colours, kept beside the cell component. */
+@import './components/Notes/rCell.css';
 @config '../tailwind.config.cjs';
 
 /* Close the legacy palette scales only inside this repository. */

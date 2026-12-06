@@ -6,8 +6,8 @@ import type { ElementType, ReactNode } from 'react';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
-import { useLocalize } from '~/hooks';
 import { setAppMarkdownSlots } from './Parts/slots';
+import { useLocalize } from '~/hooks';
 import LogLink from './Parts/LogLink';
 
 type BlockProps = Omit<MarkdownCodeBlockProps, 'executable'>;

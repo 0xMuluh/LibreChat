@@ -13,7 +13,6 @@ import { useRCell } from './useRCell';
 import { useLocalize } from '~/hooks';
 import { Output } from './Output';
 import { cn } from '~/utils';
-import './rCell.css';
 
 function saveTooltipKey(isDirty: boolean, isSaving: boolean): TranslationKeys {
   if (isDirty) {

@@ -26,8 +26,8 @@ import {
   resolveRetainedToolTokens,
 } from './usage';
 import { runWithDetachedSubagentUsage } from './subagentTaskContext';
-import { estimateImpacts } from './impacts';
 import { getTokenConfigKey } from '~/endpoints/custom/initialize';
+import { estimateImpacts } from './impacts';
 import Tokenizer from '~/utils/tokenizer';
 
 jest.mock('./impacts', () => {
