@@ -5186,7 +5186,7 @@
   "com_roihu_launch": "Launch",
   "com_roihu_keys_note": "Model keys go in the agent's own settings.",
   "com_roihu_err_project": "Enter a CSC project in the form project_1234567.",
-  "com_roihu_err_cores": "Enter a whole number from 1 to 8.",
+  "com_roihu_err_cores": "Enter a whole number from 1 to 32.",
   "com_roihu_err_memory": "Enter a whole number from 2 to 64.",
   "com_roihu_err_hours": "Enter a whole number from 1 to 36.",
   "com_roihu_err_token": "Paste your CSC access token.",

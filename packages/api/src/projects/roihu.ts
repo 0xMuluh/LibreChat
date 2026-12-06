@@ -64,8 +64,8 @@ export function validateLaunch(body: unknown): {
   if (typeof b.project !== 'string' || !/^project_\d{7}$/.test(b.project)) {
     errors.project = 'Enter a CSC project in the form project_1234567.';
   }
-  if (!whole(b.cores, 1, 8)) {
-    errors.cores = 'Enter a whole number from 1 to 8.';
+  if (!whole(b.cores, 1, 32)) {
+    errors.cores = 'Enter a whole number from 1 to 32.';
   }
   if (!whole(b.memory, 2, 64)) {
     errors.memory = 'Enter a whole number from 2 to 64.';

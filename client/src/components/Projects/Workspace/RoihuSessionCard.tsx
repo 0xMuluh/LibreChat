@@ -59,7 +59,7 @@ const FIELDS: Field[] = ['project', 'cores', 'memory', 'hours', 'token'];
 const whole = (v: string, lo: number, hi: number) => /^\d+$/.test(v) && +v >= lo && +v <= hi;
 const VALID: Record<Field, (v: string) => boolean> = {
   project: (v) => /^project_\d{7}$/.test(v.trim()),
-  cores: (v) => whole(v, 1, 8),
+  cores: (v) => whole(v, 1, 32),
   memory: (v) => whole(v, 2, 64),
   hours: (v) => whole(v, 1, 36),
   token: (v) => v.trim().length > 0,
@@ -854,7 +854,7 @@ export default function RoihuSessionCard({
                   type="number"
                   inputMode="numeric"
                   min={1}
-                  max={8}
+                  max={32}
                   step={1}
                   value={values.cores}
                   onChange={setField('cores')}
