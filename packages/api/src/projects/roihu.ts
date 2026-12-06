@@ -105,6 +105,11 @@ export type SessionState =
 
 export interface SessionView {
   state: SessionState;
+  /**
+   * The report a Roihu session serves. Absent for the user's own machine and for a session
+   * started before sessions were per report; both serve every report.
+   */
+  report?: string;
   project?: string;
   cores?: number;
   memory?: number;
@@ -160,6 +165,8 @@ interface AttachedMeta {
 
 interface JobMeta {
   kind?: undefined;
+  /** The one report this job serves; absent for a job from before per-report sessions. */
+  report?: string;
   project: string;
   cscUser: string;
   cores: number;
@@ -278,10 +285,11 @@ interface AuthedRequest extends Request {
 }
 
 export interface RoihuClient {
-  view(userId: string): Promise<SessionView>;
-  launch(userId: string, input: LaunchInput): Promise<SessionView>;
-  openLink(userId: string): Promise<string>;
-  stop(userId: string): Promise<SessionView>;
+  view(userId: string, report: string): Promise<SessionView>;
+  list(userId: string): Promise<SessionView[]>;
+  launch(userId: string, report: string, input: LaunchInput): Promise<SessionView>;
+  openLink(userId: string, report: string): Promise<string>;
+  stop(userId: string, report: string): Promise<SessionView>;
   pair(userId: string): Promise<PairingView>;
   claim(code: string, name: string): Promise<AttachSettings>;
   link(userId: string, pairing: string): Promise<SessionView>;
@@ -291,6 +299,7 @@ type Handler = (req: AuthedRequest, res: Response) => Promise<Response>;
 
 export interface RoihuHandlers {
   getSession: Handler;
+  listSessions: Handler;
   launchSession: Handler;
   openSession: Handler;
   stopSession: Handler;
@@ -349,12 +358,30 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return { status: res.status, data: data as Record<string, unknown> };
   }
 
-  async function liveRoute(userId: string): Promise<RouterRoute | null> {
+  async function userRoutes(userId: string): Promise<RouterRoute[]> {
     const { status, data } = await router('GET', `/routes?user=${encodeURIComponent(userId)}`);
     if (status !== 200) {
       throw new Error(`router answered ${status}`);
     }
-    return (data?.routes?.[0] as RouterRoute) ?? null;
+    return (data?.routes as RouterRoute[] | undefined) ?? [];
+  }
+
+  /**
+   * The route that serves `report`: its own Roihu job first, then a job from before per-report
+   * sessions, then the user's own machine (both of those serve every report).
+   */
+  function routeFor(routes: RouterRoute[], report: string): RouterRoute | null {
+    const jobs = routes.filter((r) => !isMachine(r.meta)) as Array<RouterRoute & { meta: JobMeta }>;
+    return (
+      jobs.find((r) => r.meta.report === report) ??
+      jobs.find((r) => r.meta.report == null) ??
+      routes.find((r) => isMachine(r.meta)) ??
+      null
+    );
+  }
+
+  async function machineRoute(userId: string): Promise<RouterRoute | null> {
+    return (await userRoutes(userId)).find((r) => isMachine(r.meta)) ?? null;
   }
 
   /**
@@ -392,11 +419,18 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     await router('DELETE', `/routes/${route}?user=${encodeURIComponent(userId)}`);
   }
 
-  async function view(userId: string): Promise<SessionView> {
-    const r = await liveRoute(userId);
-    if (!r) {
-      return { state: 'none' };
-    }
+  async function view(userId: string, report: string): Promise<SessionView> {
+    const r = routeFor(await userRoutes(userId), report);
+    return r ? viewRoute(userId, r) : { state: 'none' };
+  }
+
+  /** Every live session of the user's, as each report's Workspace lists them. */
+  async function list(userId: string): Promise<SessionView[]> {
+    const views = await Promise.all((await userRoutes(userId)).map((r) => viewRoute(userId, r)));
+    return views.filter((v) => v.state !== 'ended' && v.state !== 'none');
+  }
+
+  async function viewRoute(userId: string, r: RouterRoute): Promise<SessionView> {
     const m = r.meta;
     if (isMachine(m)) {
       if (m.linkedAt == null) {
@@ -417,6 +451,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       };
     }
     const base = {
+      report: m.report,
       project: m.project,
       cores: m.cores,
       memory: m.memory,
@@ -457,13 +492,14 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       }
       await removeRoute(userId, r.route);
       return {
+        report: m.report,
         state: 'ended',
         message: 'Preparing the Reports image failed. Launch again to retry.',
       };
     }
     if (job && ENDED.has(job)) {
       await removeRoute(userId, r.route);
-      return { state: 'ended', message: endedMessage(job, m.hours) };
+      return { report: m.report, state: 'ended', message: endedMessage(job, m.hours) };
     }
     if (prep === 'PENDING' || prep === 'RUNNING') {
       return { ...base, state: 'preparing' };
@@ -499,15 +535,24 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return c;
   }
 
-  async function launch(userId: string, input: LaunchInput): Promise<SessionView> {
+  async function launch(userId: string, report: string, input: LaunchInput): Promise<SessionView> {
     const c = configFor('Reports on Roihu', [
       'imageTag',
       'scriptsDir',
       'relayUrl',
       'relayFingerprint',
     ]);
-    if (await liveRoute(userId)) {
-      throw new UserFacingError(409, 'You already have a Reports session. Stop it first.');
+    const jobs = (await userRoutes(userId)).filter((r) => !isMachine(r.meta)) as Array<
+      RouterRoute & { meta: JobMeta }
+    >;
+    if (jobs.some((r) => r.meta.report === report)) {
+      throw new UserFacingError(409, 'This report already has a Reports session.');
+    }
+    if (jobs.some((r) => r.meta.report == null)) {
+      throw new UserFacingError(
+        409,
+        'Your earlier Reports session serves all your reports. Stop it first.',
+      );
     }
     const info = await firecrest(input.token, 'GET', '/status/{system}/userinfo');
     const user = (info.data?.user as { name?: string } | undefined)?.name;
@@ -554,6 +599,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       ).status !== 200;
 
     const meta: RouteMeta = {
+      report,
       project: input.project,
       cscUser: user,
       cores: input.cores,
@@ -621,6 +667,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         env: {
           REPORTS_IMAGE: sif,
           REPORTS_STATE: state,
+          REPORTS_REPORT: report,
           SESSION_KEY: route.session_key,
           RELAY_URL: c.relayUrl,
           RELAY_FINGERPRINT: c.relayFingerprint,
@@ -645,6 +692,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       throw e;
     }
     return {
+      report,
       state: needsImage ? 'preparing' : 'queued',
       project: input.project,
       cores: input.cores,
@@ -653,8 +701,8 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     };
   }
 
-  async function openLink(userId: string): Promise<string> {
-    const r = await liveRoute(userId);
+  async function openLink(userId: string, report: string): Promise<string> {
+    const r = routeFor(await userRoutes(userId), report);
     if (!r) {
       throw new UserFacingError(404, 'You have no Reports session on Roihu.');
     }
@@ -665,8 +713,8 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return data.url as string;
   }
 
-  async function stop(userId: string): Promise<SessionView> {
-    const r = await liveRoute(userId);
+  async function stop(userId: string, report: string): Promise<SessionView> {
+    const r = routeFor(await userRoutes(userId), report);
     if (!r) {
       return { state: 'none' };
     }
@@ -694,18 +742,22 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       }
       await removeRoute(userId, r.route);
       return {
+        report: m.report,
         state: 'ended',
         message:
           'Your CSC access token has expired, so the job could not be cancelled from here. It ends at its time limit, or cancel it in the Roihu web interface.',
       };
     }
     await removeRoute(userId, r.route);
-    return { state: 'ended', message: 'Your session was stopped.' };
+    return { report: m.report, state: 'ended', message: 'Your session was stopped.' };
   }
 
   async function pair(userId: string): Promise<PairingView> {
-    if (await liveRoute(userId)) {
-      throw new UserFacingError(409, 'You already have a Reports session. Stop it first.');
+    if (await machineRoute(userId)) {
+      throw new UserFacingError(
+        409,
+        'Your own computer is already connected. Disconnect it first.',
+      );
     }
     if (!config().relayUrl) {
       const local = configFor('Using your own computer', ['imageTag']);
@@ -752,7 +804,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       throw new UserFacingError(404, 'This pairing code is unknown, used or expired.');
     }
     if (status === 409) {
-      throw new UserFacingError(409, 'This account already has a Reports session running.');
+      throw new UserFacingError(409, 'This account already has a computer of its own connected.');
     }
     if (status !== 201 || !data?.session_key) {
       throw new Error(`router answered ${status} to a pairing claim`);
@@ -775,8 +827,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         'Pairing strings are for local installs. Use the pairing code instead.',
       );
     }
-    if (await liveRoute(userId)) {
-      throw new UserFacingError(409, 'You already have a Reports session. Stop it first.');
+    if (await machineRoute(userId)) {
+      throw new UserFacingError(
+        409,
+        'Your own computer is already connected. Disconnect it first.',
+      );
     }
     const { status } = await router('POST', '/links', { user: userId, pairing });
     if (status === 400) {
@@ -786,22 +841,39 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       );
     }
     if (status === 409) {
-      throw new UserFacingError(409, 'You already have a Reports session. Stop it first.');
+      throw new UserFacingError(
+        409,
+        'Your own computer is already connected. Disconnect it first.',
+      );
     }
     if (status !== 201) {
       throw new Error(`router answered ${status} to a link request`);
     }
     /* The tunnel and the machine's agent need a moment: until it first answers, view() says
      * it is connecting, not that the machine is switched off. */
-    const r = await liveRoute(userId);
+    const r = await machineRoute(userId);
     if (r?.meta.kind === 'linked') {
       const meta = { ...r.meta, linkedAt: Math.floor(Date.now() / 1000) };
       await router('PUT', `/routes/${r.route}/meta`, { user: userId, meta });
     }
-    return view(userId);
+    return r ? viewRoute(userId, r) : { state: 'none' };
   }
 
-  return { view, launch, openLink, stop, pair, claim, link };
+  return { view, list, launch, openLink, stop, pair, claim, link };
+}
+
+/** OmicsBase report (project) ids are MongoDB object ids. */
+const REPORT_ID = /^[a-f0-9]{24}$/;
+
+/** The report a session request is about: `?report=` or, for a launch, the body's `report`. */
+function requestedReport(req: AuthedRequest): string {
+  const fromQuery = (req.query as Record<string, unknown> | undefined)?.report;
+  const fromBody = ((req.body ?? {}) as Record<string, unknown>).report;
+  const report = typeof fromQuery === 'string' ? fromQuery : fromBody;
+  if (typeof report !== 'string' || !REPORT_ID.test(report)) {
+    throw new UserFacingError(400, 'Open a report first.');
+  }
+  return report;
 }
 
 /** Sends a UserFacingError's own message; anything else is logged and kept generic. */
@@ -832,17 +904,20 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
     };
 
   return {
-    getSession: wrap((userId) => client.view(userId)),
+    getSession: wrap((userId, req) => client.view(userId, requestedReport(req))),
+    listSessions: wrap(async (userId) => ({ sessions: await client.list(userId) })),
     launchSession: async (req: AuthedRequest, res: Response): Promise<Response> => {
       const { input, errors } = validateLaunch(req.body);
       if (!input) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Check the highlighted fields.', fields: errors });
       }
-      return wrap((userId) => client.launch(userId, input))(req, res);
+      return wrap((userId, r) => client.launch(userId, requestedReport(r), input))(req, res);
     },
-    openSession: wrap(async (userId) => ({ url: await client.openLink(userId) })),
-    stopSession: wrap((userId) => client.stop(userId)),
+    openSession: wrap(async (userId, req) => ({
+      url: await client.openLink(userId, requestedReport(req)),
+    })),
+    stopSession: wrap((userId, req) => client.stop(userId, requestedReport(req))),
     startPairing: wrap((userId) => client.pair(userId)),
     linkMachine: async (req: AuthedRequest, res: Response): Promise<Response> => {
       const { pairing } = (req.body ?? {}) as { pairing?: unknown };

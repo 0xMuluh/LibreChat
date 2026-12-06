@@ -21,6 +21,7 @@ jest.mock('../Workspace/WorkspaceHeader', () => () => null);
 jest.mock('../Workspace/AgentCanvasFrame', () => () => null);
 jest.mock('../Workspace/ReportPreviewFrame', () => () => null);
 jest.mock('../Workspace/AgentLauncherCard', () => () => <p>{'launcher'}</p>);
+jest.mock('../Workspace/RoihuSessionList', () => () => null);
 // Reports on this computer, with no session of the user's.
 jest.mock(
   '../Workspace/RoihuSessionCard',
