@@ -526,16 +526,6 @@
       "count": 14
     }
   },
-  "client/src/components/Prompts/buttons/AutoSendPrompt.tsx": {
-    "shadcn/no-restyle": {
-      "count": 3
-    }
-  },
-  "client/src/components/Prompts/dialogs/SharePrompt.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "client/src/components/Prompts/dialogs/VariableDialog.tsx": {
     "shadcn/no-restyle": {
       "count": 1

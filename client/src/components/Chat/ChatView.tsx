@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
@@ -83,6 +83,8 @@ type ChatViewScreenProps = Required<Pick<ChatViewProps, 'index' | 'routePending'
     landingFooter: ReturnType<typeof useLandingFooter>;
     configuredFooter: ReturnType<typeof useConfiguredFooter>;
     submission: TSubmission | null;
+    /** OmicsBase: told whether the pane shows the welcome screen, by the pane's own rule. */
+    onLandingChange: (isLanding: boolean) => void;
   };
 
 /**
@@ -104,8 +106,15 @@ function ChatViewScreen({
   landingFooter,
   configuredFooter,
   submission,
+  onLandingChange,
 }: ChatViewScreenProps) {
   const { messages, isLoading } = useChatSessionMessages(conversationId, index);
+  const { isLanding } = getChatPaneView({
+    conversationId,
+    isLoading,
+    hasMessages: messages != null && messages.length > 0,
+  });
+  useEffect(() => onLandingChange(isLanding), [isLanding, onLandingChange]);
   return (
     <ChatScreen
       index={index}
@@ -209,12 +218,9 @@ function ChatViewPane({
   const configuredFooter = useConfiguredFooter();
   const landingFooter = useLandingFooter();
 
-  /** OmicsBase: the helix shows behind an empty note only; the same rule the pane lays out by. */
-  const { isLanding: isLandingPage } = getChatPaneView({
-    conversationId,
-    isLoading,
-    hasMessages: messages != null && messages.length > 0,
-  });
+  /** OmicsBase: the helix shows behind an empty note only. The screen, which reads the messages,
+   *  reports it, so a streaming reply does not re-render the providers here. */
+  const [isLandingPage, setLandingPage] = useState(!routedConversation);
 
   const methods = useForm<ChatFormValues>({
     defaultValues: { text: '' },
@@ -316,6 +322,7 @@ function ChatViewPane({
                               landingFooter={landingFooter}
                               configuredFooter={configuredFooter}
                               submission={rootSubmission}
+                              onLandingChange={setLandingPage}
                             />
                           </TraceSurface>
                         </Presentation>

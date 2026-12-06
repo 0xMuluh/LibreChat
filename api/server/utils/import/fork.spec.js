@@ -2229,7 +2229,7 @@ describe('forkSharedConversation: the note data', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    getSharedMessages.mockResolvedValue({
+    mockShareRead({
       shareId: 'share123',
       conversationId: 'convo_anon',
       title: 'Shared Title',
@@ -2264,7 +2264,7 @@ describe('forkSharedConversation: the note data', () => {
 
   test('copies only the cells the copied messages reference', async () => {
     withLink({ conversationId: 'src', snapshotFiles: true });
-    getSharedMessages.mockResolvedValue({
+    mockShareRead({
       shareId: 'share123',
       conversationId: 'convo_anon',
       title: 'Shared Title',

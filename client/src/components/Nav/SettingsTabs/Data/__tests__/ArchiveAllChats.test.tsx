@@ -95,11 +95,11 @@ describe('ArchiveAllChats', () => {
       mockStartupConfig = { interface: { retentionMode } };
       render(<ArchiveAllChats />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
 
       expect(
         within(screen.getByRole('dialog')).getByText(
-          'Are you sure you want to archive all chats? They will be moved out of your chat list and remain available under Archived chats.',
+          'Are you sure you want to archive all notes? They will be moved out of your note list and remain available under Archived notes.',
         ),
       ).toBeInTheDocument();
     },
@@ -110,12 +110,12 @@ describe('ArchiveAllChats', () => {
     mockStartupConfig = { interface: { retentionMode: RetentionMode.EPHEMERAL } };
     render(<ArchiveAllChats />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
 
     const dialog = within(screen.getByRole('dialog'));
     expect(
       dialog.getByText(
-        'Are you sure you want to archive all chats? Temporary Chat is enabled for all chats by your administrator, so they will not appear under Archived chats and will be deleted automatically.',
+        'Are you sure you want to archive all notes? Temporary notes are enabled for all notes by your administrator, so they will not appear under Archived notes and will be deleted automatically.',
       ),
     ).toBeInTheDocument();
     expect(dialog.queryByText(/remain available under Archived chats/)).not.toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('ArchiveAllChats', () => {
   it('submits through the shared button and closes the confirmation dialog', async () => {
     render(<ArchiveAllChats />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
@@ -135,7 +135,7 @@ describe('ArchiveAllChats', () => {
 
   it('disables the trigger and submit button while showing the loading spinner', () => {
     const { rerender } = render(<ArchiveAllChats />);
-    const trigger = screen.getByRole('button', { name: 'Archive all chats' });
+    const trigger = screen.getByRole('button', { name: 'Archive all notes' });
     fireEvent.click(trigger);
 
     mockIsLoading = true;
@@ -152,7 +152,7 @@ describe('ArchiveAllChats', () => {
     mockPendingArchives = 1;
     render(<ArchiveAllChats />);
 
-    const trigger = screen.getByRole('button', { name: 'Archive all chats' });
+    const trigger = screen.getByRole('button', { name: 'Archive all notes' });
     expect(trigger).toBeDisabled();
 
     fireEvent.click(trigger);
@@ -161,7 +161,7 @@ describe('ArchiveAllChats', () => {
 
   it('starts a new chat when the archived conversation is still active', () => {
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     mockOnSuccess?.();
@@ -171,7 +171,7 @@ describe('ArchiveAllChats', () => {
 
   it('keeps a conversation opened while the archive request was pending', () => {
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     mockGetConversation.mockReturnValue({
       conversationId: 'conversation-2',
@@ -189,7 +189,7 @@ describe('ArchiveAllChats', () => {
       isTemporary: true,
     });
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     mockOnSuccess?.();
@@ -203,7 +203,7 @@ describe('ArchiveAllChats', () => {
       expiredAt: '2026-08-16T12:00:00.000Z',
     });
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     mockGetConversation.mockReturnValue({
       conversationId: 'legacy-temporary-conversation',
@@ -222,7 +222,7 @@ describe('ArchiveAllChats', () => {
       isTemporary: false,
     });
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     mockOnSuccess?.();
@@ -233,7 +233,7 @@ describe('ArchiveAllChats', () => {
   it('keeps a new chat that has no persisted conversation id', () => {
     mockGetConversation.mockReturnValue(null);
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     mockOnSuccess?.();
@@ -247,7 +247,7 @@ describe('ArchiveAllChats', () => {
       isArchived: true,
     });
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     await mockOnError?.();
@@ -255,7 +255,7 @@ describe('ArchiveAllChats', () => {
     expect(mockGetConversationById).toHaveBeenCalledWith('conversation-1');
     expect(mockStartNewChat).toHaveBeenCalledTimes(1);
     expect(mockShowToast).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Failed to archive all chats' }),
+      expect.objectContaining({ message: 'Failed to archive all notes' }),
     );
   });
 
@@ -265,7 +265,7 @@ describe('ArchiveAllChats', () => {
       isArchived: false,
     });
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     await mockOnError?.();
@@ -277,20 +277,20 @@ describe('ArchiveAllChats', () => {
   it('keeps the active chat when archive state cannot be confirmed after an error', async () => {
     mockGetConversationById.mockRejectedValue(new Error('conversation lookup failed'));
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     await mockOnError?.();
 
     expect(mockStartNewChat).not.toHaveBeenCalled();
     expect(mockShowToast).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'Failed to archive all chats' }),
+      expect.objectContaining({ message: 'Failed to archive all notes' }),
     );
   });
 
   it('does not refetch when the user opened another conversation before the error', async () => {
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     mockGetConversation.mockReturnValue({
       conversationId: 'conversation-2',
@@ -314,7 +314,7 @@ describe('ArchiveAllChats', () => {
         }),
     );
     render(<ArchiveAllChats />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
 
     const errorHandling = mockOnError?.();

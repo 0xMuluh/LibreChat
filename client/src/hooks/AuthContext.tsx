@@ -381,7 +381,7 @@ const AuthContextProvider = ({
       /** On a login route, buildLoginRedirectUrl() returns plain /login and would drop the
        * page's redirect_to; the user is already where they need to be. */
       if (authConfig?.optional !== true && !isLoginRoute()) {
-        navigate(buildLoginRedirectUrl());
+        navigate(buildSignedOutRedirectUrl());
       }
       return;
     }

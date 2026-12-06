@@ -351,7 +351,7 @@ describe('ChatForm target failure', () => {
   it.each([
     ['denied', 'You do not have access to this agent.'],
     ['missing', 'This agent is no longer available.'],
-    ['failed', 'Unable to load this chat’s model or agent.'],
+    ['failed', 'Unable to load this note’s model or agent.'],
   ] as const)('states a %s agent in the composer alert beside Retry', (failure, copy) => {
     mountComposer(agentConversation, { targetReady: false, failure, query: '' });
 

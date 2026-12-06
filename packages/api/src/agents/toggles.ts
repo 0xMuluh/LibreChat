@@ -121,15 +121,15 @@ export async function resolveEphemeralMCPServers({
   const spec = specServers ?? [];
   const candidates = [...new Set([...(requested ?? []), ...spec])];
   const classified = await classifyChatSelectableMCPServers(candidates, lookup);
+  const defaults = spec.length > 0 ? [] : (defaultServers ?? []);
   if (classified == null) {
-    return [...new Set([...(requested ?? []), ...spec])];
+    return [...new Set([...(requested ?? []), ...spec, ...defaults])];
   }
   const pinned = spec.filter((server) => !classified.has(server));
   const chosen = resolveSpecMcpServers(
     requested?.filter((server) => classified.has(server)),
     spec.filter((server) => classified.has(server)),
   );
-  const defaults = spec.length > 0 ? [] : (defaultServers ?? []);
   return [...new Set([...chosen, ...pinned, ...defaults])];
 }
 

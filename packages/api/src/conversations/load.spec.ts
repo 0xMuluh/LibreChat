@@ -388,7 +388,7 @@ describe('?missing=empty, for a caller asking about a chat that may not be writt
     const result = await request(app).get(`/${conversationId}?missing=empty`).expect(200);
     expect(result.body).toMatchObject({
       conversationId,
-      title: 'New Chat',
+      title: 'New Note',
       agent_id: 'agent-clock',
     });
   });

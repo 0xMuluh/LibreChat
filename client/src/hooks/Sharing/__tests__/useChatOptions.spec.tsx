@@ -218,7 +218,7 @@ describe('useChatOptions', () => {
       'Conversation info',
       'Rename',
       'Pin',
-      'Change project',
+      'Change report',
       'Duplicate',
       'Archive',
       'Delete',
@@ -252,9 +252,9 @@ describe('useChatOptions', () => {
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-1' };
     const { result } = setup(false, true);
 
-    expect(labels(result.current.items)).not.toContain('Remove from project');
-    expect(labels(find(result.current.items, 'Change project').subItems ?? [])).toContain(
-      'Remove from project',
+    expect(labels(result.current.items)).not.toContain('Remove from report');
+    expect(labels(find(result.current.items, 'Change report').subItems ?? [])).toContain(
+      'Remove from report',
     );
   });
 
@@ -262,8 +262,8 @@ describe('useChatOptions', () => {
     mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
     const { result } = setup(false, true);
 
-    expect(labels(find(result.current.items, 'Change project').subItems ?? [])).not.toContain(
-      'Remove from project',
+    expect(labels(find(result.current.items, 'Change report').subItems ?? [])).not.toContain(
+      'Remove from report',
     );
   });
 
@@ -274,7 +274,7 @@ describe('useChatOptions', () => {
     ];
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-2' };
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     expect(find(subItems, 'Alpha').ariaChecked).toBe(false);
     expect(find(subItems, 'Beta')).toMatchObject({ ariaChecked: true });
@@ -287,7 +287,7 @@ describe('useChatOptions', () => {
     ];
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-2' };
     const { result } = setup(false, true);
-    const beta = find(find(result.current.items, 'Change project').subItems ?? [], 'Beta');
+    const beta = find(find(result.current.items, 'Change report').subItems ?? [], 'Beta');
 
     /** Ariakit drops a `disabled` item from keyboard navigation, and this is the row a keyboard
      *  or screen-reader user has to find. */
@@ -302,7 +302,7 @@ describe('useChatOptions', () => {
       { _id: 'project-2', name: 'Beta' },
     ];
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     expect(find(subItems, 'Alpha').ariaRole).toBe('menuitemradio');
     expect(find(subItems, 'Beta').ariaRole).toBe('menuitemradio');
@@ -311,7 +311,7 @@ describe('useChatOptions', () => {
   it('assigns the picked project and mirrors it into the open chat', () => {
     mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     act(() => find(subItems, 'Alpha').onClick?.({} as never));
     act(() => mockAssign.mock.calls[0][1].onSuccess());
@@ -346,7 +346,7 @@ describe('useChatOptions', () => {
         useChatOptions({ isSharedButtonEnabled: true, closeMenu: mockCloseMenu, isMenuOpen }),
       { initialProps: { isMenuOpen: false }, wrapper },
     );
-    const rows = () => labels(find(result.current.items, 'Change project').subItems ?? []);
+    const rows = () => labels(find(result.current.items, 'Change report').subItems ?? []);
     expect(rows()).not.toContain('Alpha');
 
     rerender({ isMenuOpen: true });
@@ -358,7 +358,7 @@ describe('useChatOptions', () => {
     mockState.hasNextPage = true;
     mockState.projectsError = true;
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     expect(labels(subItems)).toEqual(
       expect.arrayContaining(['Alpha', 'Could not load projects', 'Retry']),
@@ -371,7 +371,7 @@ describe('useChatOptions', () => {
     mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
     mockState.hasNextPage = true;
     const { result, rerender } = setup(false, true);
-    const rows = () => find(result.current.items, 'Change project').subItems ?? [];
+    const rows = () => find(result.current.items, 'Change report').subItems ?? [];
     mockFetchNextPage.mockResolvedValueOnce({ isError: true });
     await act(async () => {
       find(rows(), 'Load more').onClick?.({} as never);
@@ -395,7 +395,7 @@ describe('useChatOptions', () => {
   it('offers a retry when the first page fails', async () => {
     mockState.projectsError = true;
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     await act(async () => {
       find(subItems, 'Retry').onClick?.({} as never);
@@ -409,7 +409,7 @@ describe('useChatOptions', () => {
     mockState.hasNextPage = false;
     mockState.projectsError = true;
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     await act(async () => {
       find(subItems, 'Retry').onClick?.({} as never);
@@ -423,7 +423,7 @@ describe('useChatOptions', () => {
     mockState.projects = [{ _id: 'project-1', name: 'Alpha' }];
     mockState.hasNextPage = true;
     const { result, rerender } = setup(false, true);
-    const rows = () => find(result.current.items, 'Change project').subItems ?? [];
+    const rows = () => find(result.current.items, 'Change report').subItems ?? [];
     mockFetchNextPage.mockResolvedValueOnce({ isError: true });
     await act(async () => {
       find(rows(), 'Load more').onClick?.({} as never);
@@ -444,7 +444,7 @@ describe('useChatOptions', () => {
     mockState.projectsError = true;
     mockState.fetching = true;
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     await act(async () => {
       find(subItems, 'Loading...').onClick?.({} as never);
@@ -459,7 +459,7 @@ describe('useChatOptions', () => {
     mockState.hasNextPage = true;
     mockState.fetchingNext = true;
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
     const paging = find(subItems, 'Loading...');
 
     /** A disabled item is dropped from keyboard navigation, taking the focus off the control the
@@ -476,7 +476,7 @@ describe('useChatOptions', () => {
     mockState.hasNextPage = true;
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-1' };
     const { result, rerender } = setup(false, true);
-    const rows = () => find(result.current.items, 'Change project').subItems ?? [];
+    const rows = () => find(result.current.items, 'Change report').subItems ?? [];
     const idOf = (label: string) => find(rows(), label).id;
     const before = { alpha: idOf('Alpha'), more: idOf('Load more') };
 
@@ -504,11 +504,11 @@ describe('useChatOptions', () => {
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-2' };
     mockState.assigning = { projectId: 'project-1' };
     const { result } = setup(false, true);
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
 
     expect(find(subItems, 'Alpha').disabled).toBe(true);
     expect(find(subItems, 'Beta').disabled).toBe(true);
-    expect(find(subItems, 'Remove from project').disabled).toBe(true);
+    expect(find(subItems, 'Remove from report').disabled).toBe(true);
   });
 
   it('offers no project change and fetches no projects without PROJECTS.USE', () => {
@@ -516,7 +516,7 @@ describe('useChatOptions', () => {
     try {
       const { result } = setup(false, true);
 
-      expect(labels(result.current.items)).not.toContain('Change project');
+      expect(labels(result.current.items)).not.toContain('Change report');
       expect(labels(result.current.items)).toContain('Pin');
       expect(mockProjectsConfig.current?.enabled).toBe(false);
     } finally {
@@ -533,12 +533,12 @@ describe('useChatOptions', () => {
 
   it('shows a loading row, then an empty row, then a failed row in the submenu', () => {
     const { result, rerender } = setup(false, true);
-    const rows = () => find(result.current.items, 'Change project').subItems ?? [];
+    const rows = () => find(result.current.items, 'Change report').subItems ?? [];
     expect(rows()[0]).toMatchObject({ label: 'Loading...', disabled: true });
 
     mockState.projects = [];
     rerender();
-    expect(rows()[0]).toMatchObject({ label: 'No projects yet', disabled: true });
+    expect(rows()[0]).toMatchObject({ label: 'No reports yet', disabled: true });
 
     mockState.projects = undefined;
     mockState.projectsError = true;
@@ -586,8 +586,8 @@ describe('useChatOptions', () => {
     mockState.cached = { conversationId: 'convo-1', chatProjectId: 'project-1' };
     const { result } = setup(false, true);
 
-    const subItems = find(result.current.items, 'Change project').subItems ?? [];
-    act(() => find(subItems, 'Remove from project').onClick?.({} as never));
+    const subItems = find(result.current.items, 'Change report').subItems ?? [];
+    act(() => find(subItems, 'Remove from report').onClick?.({} as never));
     act(() => mockAssign.mock.calls[0][1].onSuccess());
 
     expect(mockAssign.mock.calls[0][0]).toEqual({ conversationId: 'convo-1', projectId: null });

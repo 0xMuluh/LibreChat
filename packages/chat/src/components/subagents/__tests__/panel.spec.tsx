@@ -1817,7 +1817,7 @@ describe('SubagentThreadPanel', () => {
     );
     expect(screen.getByRole('region', { name: 'Child agent activity' })).toHaveFocus();
     expect(mockNavigate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Go to parent chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to parent note' }));
     expect(mockNavigate).toHaveBeenCalledWith('parent-conversation');
   });
 
