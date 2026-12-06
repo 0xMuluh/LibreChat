@@ -2867,7 +2867,7 @@ describe('SubagentThreadPanel', () => {
     expect(screen.getByText('Review complete.')).toBeInTheDocument();
     expect(screen.getByTestId('subagent-conversation')).toHaveAttribute('data-state', 'ready');
     expect(
-      screen.queryByRole('button', { name: 'Continue in a new chat' }),
+      screen.queryByRole('button', { name: 'Continue in a new note' }),
     ).not.toBeInTheDocument();
   });
 
@@ -3081,7 +3081,7 @@ describe('SubagentThreadPanel', () => {
       </Root>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     const mutationOptions = mockForkMutate.mock.calls[0][1];
     const conversation = { conversationId: 'continued-chat', agent_id: 'agent-1' };
     act(() => mutationOptions.onSuccess({ conversation, messages: [] }));
@@ -3108,7 +3108,7 @@ describe('SubagentThreadPanel', () => {
     fireEvent.change(screen.getByLabelText('Message input'), {
       target: { value: 'Keep going on the first task.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
 
     /** A different selection owns the composer now, same child thread, but the
      *  panel is showing it for another parent, so its control identity (and its
@@ -3210,7 +3210,7 @@ describe('SubagentThreadPanel', () => {
       'field',
     );
     expect(screen.getByRole('combobox', { name: 'Agent' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     expect(screen.getByRole('combobox', { name: 'Agent' })).toBeDisabled();
 
     act(() => mockForkMutate.mock.calls[0][1].onError());
@@ -3279,7 +3279,7 @@ describe('SubagentThreadPanel', () => {
       target: { value: 'Try that again.' },
     });
     if (submitAndFail) {
-      fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     }
 
     mockParentChildrenByThread = new Map([[actor.threadId, withNewerTask]]);
@@ -3318,7 +3318,7 @@ describe('SubagentThreadPanel', () => {
     fireEvent.change(screen.getByLabelText('Message input'), {
       target: { value: 'On second thought.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     fireEvent.change(screen.getByLabelText('Message input'), { target: { value: '' } });
 
     const conversation = { conversationId: 'continued-chat', agent_id: 'agent-1' };
@@ -3342,7 +3342,7 @@ describe('SubagentThreadPanel', () => {
       </Root>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     const mutationOptions = mockForkMutate.mock.calls[0][1];
     const conversation = { conversationId: 'empty-continuation', agent_id: 'agent-1' };
     act(() => mutationOptions.onSuccess({ conversation, messages: [] }));
@@ -3369,7 +3369,7 @@ describe('SubagentThreadPanel', () => {
     );
 
     expect(
-      screen.queryByRole('button', { name: 'Continue in a new chat' }),
+      screen.queryByRole('button', { name: 'Continue in a new note' }),
     ).not.toBeInTheDocument();
   });
 
@@ -3390,7 +3390,7 @@ describe('SubagentThreadPanel', () => {
     fireEvent.change(screen.getByLabelText('Message input'), {
       target: { value: 'Carry this over.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue in a new note' }));
     act(() => mockForkMutate.mock.calls[0][1].onError());
     expect(mockShowToast).toHaveBeenCalledWith({
       message: 'There was an error copying this conversation',

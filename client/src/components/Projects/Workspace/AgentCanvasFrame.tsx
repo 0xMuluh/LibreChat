@@ -25,7 +25,7 @@ export default function AgentCanvasFrame({
       referrerPolicy="origin"
       src={`${openhandsBaseUrl}/conversations/${conversationId}?embedded=true${themeQuery}`}
       title="OmicsBase Agent Canvas"
-      className="bg-presentation h-full w-full border-none"
+      className="h-full w-full border-none bg-presentation"
       allow="clipboard-read; clipboard-write;"
     />
   );

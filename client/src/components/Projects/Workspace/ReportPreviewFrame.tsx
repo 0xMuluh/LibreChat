@@ -36,12 +36,12 @@ export default function ReportPreviewFrame({
 
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
-      <div className="border-border-light bg-surface-primary w-full max-w-md rounded-2xl border p-6 shadow-sm">
-        <FileCode className="text-text-tertiary mx-auto h-12 w-12" />
-        <h3 className="text-text-primary mt-3 text-base font-medium">
+      <div className="w-full max-w-md rounded-2xl border border-border-light bg-surface-primary p-6 shadow-sm">
+        <FileCode className="mx-auto h-12 w-12 text-text-tertiary" />
+        <h3 className="mt-3 text-base font-medium text-text-primary">
           Quarto Report Not Rendered Yet
         </h3>
-        <p className="text-text-secondary mt-1 text-xs">
+        <p className="mt-1 text-xs text-text-secondary">
           The publication website has not been compiled yet for study '{projectName}'.
         </p>
         <div className="mt-5 flex justify-center gap-3">

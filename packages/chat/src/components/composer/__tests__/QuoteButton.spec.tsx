@@ -399,7 +399,7 @@ describe('QuoteButton lifecycle', () => {
     fireEvent.keyDown(document, { key: 'Shift' });
     fireEvent.keyUp(document, { key: 'Shift' });
     expect(button).toBeVisible();
-    expect(button).toHaveAccessibleName('Add to chat');
+    expect(button).toHaveAccessibleName('Add to note');
     expect(button).toHaveAttribute('data-touch', 'false');
     fireEvent.click(button, { detail: 0 });
     expect(screen.getByTestId('quotes')).toHaveTextContent(JSON.stringify([SELECTED_TEXT]));

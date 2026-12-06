@@ -255,64 +255,6 @@ html.high-contrast.dark .btn-neutral:hover {
   font-family: var(--theme-font-display), ui-serif, Georgia, serif;
 }
 
-/* OmicsBase display face on note headings. :is() gives the element's specificity, so this beats
- * the `.prose :where(h1)` rules in @librechat/client theme/prose.css whatever the load order. */
-.prose :is(h1, h2, h3):not(:where([class~='not-prose'] *)) {
-  font-family: var(--theme-font-display), ui-serif, Georgia, serif;
-}
-
-/* OB1-parity R cell syntax colors (dark code pane on Soft Daisy) */
-.r-cell-code.code-theme-dark,
-.r-cell-code.code-theme-dark code.hljs {
-  color: rgb(var(--omicsbase-code-text));
-  background: rgb(var(--omicsbase-code-fill)) !important;
-}
-.r-cell-code .hljs-comment,
-.r-cell-code .hljs-meta {
-  color: rgb(var(--omicsbase-code-comment));
-}
-.r-cell-code .hljs-keyword,
-.r-cell-code .hljs-literal,
-.r-cell-code .hljs-doctag,
-.r-cell-code .hljs-formula {
-  color: rgb(var(--omicsbase-code-keyword));
-}
-.r-cell-code .hljs-string,
-.r-cell-code .hljs-addition,
-.r-cell-code .hljs-attribute,
-.r-cell-code .hljs-meta-string,
-.r-cell-code .hljs-regexp {
-  color: rgb(var(--omicsbase-code-string));
-}
-.r-cell-code .hljs-number,
-.r-cell-code .hljs-attr,
-.r-cell-code .hljs-variable,
-.r-cell-code .hljs-template-variable,
-.r-cell-code .hljs-type {
-  color: rgb(var(--omicsbase-code-number));
-}
-.r-cell-code .hljs-built_in,
-.r-cell-code .hljs-title,
-.r-cell-code .hljs-section,
-.r-cell-code .hljs-name,
-.r-cell-code .hljs-selector-id,
-.r-cell-code .hljs-selector-class {
-  color: rgb(var(--omicsbase-code-title));
-}
-.r-cell-code .hljs-function .hljs-title,
-.r-cell-code .hljs-title.function_ {
-  color: rgb(var(--omicsbase-code-title));
-}
-.r-cell-code .hljs-symbol,
-.r-cell-code .hljs-bullet,
-.r-cell-code .hljs-link {
-  color: rgb(var(--omicsbase-code-symbol));
-}
-.r-cell-code .hljs-operator,
-.r-cell-code .hljs-punctuation {
-  color: rgb(var(--omicsbase-code-operator));
-}
-
 /* v4 puts every utility in `@layer utilities`, and an unlayered declaration outranks a
  * layered one whatever its specificity. The rules below are element and bare-pseudo
  * resets that utilities beat under v3 by being classes; each is layered so it keeps
@@ -1208,12 +1150,13 @@ html.dark .omicsbase-aurora-vignette {
   }
 }
 
-html:not(.dark) .bg-presentation {
-  background-color: rgb(var(--omicsbase-canvas-light));
+/* The note canvas: the presentation surface token, so every surface drawn with it follows. */
+html:not(.dark) {
+  --presentation: var(--omicsbase-canvas-light);
 }
 
-html.dark .bg-presentation {
-  background-color: rgb(var(--omicsbase-canvas-dark));
+html.dark {
+  --presentation: var(--omicsbase-canvas-dark);
 }
 
 /* react-virtualized writes an inline `direction: ltr` on its scroll container; only !important beats an inline style, and without it every virtualized list stays LTR in an RTL UI. */

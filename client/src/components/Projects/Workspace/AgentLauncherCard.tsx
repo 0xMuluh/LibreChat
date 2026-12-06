@@ -26,36 +26,33 @@ export default function AgentLauncherCard({
 
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
-      <div className="border-border-light bg-surface-primary w-full max-w-2xl rounded-2xl border p-6 text-left shadow-md">
+      <div className="w-full max-w-2xl rounded-2xl border border-border-light bg-surface-primary p-6 text-left shadow-md">
         <div>
-          <h2 className="text-text-primary text-base font-semibold">
+          <h2 className="text-base font-semibold text-text-primary">
             Downstream Omics Workspace Agent
           </h2>
-          <p className="text-text-secondary text-xs">
-            Multi-file Quarto report authoring, live code steering, and Bioconductor workflow
-            execution.
+          <p className="text-xs text-text-secondary">
+            Multi-file Quarto report authoring, live code steering, and Bioconductor workflow execution.
           </p>
         </div>
 
         <div className="mt-5 space-y-4">
-          <div className="border-border-light bg-surface-secondary/60 text-text-secondary rounded-xl border p-3 text-xs">
-            <div className="text-text-primary flex items-center gap-2 font-medium">
+          <div className="rounded-xl border border-border-light bg-surface-secondary/60 p-3 text-xs text-text-secondary">
+            <div className="flex items-center gap-2 font-medium text-text-primary">
               <Layers className="text-primary h-3.5 w-3.5" />
               <span>Workspace Target: ./projects/{projectId}</span>
             </div>
             <p className="mt-1 leading-relaxed">
-              The Workspace Agent directly inspects, edits, and compiles files in your report
-              directory. You can steer the agent in a note, audit R code in Monaco, and review
-              line-by-line Git diffs.
+              The Workspace Agent directly inspects, edits, and compiles files in your report directory. You can steer the agent in a note, audit R code in Monaco, and review line-by-line Git diffs.
             </p>
           </div>
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-text-secondary text-xs font-semibold tracking-wider uppercase">
+              <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
                 Agent Execution Engine
               </span>
-              <span className="text-text-tertiary text-[11px]">
+              <span className="text-[11px] text-text-tertiary">
                 Choose agent runtime for this session
               </span>
             </div>
@@ -72,7 +69,7 @@ export default function AgentLauncherCard({
                     className={cn(
                       'group relative flex flex-col justify-between rounded-xl border p-3 text-left transition-all',
                       isSelected
-                        ? 'border-primary bg-surface-secondary ring-primary/20 shadow-xs ring-2'
+                        ? 'border-primary bg-surface-secondary shadow-xs ring-2 ring-primary/20'
                         : 'border-border-light bg-surface-secondary/40 hover:border-border-medium hover:bg-surface-secondary/70',
                     )}
                   >
@@ -89,13 +86,17 @@ export default function AgentLauncherCard({
                           <Icon size={16} className="text-text-primary" />
                         </div>
                         <div>
-                          <h3 className="text-text-primary text-xs font-semibold">{engine.name}</h3>
-                          <p className="text-text-tertiary text-[10px]">{engine.provider}</p>
+                          <h3 className="text-xs font-semibold text-text-primary">
+                            {engine.name}
+                          </h3>
+                          <p className="text-[10px] text-text-tertiary">
+                            {engine.provider}
+                          </p>
                         </div>
                       </div>
                     </div>
 
-                    <div className="text-text-tertiary mt-2.5 flex items-center gap-1.5 pt-1 text-[10px] font-medium">
+                    <div className="mt-2.5 flex items-center gap-1.5 pt-1 text-[10px] font-medium text-text-tertiary">
                       <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
@@ -111,9 +112,9 @@ export default function AgentLauncherCard({
           </div>
         </div>
 
-        <div className="border-border-light mt-5 flex items-center justify-between border-t pt-4">
-          <div className="text-text-tertiary text-xs">
-            Engine: <span className="text-text-primary font-semibold">{currentEngine.name}</span>
+        <div className="mt-5 flex items-center justify-between border-t border-border-light pt-4">
+          <div className="text-xs text-text-tertiary">
+            Engine: <span className="font-semibold text-text-primary">{currentEngine.name}</span>
           </div>
           <Button
             type="button"

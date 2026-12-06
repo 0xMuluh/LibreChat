@@ -1,0 +1,51 @@
+/* OB1-parity R cell syntax colors (dark code pane on Soft Daisy) */
+.r-cell-code.code-theme-dark,
+.r-cell-code.code-theme-dark code.hljs {
+  color: rgb(var(--omicsbase-code-text));
+  background: rgb(var(--omicsbase-code-fill)) !important;
+}
+.r-cell-code .hljs-comment,
+.r-cell-code .hljs-meta {
+  color: rgb(var(--omicsbase-code-comment));
+}
+.r-cell-code .hljs-keyword,
+.r-cell-code .hljs-literal,
+.r-cell-code .hljs-doctag,
+.r-cell-code .hljs-formula {
+  color: rgb(var(--omicsbase-code-keyword));
+}
+.r-cell-code .hljs-string,
+.r-cell-code .hljs-addition,
+.r-cell-code .hljs-attribute,
+.r-cell-code .hljs-meta-string,
+.r-cell-code .hljs-regexp {
+  color: rgb(var(--omicsbase-code-string));
+}
+.r-cell-code .hljs-number,
+.r-cell-code .hljs-attr,
+.r-cell-code .hljs-variable,
+.r-cell-code .hljs-template-variable,
+.r-cell-code .hljs-type {
+  color: rgb(var(--omicsbase-code-number));
+}
+.r-cell-code .hljs-built_in,
+.r-cell-code .hljs-title,
+.r-cell-code .hljs-section,
+.r-cell-code .hljs-name,
+.r-cell-code .hljs-selector-id,
+.r-cell-code .hljs-selector-class {
+  color: rgb(var(--omicsbase-code-title));
+}
+.r-cell-code .hljs-function .hljs-title,
+.r-cell-code .hljs-title.function_ {
+  color: rgb(var(--omicsbase-code-title));
+}
+.r-cell-code .hljs-symbol,
+.r-cell-code .hljs-bullet,
+.r-cell-code .hljs-link {
+  color: rgb(var(--omicsbase-code-symbol));
+}
+.r-cell-code .hljs-operator,
+.r-cell-code .hljs-punctuation {
+  color: rgb(var(--omicsbase-code-operator));
+}
