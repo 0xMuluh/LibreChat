@@ -21,6 +21,7 @@ const INDEX_HTML =
   '</head><body><div id="root"></div></body></html>';
 
 jest.mock('~/server/services/Config', () => ({
+  attachAuditPolicy: (_req, _res, next) => next(),
   syncStaticTools: jest.fn().mockResolvedValue(undefined),
   mergeAppTools: jest.fn().mockResolvedValue(undefined),
   loadCustomConfig: jest.fn(() => Promise.resolve({})),
@@ -73,7 +74,8 @@ jest.mock(
   { virtual: true },
 );
 
-/* Same boot budget as index.spec.js: a cold or busy host needs well over 30 s to boot. */
+// A cold Jest cache (a fresh CI runner, the Change Quality coverage job) boots this in over 30 s,
+// and in over 60 s on a busy host.
 const BOOT_TIMEOUT_MS = 120_000;
 
 describe('Content Security Policy', () => {

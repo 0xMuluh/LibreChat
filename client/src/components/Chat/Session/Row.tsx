@@ -10,7 +10,7 @@ import {
   STATUS_CLASSES,
   DELIVERY_CLASSES,
 } from '../BackgroundTasks/labels';
-import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
+import { ToolIcon, getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput';
 import MessageIcon from '~/components/Share/MessageIcon';
 import Elapsed, { Duration } from './Elapsed';
 import { Collapse } from '~/components/ui';
@@ -135,7 +135,7 @@ function SessionRow({
         {lead}
         <p className="text-text-secondary mt-0.5 flex flex-wrap items-center gap-x-2 text-xs">
           {title !== source && <span className="font-medium">{source}</span>}
-          {!active && (
+          {(!active || (row.foreground != null && row.status === 'running')) && (
             <span className={STATUS_CLASSES[row.status]}>{localize(STATUS_KEYS[row.status])}</span>
           )}
           {row.status === 'stopping' && <span>{localize(STATUS_KEYS.stopping)}</span>}

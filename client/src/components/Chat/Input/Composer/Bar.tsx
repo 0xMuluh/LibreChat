@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useState, useCallback } from 'react';
+import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { ComposerChip as Chip } from '@librechat/chat/components';
 import { Mic, Plus, Check, Square, ChevronDown } from 'lucide-react';
@@ -8,6 +8,7 @@ import type { TConversation, EModelEndpoint, EndpointFileConfig } from 'librecha
 import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries';
 import type { Dictation } from '~/hooks/Input/useDictation';
 import type { ExtendedFile, FileSetter } from '~/common';
+import { SERVERS_KEY, ServersChip, ServersCatalog, useServersEntry } from './Servers';
 import usePaletteEntries from '~/hooks/Input/usePaletteEntries';
 import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import useToolFavorites from '~/hooks/Input/useToolFavorites';
@@ -250,7 +251,7 @@ function Bar({
     setCatalogOpenRevision((revision) => revision + 1);
   }, []);
   const favorites = useToolFavorites();
-  const allEntries = usePaletteEntries({
+  const { entries: allEntries, retrySkills } = usePaletteEntries({
     conversationId,
     agentId,
     enabled: showTools || agentId != null,
@@ -271,7 +272,19 @@ function Bar({
   /* Catalog skills are excluded: a picked skill is staged context for the next
      turn, so it belongs in the tray above the textarea with files and quotes.
      Built-in tool pins remain visible while off. */
-  const barEntries = useMemo(() => projectBarEntries(entries), [entries]);
+  const [serversOpen, setServersOpen] = useState(false);
+  const serversTriggerRef = useRef<HTMLButtonElement>(null);
+  const openServers = useCallback(() => setServersOpen(true), []);
+  const closeServers = useCallback(() => setServersOpen(false), []);
+  const serversEntry = useServersEntry(entries, openServers);
+  /* Closed with the chip, so a chip that comes back does not reopen the list. */
+  if (serversEntry == null && serversOpen) {
+    setServersOpen(false);
+  }
+  const barEntries = useMemo(() => {
+    const projected = projectBarEntries(entries);
+    return serversEntry != null ? [serversEntry, ...projected] : projected;
+  }, [entries, serversEntry]);
   /* Catalog order puts long skill and MCP names mid-row, stranding the rest of
      that row; packing widest-first fills the rows instead. */
   const { ordered: packedEntries, rootRef, widths } = useChipPacking(barEntries);
@@ -322,6 +335,9 @@ function Bar({
   const barClass = 'flex flex-col gap-1.5 px-2 pb-2';
 
   const renderChip = (entry: PaletteEntry) => {
+    if (entry.key === SERVERS_KEY) {
+      return <ServersChip key={entry.key} entry={entry} triggerRef={serversTriggerRef} />;
+    }
     const pinnedInactive = entry.pinned && !entry.active;
     const menuModes = chipMenuModes(entry.modes);
     const modeMenu = menuModes.length > 0 ? <ChipModes modes={menuModes} /> : null;
@@ -352,7 +368,7 @@ function Bar({
             </span>
           ) : undefined
         }
-        onRemove={pinnedInactive ? entry.onUnpin : entry.onSelect}
+        onRemove={pinnedInactive ? () => entry.onPinChange?.(false) : entry.onSelect}
         removeLabel={
           pinnedInactive
             ? localize('com_ui_unpin')
@@ -399,12 +415,12 @@ function Bar({
         </div>
       </div>
       <div ref={rowRef} className={rowClass}>
-        {/* Never unmounted, so its glyph can turn into the close mark rather
-            than one icon being swapped for another. */}
-        <span ref={plusRef} className="shrink-0">
+        {/* The same control handles attachments and cancelling dictation. */}
+        <span ref={plusRef} className="shrink-0" data-icon-motion="off">
           <Palette
             index={index}
             entries={entries}
+            retrySkills={retrySkills}
             disabled={disabled}
             dictating={dictating}
             onOpened={onPaletteOpen}
@@ -449,7 +465,11 @@ function Bar({
             each takes over the job next to it (stop, and stop-and-send) rather
             than being replaced by a control that slides in somewhere else. Only
             what has no job during a recording actually moves. */}
-        <div ref={controlsRef} className="ms-auto flex shrink-0 items-center gap-1.5">
+        <div
+          ref={controlsRef}
+          className="ms-auto flex shrink-0 items-center gap-1.5"
+          data-icon-motion="off"
+        >
           {/* One cell holding both: the settled controls drop out of it as the
               elapsed time rises into their place, and the row keeps one width
               throughout so nothing beside it shifts. */}
@@ -530,6 +550,14 @@ function Bar({
           )}
         </div>
       </div>
+      {serversEntry != null && (
+        <ServersCatalog
+          open={serversOpen}
+          onClose={closeServers}
+          entries={entries}
+          returnFocusRef={serversTriggerRef}
+        />
+      )}
       {mcpConfigProps && (
         <MCPConfigDialog
           {...mcpConfigProps}

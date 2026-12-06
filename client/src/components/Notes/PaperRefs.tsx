@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { TooltipAnchor } from '@librechat/client';
 import { ContentTypes } from 'librechat-data-provider';
-import type { TMessageContentParts } from 'librechat-data-provider';
 import type { NotePaper } from '~/data-provider/Notes/notesCellsApi';
 import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 import { useLocalize } from '~/hooks';
@@ -13,12 +12,15 @@ const linkClass =
 const CITATION_ID =
   /\b10\.\d{4,9}\/\S+|\bPMID\s*:?\s*\d{4,9}|pubmed\.ncbi\.nlm\.nih\.gov\/\d|\bPMC\d{4,9}\b/i;
 
+/** A message's content parts; only the text parts are read. */
+type ReplyParts = ReadonlyArray<{ type?: string } | undefined>;
+
 /** Whether a reply cites a DOI, PMID or PMCID; only then does it get a Papers row. */
-export function citesPapers(content?: Array<TMessageContentParts | undefined>): boolean {
+export function citesPapers(content?: ReplyParts): boolean {
   return CITATION_ID.test(replyText(content));
 }
 
-export function replyText(content?: Array<TMessageContentParts | undefined>): string {
+export function replyText(content?: ReplyParts): string {
   return (content ?? [])
     .map((part) => {
       if (part?.type !== ContentTypes.TEXT) {

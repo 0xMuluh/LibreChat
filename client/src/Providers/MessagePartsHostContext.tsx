@@ -4,18 +4,12 @@ import { useToastContext } from '@librechat/client';
 import { dataService } from 'librechat-data-provider';
 import { AnimatedText } from '@librechat/chat/components';
 import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
+import { useRecoilCallback, useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import {
   liveAppliedSteerFamily,
   liveAppliedSteerIdsAtom,
   escalatingSteerFamily,
 } from '@librechat/chat/react';
-import {
-  useRecoilCallback,
-  useRecoilState,
-  useRecoilValue,
-  useResetRecoilState,
-  useSetRecoilState,
-} from 'recoil';
 import type { ToolCallChrome } from '@librechat/chat/react';
 import type { TOptions } from 'i18next';
 import type {
@@ -28,6 +22,14 @@ import type { MessagesEditing } from './MessagesViewContext';
 import type { TranslationKeys } from '~/hooks';
 import type { Artifact } from '~/common';
 import {
+  getAppErrorSlots,
+  getAppContentParts,
+  getAppMarkdownSlots,
+  getAppApprovalHooks,
+  getAppPartRenderers,
+  getAppMarkdownExtensions,
+} from '~/components/Chat/Messages/Content/Parts/slots';
+import {
   useShareContext,
   useMessageContext,
   useFileMapContext,
@@ -36,20 +38,23 @@ import {
   useOptionalMessagesOperations,
 } from '~/Providers';
 import {
-  getAppContentParts,
-  getAppPartRenderers,
-} from '~/components/Chat/Messages/Content/Parts/slots';
-import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
+  useAppErrorEnvironment,
+  useAppAgentBuilderAccess,
+} from '~/components/Messages/Content/Error/host';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
-import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
-import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
+import { useToolCallPartQuery } from '~/data-provider/Messages/queries';
+import { useAppToolArtifactClaim } from '~/components/Artifacts/state';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import useTranscriptAgent from '~/hooks/Agents/useTranscriptAgent';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
+import { useFileDownload } from '~/data-provider/Files/queries';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import useLoadedSkill from '~/hooks/Skills/useLoadedSkill';
+import useBalanceDisplay from '~/hooks/useBalanceDisplay';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
+import { reportBoundaryError } from '~/lib/rum/logs';
 import { fontSizeAtom } from '~/store/fontSize';
 import { logger, openInNewTab } from '~/utils';
 import { renderAgentAvatar } from '~/utils';
@@ -89,7 +94,14 @@ function useAppArtifactPanel(artifactId: string): MessagePartArtifactPanel {
   const currentArtifactId = useRecoilValue(store.currentArtifactId);
   const registered = useRecoilValue(store.artifactByIdSelector(artifactId));
   const register = useCallback(
-    (artifact: Artifact) => setArtifacts((prev) => ({ ...(prev ?? {}), [artifact.id]: artifact })),
+    (artifact: Artifact) =>
+      setArtifacts((prev) => {
+        const existing = prev?.[artifact.id];
+        if (existing != null && existing.lastUpdateTime > artifact.lastUpdateTime) {
+          return prev;
+        }
+        return { ...(prev ?? {}), [artifact.id]: artifact };
+      }),
     [setArtifacts],
   );
   const open = useCallback(
@@ -153,15 +165,17 @@ function useAppToolCallChrome(): ToolCallChrome {
       bindActionOAuth,
       openUrl: openInNewTab,
       logError: logToolCallError,
-      renderProgress: (props) => <ProgressText {...props} />,
-      renderInfo: (props) => <ToolCallInfo input={props.input} output={props.output} />,
-      renderIcon: ({ name, iconUrl, isAnimating }) => (
-        <ToolIcon type={getToolIconType(name)} iconUrl={iconUrl} isAnimating={isAnimating} />
-      ),
       renderAttachments: (attachments) => getToolCallAttachments()(attachments),
     }),
     [localize, mcpServerNames, mcpIconMap],
   );
+}
+
+/** Fetches a file the signed-in user owns that a reply links to, as a URL the browser can save. */
+function useAppFileDownload(fileId: string): () => Promise<string | undefined> {
+  const user = useRecoilValue(store.user);
+  const { refetch } = useFileDownload(user?.id ?? '', fileId, { direct: false });
+  return useCallback(async () => (await refetch()).data, [refetch]);
 }
 
 /**
@@ -195,7 +209,7 @@ export const appMessagePartsHost: MessagePartsHost = {
     useAtomValue(
       ptcTraceByToolCallId(toolCallId && messageId ? ptcTraceKey(messageId, toolCallId) : ''),
     ),
-  useToolArtifactClaim: (artifactId) => useRecoilState(store.toolArtifactClaim(artifactId)),
+  useToolArtifactClaim: useAppToolArtifactClaim,
   useArtifactPanel: useAppArtifactPanel,
   usePendingSteers: (conversationId) => useAtomValue(pendingSteersByConvoId(conversationId)),
   useSteerEscalating: (conversationId) => useAtomValue(escalatingSteerFamily(conversationId)),
@@ -207,7 +221,22 @@ export const appMessagePartsHost: MessagePartsHost = {
     const { isSharedConvo, shareId } = useShareContext();
     return useMemo(() => ({ isSharedConvo, shareId }), [isSharedConvo, shareId]);
   },
+  useLoadedSkill,
   useToolCallChrome: useAppToolCallChrome,
+  renderCodeBlock: (props) => getAppMarkdownSlots()?.renderCodeBlock(props) ?? null,
+  renderMermaid: (props) => getAppMarkdownSlots()?.renderMermaid(props) ?? null,
+  renderFileLink: (props) => getAppMarkdownSlots()?.renderFileLink(props) ?? null,
+  useFileDownload: useAppFileDownload,
+  onBoundaryError: (boundary, error) => reportBoundaryError(boundary, error),
+  markdownExtensions: getAppMarkdownExtensions,
+  useToolCallPart: useToolCallPartQuery,
+  useErrorEnvironment: useAppErrorEnvironment,
+  useAgentBuilderAccess: useAppAgentBuilderAccess,
+  useBalanceDisplay,
+  renderSetKeyDialog: (props) => getAppErrorSlots()?.renderSetKeyDialog(props) ?? null,
+  renderErrorActions: (props) => getAppErrorSlots()?.renderErrorActions(props) ?? null,
+  useApprovalResumeHost: () => getAppApprovalHooks().useApprovalResumeHost(),
+  useAskAnswerMode: (conversationId) => getAppApprovalHooks().useAskAnswerMode(conversationId),
 };
 
 setDefaultMessagePartsHost(appMessagePartsHost);

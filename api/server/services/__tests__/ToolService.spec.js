@@ -73,8 +73,13 @@ jest.mock('~/server/services/Config', () => ({
 
 const mockLoadToolDefinitions = jest.fn();
 const mockGetUserMCPAuthMap = jest.fn();
+const mockCreateRepositoryInstructionSource = jest.fn();
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
+  createRepositoryInstructionSource: (...args) => {
+    mockCreateRepositoryInstructionSource(...args);
+    return jest.requireActual('@librechat/api').createRepositoryInstructionSource(...args);
+  },
   AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE: 'AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE',
   isFatalAgentInitializationError: (error, { signal } = {}) =>
     (signal?.aborted === true && (error === signal.reason || error?.name === 'AbortError')) ||
@@ -814,7 +819,7 @@ describe('ToolService - Action Capability Gating', () => {
   });
 
   it.each([true, false])(
-    'passes the Code API retry limit to repository instructions (definitionsOnly=%s)',
+    'starts repository instructions with the agent preference and endpoint limits (definitionsOnly=%s)',
     async (definitionsOnly) => {
       const capabilities = [
         AgentCapabilities.tools,
@@ -822,27 +827,39 @@ describe('ToolService - Action Capability Gating', () => {
         AgentCapabilities.stateful_code_sessions,
       ];
       const req = createMockReq(capabilities);
+      const repositoryInstructions = { timeoutMs: 500, maxBytes: 4096 };
       req.config.endpoints[EModelEndpoint.agents].codeApiMaxRetryWaitMs = 0;
+      req.config.endpoints[EModelEndpoint.agents].repositoryInstructions = repositoryInstructions;
       req.config.endpoints[EModelEndpoint.agents].statefulCodeSessions = {
         environments: [attachedEnvironment()],
       };
       mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+      const signal = new AbortController().signal;
 
       const result = await loadAgentTools({
         req,
         res: {},
+        signal,
         agent: {
           id: 'attached-agent',
           tools: [Tools.execute_code],
           stateful_code_sessions: true,
           code_environment_id: 'personal-machine',
+          repositoryInstructions: 'defer',
         },
         definitionsOnly,
       });
 
-      expect(result.repositoryInstructionSource).toEqual(
-        expect.objectContaining({ codeApiMaxRetryWaitMs: 0 }),
+      expect(mockCreateRepositoryInstructionSource).toHaveBeenCalledTimes(1);
+      expect(mockCreateRepositoryInstructionSource).toHaveBeenCalledWith(
+        expect.objectContaining({
+          codeApiMaxRetryWaitMs: 0,
+          mode: 'defer',
+          config: repositoryInstructions,
+          signal,
+        }),
       );
+      expect(result.repositoryInstructionSource).toEqual({ load: expect.any(Function) });
     },
   );
 
@@ -1235,6 +1252,46 @@ describe('ToolService - Action Capability Gating', () => {
       const [callArgs] = mockLoadToolDefinitions.mock.calls[0];
       expect(callArgs.tools).toContain(regularTool);
       expect(callArgs.tools).not.toContain(actionToolName);
+    });
+
+    it('dates the web search context by the turn start as upstream without stableContext', async () => {
+      const capabilities = [AgentCapabilities.tools, AgentCapabilities.web_search];
+      const req = createMockReq(capabilities);
+      req.conversationCreatedAt = '2026-08-25T10:00:00.000Z';
+      req.turnStartedAt = Date.parse('2026-08-31T06:20:00.000Z');
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+
+      const result = await loadAgentTools({
+        req,
+        res: {},
+        agent: { id: 'agent_123', tools: [Tools.web_search] },
+        definitionsOnly: true,
+      });
+
+      expect(result.dynamicToolContextMap).toMatchInlineSnapshot(`
+        {
+          "web_search": "# \`web_search\` Runtime Context
+        Conversation Date & Time: 2026-08-31T06:20:00.000Z",
+        }
+      `);
+    });
+
+    it('dates the web search context by the conversation start with stableContext', async () => {
+      const capabilities = [AgentCapabilities.tools, AgentCapabilities.web_search];
+      const req = createMockReq(capabilities);
+      req.config.endpoints[EModelEndpoint.agents].promptCache = { stableContext: true };
+      req.conversationCreatedAt = '2026-08-25T10:00:00.000Z';
+      req.turnStartedAt = Date.parse('2026-08-31T06:20:00.000Z');
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+
+      const result = await loadAgentTools({
+        req,
+        res: {},
+        agent: { id: 'agent_123', tools: [Tools.web_search] },
+        definitionsOnly: true,
+      });
+
+      expect(result.dynamicToolContextMap[Tools.web_search]).toContain('2026-08-25T10:00:00.000Z');
     });
 
     it('should include action tools in definitions when actions capability is enabled', async () => {
@@ -3562,6 +3619,7 @@ describe('ToolService - Action Capability Gating', () => {
         authHeaders: expect.any(Function),
         baseUrl: 'http://attached-code.test/v1',
         workspaceId: 'project-a',
+        defaultCanExecute: true,
         onLaneGit: mockLaneGitRecorder,
         gitIdentity: { name: 'LibreChat Agent', email: 'agent@example.com' },
         maxTimeoutMs: 65_000,
@@ -4769,6 +4827,49 @@ describe('ToolService - Action Capability Gating', () => {
       expectBothActionsResolved(mockCreateActionTool.mock.calls);
     });
 
+    it('loadAgentTools starts every action domain check before any resolves and keeps tool order', async () => {
+      mockLoadActionSets.mockResolvedValue([actionA, actionB]);
+      const releases = [];
+      mockDomainParser.mockImplementation(
+        () => new Promise((resolve) => releases.push(() => resolve(ENCODED_DOMAIN))),
+      );
+      const capabilities = [AgentCapabilities.tools, AgentCapabilities.actions];
+      const req = createMockReq(capabilities);
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+
+      const pending = loadAgentTools({
+        req,
+        res: {},
+        agent: { id: 'agent_collision', tools: [toolNameA, toolNameB] },
+        definitionsOnly: false,
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(mockDomainParser).toHaveBeenCalledTimes(2);
+      releases.forEach((release) => release());
+      await pending;
+
+      expect(mockCreateActionTool).toHaveBeenCalledTimes(2);
+      expectBothActionsResolved(mockCreateActionTool.mock.calls);
+    });
+
+    it('loadAgentTools rejects when an action domain check throws', async () => {
+      mockLoadActionSets.mockResolvedValue([actionA, actionB]);
+      mockDomainParser.mockRejectedValue(new Error('dns failure'));
+      const capabilities = [AgentCapabilities.tools, AgentCapabilities.actions];
+      const req = createMockReq(capabilities);
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+
+      await expect(
+        loadAgentTools({
+          req,
+          res: {},
+          agent: { id: 'agent_collision', tools: [toolNameA, toolNameB] },
+          definitionsOnly: false,
+        }),
+      ).rejects.toThrow('dns failure');
+      expect(mockCreateActionTool).not.toHaveBeenCalled();
+    });
+
     it('loadAgentTools is order-invariant for two actions sharing a hostname', async () => {
       // Reverse the actionSets order — what used to flip the "winner" of
       // the encoded-domain Map overwrite must now make zero observable
@@ -5235,6 +5336,66 @@ describe('ToolService - Action Capability Gating', () => {
       expect(mockGetRoleByName).not.toHaveBeenCalled();
       const [callArgs] = mockLoadToolDefinitions.mock.calls[0];
       expect(callArgs.tools).toEqual(['calculator']);
+    });
+  });
+
+  describe('loadAgentTools: direct image_edit_oai selection', () => {
+    const capabilities = [AgentCapabilities.tools];
+
+    beforeEach(() => {
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+    });
+
+    it('builds dynamicToolContextMap.image_edit_oai in definitions-only mode when image_edit_oai is selected directly', async () => {
+      const result = await loadAgentTools({
+        req: createMockReq(capabilities),
+        res: {},
+        agent: { id: 'agent_edit', tools: ['image_edit_oai'] },
+        tool_resources: {
+          [EToolResources.image_edit]: {
+            files: [{ file_id: 'img-1', filename: 'photo.png', type: 'image/png' }],
+          },
+        },
+        definitionsOnly: true,
+      });
+
+      expect(result.dynamicToolContextMap?.image_edit_oai).toContain('img-1');
+      expect(result.dynamicToolContextMap?.image_edit_oai).toContain('image_edit_oai');
+    });
+
+    it('enforces content filters on image_edit tool_resources when image_edit_oai is selected directly', async () => {
+      const req = createMockReq(capabilities);
+      req.config = {
+        ...req.config,
+        filters: {
+          files: {
+            pii: {
+              starterPatterns: [],
+              customPatterns: [
+                {
+                  id: 'classified',
+                  label: 'classified',
+                  regex: 'CLASSIFIED-[A-Z]+',
+                },
+              ],
+            },
+          },
+        },
+      };
+
+      await expect(
+        loadAgentTools({
+          req,
+          res: {},
+          agent: { id: 'agent_edit', tools: ['image_edit_oai'] },
+          tool_resources: {
+            [EToolResources.image_edit]: {
+              files: [{ file_id: 'img-1', filename: 'CLASSIFIED-IMG.png', type: 'image/png' }],
+            },
+          },
+          definitionsOnly: true,
+        }),
+      ).rejects.toThrow();
     });
   });
 });

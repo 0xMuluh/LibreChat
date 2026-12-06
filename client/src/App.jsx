@@ -3,8 +3,15 @@ import { RecoilRoot } from 'recoil';
 import { DndProvider } from 'react-dnd';
 import { RouterProvider } from 'react-router-dom';
 import { HTML5Backend } from 'react-dnd-html5-backend';
-import { Toast, ToastViewport, ToastProvider, useInputModality } from '@librechat/client';
+import { LazyImportProvider } from '@librechat/chat/react';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
+import {
+  IconMotion,
+  Toast,
+  ToastViewport,
+  ToastProvider,
+  useInputModality,
+} from '@librechat/client';
 import { FilesHostProvider, appFilesHost } from '~/Providers/FilesHostContext';
 import Direction, { ToastSwipeProvider } from '~/Providers/Direction';
 import { ScreenshotProvider, useApiErrorBoundary } from './hooks';
@@ -13,6 +20,7 @@ import QueryDevtoolsGate from '~/components/QueryDevtoolsGate';
 import LanguageSync from '~/components/System/LanguageSync';
 import DeploymentTheme from '~/Providers/DeploymentTheme';
 import UiScaleSync from '~/components/System/UiScaleSync';
+import { importWithRecovery } from '~/lib/assets/lazy';
 import { initializeFontSize } from '~/store/fontSize';
 import { reopenTermsOnRefusal } from '~/utils/terms';
 import { LiveAnnouncer } from '~/a11y';
@@ -56,6 +64,7 @@ const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <RecoilRoot>
+        <IconMotion />
         <LanguageSync />
         <UiScaleSync />
         <Direction>
@@ -83,9 +92,11 @@ const App = () => {
                       transition-safe reads are gated behind
                       `_TRANSITION_SUPPORT_UNSTABLE` hooks this app does not use.
                       Worth revisiting once that state has moved to Jotai. */}
-                    <FilesHostProvider host={appFilesHost}>
-                      <RouterProvider router={router} useTransitions={false} />
-                    </FilesHostProvider>
+                    <LazyImportProvider value={importWithRecovery}>
+                      <FilesHostProvider host={appFilesHost}>
+                        <RouterProvider router={router} useTransitions={false} />
+                      </FilesHostProvider>
+                    </LazyImportProvider>
                     <WakeLockManager />
                     <QueryDevtoolsGate />
                     <Toast />

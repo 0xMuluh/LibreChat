@@ -21,6 +21,7 @@ export * from './runSteps';
 export * from './parts';
 export * from './reasoning';
 export * from './toolTiming';
+export * from './tracking';
 /* artifacts  */
 export * from './artifacts';
 export * from './noteFiles';
@@ -71,6 +72,8 @@ export type {
 export * from './types/subagents';
 export * from './types/background';
 export * from './types/pullRequest';
+export * from './types/eventTypes';
+export * from './events/fields';
 export * from './types/queuedTurns';
 /* access permissions */
 export * from './accessPermissions';
@@ -111,7 +114,8 @@ export * from './code/worker';
 export * from './code/approval';
 export * from './code/workspace';
 
-export * from './types/scheduleConsent';
+export * from './types/runGrant';
+export * from './types/dead';
 
 export * from './approval';
 export * from './types/channels';
@@ -120,7 +124,15 @@ export * from './types/channelIdentity';
 export * from './channelLink';
 export * from './types/channelFeedback';
 export * from './types/channelRuns';
+export * from './types/connections';
+export * from './types/subscriptions';
+export * from './types/watches';
+
+export * from './subagentGraphs';
 
 export * from './codeSetup';
 
 export * from './agents/references';
+
+export * from './compactionHistory';
+export * from './playground';

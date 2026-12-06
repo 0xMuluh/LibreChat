@@ -15,6 +15,7 @@ export default defineConfig({
     'src/auth/hash-worker.ts',
     'src/auth/metadata-worker.ts',
     'src/files/documents/spreadsheet-worker.ts',
+    'src/files/documents/emf-worker.ts',
   ],
   format: ['cjs'],
   platform: 'node',
