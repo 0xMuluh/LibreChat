@@ -19,7 +19,9 @@ jest.mock('librechat-data-provider', () => ({
 }));
 jest.mock('react-router-dom', () => ({ useNavigate: () => mockNavigate }));
 jest.mock('~/data-provider/Projects/queries', () => ({
-  useProjectQuery: (id: string) => ({ data: { name: id === OTHER ? 'Sequencing run' : 'Mine' } }),
+  useProjectQuery: (id: string) => ({
+    data: { name: id === 'b'.repeat(24) ? 'Sequencing run' : 'Mine' },
+  }),
 }));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, vars?: Record<string, string>) =>

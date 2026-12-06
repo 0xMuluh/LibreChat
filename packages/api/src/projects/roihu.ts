@@ -852,11 +852,15 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     /* The tunnel and the machine's agent need a moment: until it first answers, view() says
      * it is connecting, not that the machine is switched off. */
     const r = await machineRoute(userId);
-    if (r?.meta.kind === 'linked') {
+    if (!r) {
+      return { state: 'none' };
+    }
+    if (r.meta.kind === 'linked') {
       const meta = { ...r.meta, linkedAt: Math.floor(Date.now() / 1000) };
       await router('PUT', `/routes/${r.route}/meta`, { user: userId, meta });
+      return viewRoute(userId, { ...r, meta });
     }
-    return r ? viewRoute(userId, r) : { state: 'none' };
+    return viewRoute(userId, r);
   }
 
   return { view, list, launch, openLink, stop, pair, claim, link };
