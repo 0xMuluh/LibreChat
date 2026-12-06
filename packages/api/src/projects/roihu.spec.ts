@@ -227,7 +227,7 @@ describe('validateLaunch', () => {
   it('reports each invalid field', () => {
     const { errors } = validateLaunch({
       project: 'proj',
-      cores: 9,
+      cores: 33,
       memory: 1.5,
       hours: 0,
       token: ' ',
