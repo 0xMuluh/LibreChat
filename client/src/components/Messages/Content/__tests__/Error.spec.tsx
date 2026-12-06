@@ -357,7 +357,10 @@ describe('Error — reader-facing provider and fallback copy', () => {
 
   it('says a model is unavailable when the deployment’s key is rejected, with no key action', () => {
     mockEndpointsData = { openAI: { userProvide: false } };
-    renderError({ error: { code: 'invalid_api_key', message: 'Incorrect API key' } }, providerMessage);
+    renderError(
+      { error: { code: 'invalid_api_key', message: 'Incorrect API key' } },
+      providerMessage,
+    );
 
     expect(
       screen.getByText(localized('com_error_model_unavailable', 'gpt-4o')),
@@ -437,9 +440,13 @@ describe('Error — a model whose prepaid credit ran out', () => {
 
   it('names the model as the picker does and leaves billing out, on the deployment’s key', () => {
     mockEndpointsData = { anthropic: { userProvide: false } };
-    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit }, claudeRow, {
-      conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
-    });
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit },
+      claudeRow,
+      {
+        conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
+      },
+    );
 
     expect(
       screen.getByText(localized('com_error_model_unavailable', 'Claude Sonnet 5.5')),
@@ -449,9 +456,13 @@ describe('Error — a model whose prepaid credit ran out', () => {
 
   it('tells a reader with their own key that their account has no credit', () => {
     mockEndpointsData = { anthropic: { userProvide: true } };
-    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit }, claudeRow, {
-      conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
-    });
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit },
+      claudeRow,
+      {
+        conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
+      },
+    );
 
     expect(
       screen.getByText(localized('com_error_model_own_no_credit', 'Anthropic')),

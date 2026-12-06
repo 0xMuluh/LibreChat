@@ -1,9 +1,9 @@
 import { useLocalize } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { ErrorSource, ModelFailureCause } from '../../core/errors';
+import { useErrorEndpoint, useAgentBuilderAccess } from '../../react/errors';
 import { ErrorBody, ErrorDetails, useWindowLabel } from './parts';
 import { useMessagePartsHost } from '../../react/host';
-import { useErrorEndpoint, useAgentBuilderAccess } from '../../react/errors';
 
 const useNoLabel = (): string | undefined => undefined;
 

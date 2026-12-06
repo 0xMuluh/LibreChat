@@ -3,11 +3,11 @@ import { ErrorTypes, stripLangChainTroubleshootingUrl } from 'librechat-data-pro
 import type { ReactElement, ReactNode } from 'react';
 import type { ErrorRendererProps, UnclassifiedErrorProps } from './parts';
 import type { ErrorPayload } from '../../core/errors';
-import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
-import ModelFailure from './ModelFailure';
 import { readNumber, readObject, readString, classifyModelFailure } from '../../core/errors';
+import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
 import { useErrorEndpoint } from '../../react/errors';
 import { extractJson } from '../../core/json';
+import ModelFailure from './ModelFailure';
 
 function withHeadline(
   headline: string,
