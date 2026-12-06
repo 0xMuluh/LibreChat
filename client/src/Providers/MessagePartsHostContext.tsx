@@ -38,6 +38,7 @@ import {
   useOptionalMessagesOperations,
 } from '~/Providers';
 import {
+  useAppModelLabel,
   useAppErrorEnvironment,
   useAppAgentBuilderAccess,
 } from '~/components/Messages/Content/Error/host';
@@ -233,6 +234,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   useErrorEnvironment: useAppErrorEnvironment,
   useAgentBuilderAccess: useAppAgentBuilderAccess,
   useBalanceDisplay,
+  useModelLabel: useAppModelLabel,
   renderSetKeyDialog: (props) => getAppErrorSlots()?.renderSetKeyDialog(props) ?? null,
   renderErrorActions: (props) => getAppErrorSlots()?.renderErrorActions(props) ?? null,
   useApprovalResumeHost: () => getAppApprovalHooks().useApprovalResumeHost(),

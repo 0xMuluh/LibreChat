@@ -6,9 +6,15 @@ import {
 } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { ErrorRendererProps } from './parts';
-import { readNumber, readString, getProviderName, codeWorkspaceErrorKeys } from '../../core/errors';
+import {
+  readNumber,
+  readString,
+  getProviderName,
+  classifyModelFailure,
+  codeWorkspaceErrorKeys,
+} from '../../core/errors';
 import { useErrorEndpoint } from '../../react/errors';
-import { ErrorWithDetail } from './parts';
+import ModelFailure from './ModelFailure';
 
 /**
  * Failures naming a provider, a model or a workspace selection. Each payload carries the identity
@@ -36,13 +42,14 @@ export default function ModelError({ json, message }: ErrorRendererProps): React
   }
 
   if (errorKey === ViolationTypes.ILLEGAL_MODEL_REQUEST) {
-    const [endpoint, model] = info?.split('|') ?? [];
-    const requestedProvider =
-      endpoint != null && endpoint !== '' ? getProviderName(endpoint) : conversationProvider;
-    if (model == null || model === '' || requestedProvider == null) {
-      return localize('com_error_model_not_found');
-    }
-    return localize('com_error_illegal_model_request', { 0: model, 1: requestedProvider });
+    const model = info?.split('|')[1];
+    return (
+      <ModelFailure
+        cause="unavailable"
+        message={message}
+        model={model != null && model !== '' ? model : undefined}
+      />
+    );
   }
 
   if (errorKey === ErrorTypes.CODE_WORKSPACE_UNAVAILABLE) {
@@ -52,21 +59,13 @@ export default function ModelError({ json, message }: ErrorRendererProps): React
       : localize('com_error_code_workspace_unavailable');
   }
 
-  /**
-   * Provider-neutral headline, matching the sentence the server persists as the failure's own
-   * text. The provider's own message rides along in `message` when the deployment lets provider
-   * text through: a gateway or proxy rejection explains itself there, and nothing generic can.
-   */
-  const status = readNumber(json, 'status');
-  const headline =
-    status != null
-      ? localize('com_error_upstream_model_status', { 0: status })
-      : localize('com_error_upstream_model');
+  /** A provider's failure: what the reader can do, with the provider's words for administrators. */
+  const detail = readString(json, 'message');
   return (
-    <ErrorWithDetail
-      headline={headline}
-      detail={readString(json, 'message')}
-      label={localize('com_error_details_provider')}
+    <ModelFailure
+      cause={classifyModelFailure({ status: readNumber(json, 'status'), text: detail })}
+      message={message}
+      detail={detail}
     />
   );
 }

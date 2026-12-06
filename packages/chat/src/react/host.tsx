@@ -420,6 +420,8 @@ export interface MessagePartsHost {
   useAgentBuilderAccess?: () => AgentBuilderAccess;
   /** A hook: how the deployment shows balances. Without it a balance error shows credits. */
   useBalanceDisplay?: () => MessagePartsBalanceDisplay;
+  /** A hook: the name the model picker shows for a model id. Without it an error names the id. */
+  useModelLabel?: (model?: string) => string | undefined;
   /**
    * Draws the host's dialog for the reader's own key of an endpoint, opened from a key error.
    * Without it a key error explains itself and offers no button.

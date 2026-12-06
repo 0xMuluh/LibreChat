@@ -8,6 +8,7 @@ import { readString, formatTimestamp, ProviderErrorCodes } from '../../core/erro
 import { ErrorBody, ErrorAction, ErrorActions } from './parts';
 import { useMessagePartsHost } from '../../react/host';
 import { useErrorEndpoint } from '../../react/errors';
+import ModelFailure from './ModelFailure';
 
 type UserKeyErrorCode =
   | ErrorTypes.NO_USER_KEY
@@ -104,17 +105,21 @@ export default function UserKeyError({ json, message }: ErrorRendererProps): Rea
       errorMessage = ownRecord('com_error_invalid_base_url', 'com_error_invalid_base_url_provider');
       break;
     case ProviderErrorCodes.INVALID_API_KEY:
-      errorMessage = byOwnership(
-        'com_error_invalid_api_key_generic',
-        'com_error_invalid_api_key',
-        'com_error_invalid_api_key_admin',
-      );
-      break;
     case ProviderErrorCodes.INSUFFICIENT_QUOTA:
-      errorMessage = byOwnership(
-        'com_error_insufficient_quota_generic',
-        'com_error_insufficient_quota',
-        'com_error_insufficient_quota_admin',
+      /** A key the deployment pays for is not the reader's to fix: the model is unavailable. */
+      if (userProvidesCredentials !== true || provider == null) {
+        return (
+          <ModelFailure
+            cause={code === ProviderErrorCodes.INVALID_API_KEY ? 'key_rejected' : 'no_credit'}
+            message={message}
+          />
+        );
+      }
+      errorMessage = localize(
+        code === ProviderErrorCodes.INVALID_API_KEY
+          ? 'com_error_model_own_key_rejected'
+          : 'com_error_model_own_no_credit',
+        { 0: provider },
       );
       break;
     default:

@@ -237,15 +237,28 @@ describe('error text', () => {
     draw(<ErrorText text={text({ type: 'constructor' })} />);
 
     expect(
-      screen.getByText('This response failed and the provider did not report a reason.'),
+      screen.getByText(
+        'Something went wrong while this model was answering. Send your message again, or choose another model if it keeps happening.',
+      ),
     ).toBeInTheDocument();
   });
 
-  it('opens a long provider detail on request', () => {
-    const detail = 'line one\nline two of the provider body';
+  it('keeps a provider’s words from readers', () => {
+    const detail = 'Resource has been exhausted (e.g. check quota).';
     draw(<ErrorText text={text({ type: ErrorTypes.GOOGLE_ERROR, info: detail })} />);
 
-    const disclosure = screen.getByRole('button', { name: 'Provider response' });
+    expect(screen.getByText(/^This model is busy right now\./)).toBeInTheDocument();
+    expect(screen.queryByText(detail)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('opens a long provider detail on request, for administrators', () => {
+    const detail = 'line one\nline two of the provider body';
+    draw(<ErrorText text={text({ type: ErrorTypes.GOOGLE_ERROR, info: detail })} />, {
+      useAgentBuilderAccess: () => ({ canUseBuilder: false, isAdmin: true }),
+    });
+
+    const disclosure = screen.getByRole('button', { name: 'Details (admins only)' });
     const panel = document.getElementById(disclosure.getAttribute('aria-controls') ?? '');
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     expect(panel).toHaveAttribute('data-expanded', 'false');
