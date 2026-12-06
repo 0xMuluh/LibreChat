@@ -56,3 +56,19 @@ export function useAppAgentBuilderAccess(): AgentBuilderAccess {
   const isAdmin = role === SystemRoles.ADMIN;
   return useMemo(() => ({ canUseBuilder, isAdmin }), [canUseBuilder, isAdmin]);
 }
+
+/**
+ * The name the model picker shows for a model id, from the reader's own model specs. Outside the
+ * chat (a shared link, search) the specs are not loaded and an error names the model id.
+ */
+export function useAppModelLabel(model?: string): string | undefined {
+  const inChat = useContext(ChatContext) != null;
+  const { data: startupConfig } = useGetStartupConfig({ enabled: inChat });
+  return useMemo(
+    () =>
+      model == null
+        ? undefined
+        : startupConfig?.modelSpecs?.list?.find((spec) => spec.preset?.model === model)?.label,
+    [model, startupConfig],
+  );
+}

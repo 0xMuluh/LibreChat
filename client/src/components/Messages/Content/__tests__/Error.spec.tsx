@@ -25,6 +25,7 @@ let mockStartupData: {
   compactionEnabled: boolean;
   interface?: { contextUsage?: boolean; currency?: { code: string; rate: number } };
   balance?: { enabled: boolean; display: string };
+  modelSpecs?: { list: Array<{ name: string; label: string; preset: Record<string, string> }> };
 } = {
   compactionEnabled: false,
 };
@@ -206,7 +207,6 @@ describe('Error — every client-facing error type', () => {
 
 describe('Error — reader-facing provider and fallback copy', () => {
   it.each([
-    [ErrorTypes.INVALID_REQUEST, 'com_error_invalid_request_error', 'OpenAI'],
     [ErrorTypes.NO_SYSTEM_MESSAGES, 'com_error_no_system_messages', 'OpenAI'],
     [ErrorTypes.INVALID_ACTION, 'com_error_invalid_action_error', undefined],
   ])('resolves %s to a sentence rather than an unresolved key', (type, key, provider) => {
@@ -224,14 +224,14 @@ describe('Error — reader-facing provider and fallback copy', () => {
   });
 
   it.each([
-    ['MODEL_NOT_FOUND', 'com_error_model_not_found'],
-    ['MODEL_RATE_LIMIT', 'com_error_model_rate_limit'],
-  ])('replaces LangChain %s attribution with localized guidance', (code, key) => {
+    ['MODEL_NOT_FOUND', 'com_error_model_unavailable'],
+    ['MODEL_RATE_LIMIT', 'com_error_model_busy'],
+  ])('replaces LangChain %s attribution with what the reader can do', (code, key) => {
     const raw = `An error occurred while processing the request: 404 404 page not found Troubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/${code}/`;
     renderError(raw);
 
-    expect(screen.getByText(catalog[key])).toBeInTheDocument();
-    expect(screen.queryByText(/langchain\.com/i)).not.toBeInTheDocument();
+    expect(screen.getByText(localized(key, catalog.com_error_model_this))).toBeInTheDocument();
+    expect(screen.queryByText(/langchain\.com|page not found/i)).not.toBeInTheDocument();
     expectReadable();
   });
 
@@ -258,97 +258,83 @@ describe('Error — reader-facing provider and fallback copy', () => {
     },
   );
 
-  it('keeps fallback prose when an older client cannot recognize the server error type', () => {
-    const prose =
-      'The model provider closed the connection before the response finished. Try again.';
+  it('says a model is busy and what to do, for a rate limit', () => {
+    renderError({ type: ErrorTypes.MODEL_RATE_LIMIT }, providerMessage);
+
+    expect(screen.getByText(localized('com_error_model_busy', 'gpt-4o'))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/administrator|provider|rate|429/i);
+  });
+
+  it('keeps a provider explanation from readers and opens it for administrators', () => {
+    const info = 'You reached your assigned budget. Ask for more at the service desk.';
+    const { unmount } = renderError({ type: ErrorTypes.MODEL_RATE_LIMIT, info }, providerMessage);
+
+    expect(screen.getByText(localized('com_error_model_busy', 'gpt-4o'))).toBeInTheDocument();
+    expect(screen.queryByText(info)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: catalog.com_error_details_admin }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderError({ type: ErrorTypes.MODEL_RATE_LIMIT, info }, providerMessage, {
+      role: SystemRoles.ADMIN,
+    });
+    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_admin }));
+    expect(screen.getByText(info)).toBeInTheDocument();
+  });
+
+  it('tells the reader a model is unavailable when the deployment’s credit ran out', () => {
+    mockEndpointsData = { openAI: { userProvide: false } };
     renderError(
-      `${prose}\n${JSON.stringify({ type: 'newer_model_stream_failure' })}`,
+      {
+        type: ErrorTypes.MODEL_RATE_LIMIT,
+        info: 'You exceeded your current quota, please check your plan and billing details.',
+      },
       providerMessage,
     );
 
-    expect(screen.getByText(prose)).toBeInTheDocument();
-    expect(screen.queryByText(catalog.com_error_unknown)).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain('{');
-    expectReadable();
-  });
-
-  it.each([
-    [ErrorTypes.MODEL_RATE_LIMIT, 'com_error_model_rate_limit'],
-    [ErrorTypes.MODEL_NOT_FOUND, 'com_error_model_not_found'],
-  ])('keeps the gateway explanation a classified %s carries as its detail', (type, key) => {
-    const info = 'You reached your assigned budget. Ask for more at the service desk.';
-    renderError({ type, info });
-
-    expect(screen.getByText(catalog[key])).toBeInTheDocument();
-    expect(screen.getByText(info)).toBeInTheDocument();
-    expectReadable();
-  });
-
-  it.each([
-    [ErrorTypes.MODEL_RATE_LIMIT, 'com_error_model_rate_limit'],
-    [ErrorTypes.MODEL_NOT_FOUND, 'com_error_model_not_found'],
-  ])('keeps a long, multi-line gateway explanation of %s in view', (type, key) => {
-    const info = [
-      'You reached the budget assigned to your team for this month; it resets on the first.',
-      'To keep working now, request a higher budget at https://service.example.com/ai/budget and include your user id, the model you were using and the reason you need more.',
-    ].join('\n');
-    renderError({ type, info });
-
-    expect(info.length).toBeGreaterThan(240);
-    expect(screen.getByText(catalog[key])).toBeInTheDocument();
     expect(
-      screen.getByText((_, element) => element?.textContent === info && element.tagName === 'DIV'),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: catalog.com_error_details_provider }),
-    ).not.toBeInTheDocument();
-    expectReadable();
+      screen.getByText(localized('com_error_model_unavailable', 'gpt-4o')),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/quota|billing|OpenAI/i);
   });
 
-  it('does not promise that waiting clears a rate or spending limit', () => {
-    renderError({ type: ErrorTypes.MODEL_RATE_LIMIT });
-
-    const headline = screen.getByText(catalog.com_error_model_rate_limit);
-    expect(headline.textContent).toMatch(/rate or spending limit/);
-    expect(headline.textContent).not.toMatch(/wait a moment/i);
-  });
-
-  it('keeps provider text for a LangChain code without localized copy, minus the URL', () => {
+  it('says something went wrong for a LangChain code without copy, without its text', () => {
     const raw =
       'An error occurred while processing the request: could not parse output\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/OUTPUT_PARSING_FAILURE/\n';
     renderError(raw);
 
-    expect(screen.getByText(/could not parse output/)).toBeInTheDocument();
-    expect(screen.queryByText(/langchain\.com/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(localized('com_error_model_failed', catalog.com_error_model_this_lower)),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not parse output|langchain\.com/i)).not.toBeInTheDocument();
     expectReadable();
   });
 
-  it('shows an unmapped payload message without exposing its JSON representation', () => {
+  it('keeps an unmapped payload message from readers', () => {
     const message = 'The provider returned a code the client does not classify.';
     renderError({ code: 'im_a_teapot', message }, providerMessage);
 
-    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText(localized('com_error_model_failed', 'gpt-4o'))).toBeInTheDocument();
     const output = document.body.textContent ?? '';
+    expect(output).not.toContain(message);
     expect(output).not.toContain('{');
-    expect(output).not.toContain('"code"');
     expectReadable();
   });
 
-  it('reads a provider message nested under `error`, as OpenAI-style bodies carry it', () => {
+  it('reads a rate limit nested under `error`, as OpenAI-style bodies carry it', () => {
     const providerText = 'Rate limit reached for gpt-4o in organization org-123 on tokens per min.';
     renderError(
       { error: { message: providerText, type: 'tokens', code: 'rate_limit_exceeded' } },
       providerMessage,
     );
 
-    expect(screen.getByText(localized('com_error_provider_failed', 'OpenAI'))).toBeInTheDocument();
-    expect(screen.getByText(providerText)).toBeInTheDocument();
-    expect(screen.queryByText(catalog.com_error_unknown)).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain('{');
+    expect(screen.getByText(localized('com_error_model_busy', 'gpt-4o'))).toBeInTheDocument();
+    expect(screen.queryByText(providerText)).not.toBeInTheDocument();
     expectReadable();
   });
 
-  it('dispatches a provider code nested under `error` to its renderer', () => {
+  it('offers a reader to update their own key the provider rejected', () => {
     renderError(
       {
         error: {
@@ -360,73 +346,127 @@ describe('Error — reader-facing provider and fallback copy', () => {
       providerMessage,
     );
 
-    expect(screen.getByText(localized('com_error_invalid_api_key', 'OpenAI'))).toBeInTheDocument();
+    expect(
+      screen.getByText(localized('com_error_model_own_key_rejected', 'OpenAI')),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: catalog.com_error_user_key_update }),
     ).toBeInTheDocument();
     expectReadable();
   });
 
-  it('dispatches a nested invalid-request type and keeps its message as the detail', () => {
-    const detail = "Invalid value for 'temperature': must be between 0 and 2.";
-    renderError({ error: { type: 'invalid_request_error', message: detail } }, providerMessage);
-
-    expect(
-      screen.getByText(localized('com_error_invalid_request_error', 'OpenAI')),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_provider }));
-    expect(screen.getByText(detail)).toBeInTheDocument();
-  });
-
-  /** A top-level `type` names the body, even Anthropic's generic `"error"`, so it is not unwrapped. */
-  it('does not unwrap a body whose top level already names a type', () => {
+  it('says a model is unavailable when the deployment’s key is rejected, with no key action', () => {
+    mockEndpointsData = { openAI: { userProvide: false } };
     renderError(
-      { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long' } },
-      { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-4-5' } as TMessage,
+      { error: { code: 'invalid_api_key', message: 'Incorrect API key' } },
+      providerMessage,
     );
 
     expect(
-      screen.getByText(localized('com_error_provider_failed', 'Anthropic')),
+      screen.getByText(localized('com_error_model_unavailable', 'gpt-4o')),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(localized('com_error_invalid_request_error', 'Anthropic')),
+      screen.queryByRole('button', { name: catalog.com_error_user_key_update }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('prompt is too long')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/API key|OpenAI/);
+  });
+
+  it('opens a rejected request’s detail for administrators only', () => {
+    const detail = "Invalid value for 'temperature': must be between 0 and 2.";
+    const { unmount } = renderError(
+      { error: { type: 'invalid_request_error', message: detail } },
+      providerMessage,
+    );
+
+    expect(screen.getByText(localized('com_error_model_failed', 'gpt-4o'))).toBeInTheDocument();
+    expect(screen.queryByText(detail)).not.toBeInTheDocument();
+    unmount();
+
+    renderError({ error: { type: 'invalid_request_error', message: detail } }, providerMessage, {
+      role: SystemRoles.ADMIN,
+    });
+    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_admin }));
+    expect(screen.getByText(detail)).toBeInTheDocument();
   });
 
   /** `getUserFacingRequestError` prefixes the SDK's message, which for Anthropic embeds the body. */
-  it('keeps the reason from a provider body embedded in the persisted text', () => {
+  it('keeps a provider body embedded in the persisted text for administrators', () => {
     const reason = 'prompt is too long: 250000 tokens > 200000 maximum';
     const body = JSON.stringify({
       type: 'error',
       error: { type: 'invalid_request_error', message: reason },
       request_id: 'req_011',
     });
-    renderError(`An error occurred while processing the request: 400 ${body}`, {
-      endpoint: EModelEndpoint.anthropic,
-      model: 'claude-sonnet-4-5',
-    } as TMessage);
+    const anthropicRow = { endpoint: EModelEndpoint.anthropic, model: 'claude-x' } as TMessage;
+    renderError(`An error occurred while processing the request: 400 ${body}`, anthropicRow);
 
-    expect(
-      screen.getByText(localized('com_error_provider_failed', 'Anthropic')),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(`An error occurred while processing the request: 400 ${reason}`),
-    ).toBeInTheDocument();
+    expect(screen.getByText(localized('com_error_model_failed', 'claude-x'))).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(reason))).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('{');
     expectReadable();
   });
 
-  it('shows the complete long provider message after its disclosure is opened', () => {
+  it('shows the complete long provider message to administrators after opening it', () => {
     const providerText =
       `The upstream gateway rejected the request. ${'Retry advice and a stack frame repeated to exceed the client truncation cap. '.repeat(8)}`.trim();
-    renderError(providerText, providerMessage);
+    renderError(providerText, providerMessage, { role: SystemRoles.ADMIN });
 
-    expect(screen.queryByText(/Something went wrong/)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('...');
-    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_provider }));
+    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_admin }));
     expect(document.body.textContent).toContain(providerText);
     expectReadable();
+  });
+});
+
+describe('Error — a model whose prepaid credit ran out', () => {
+  const credit =
+    'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.';
+  const claudeRow = { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' } as TMessage;
+
+  beforeEach(() => {
+    mockStartupData = {
+      compactionEnabled: false,
+      modelSpecs: {
+        list: [
+          {
+            name: 'claude',
+            label: 'Claude Sonnet 5.5',
+            preset: { endpoint: 'anthropic', model: 'claude-sonnet-5-5' },
+          },
+        ],
+      },
+    };
+  });
+
+  it('names the model as the picker does and leaves billing out, on the deployment’s key', () => {
+    mockEndpointsData = { anthropic: { userProvide: false } };
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit },
+      claudeRow,
+      {
+        conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
+      },
+    );
+
+    expect(
+      screen.getByText(localized('com_error_model_unavailable', 'Claude Sonnet 5.5')),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Anthropic|Billing|credit balance|400/);
+  });
+
+  it('tells a reader with their own key that their account has no credit', () => {
+    mockEndpointsData = { anthropic: { userProvide: true } };
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: credit },
+      claudeRow,
+      {
+        conversation: { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-5-5' },
+      },
+    );
+
+    expect(
+      screen.getByText(localized('com_error_model_own_no_credit', 'Anthropic')),
+    ).toBeInTheDocument();
   });
 });
 
@@ -489,17 +529,14 @@ describe('Error — provider and model identity', () => {
     expectReadable();
   });
 
-  /** The server persists this sentence as the failure's own text, so the copy stays provider-neutral. */
-  it('renders the provider-neutral upstream copy with and without a status', () => {
+  it('says something went wrong for an upstream failure, and busy for an overloaded model', () => {
     const { unmount } = renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR }, providerMessage);
-    expect(screen.getByText(catalog.com_error_upstream_model)).toBeInTheDocument();
+    expect(screen.getByText(localized('com_error_model_failed', 'gpt-4o'))).toBeInTheDocument();
     unmount();
 
     renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 529 }, providerMessage);
-    expect(
-      screen.getByText(localized('com_error_upstream_model_status', '529')),
-    ).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain('OpenAI');
+    expect(screen.getByText(localized('com_error_model_busy', 'gpt-4o'))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/OpenAI|529/);
   });
 
   it.each([
@@ -507,7 +544,7 @@ describe('Error — provider and model identity', () => {
     'gateway rejected {request',
     'invalid "quoted }" value',
     'path \\ {',
-  ])('renders provider punctuation: %s', (explanation) => {
+  ])('keeps provider punctuation intact for administrators: %s', (explanation) => {
     renderError(
       'The model provider could not complete this request.\n' +
         JSON.stringify({
@@ -516,29 +553,15 @@ describe('Error — provider and model identity', () => {
           message: explanation,
         }),
       providerMessage,
+      { role: SystemRoles.ADMIN },
     );
-    expect(
-      screen.getByText(localized('com_error_upstream_model_status', '400')),
-    ).toBeInTheDocument();
+    expect(screen.getByText(localized('com_error_model_failed', 'gpt-4o'))).toBeInTheDocument();
     expect(screen.getByText(explanation)).toBeInTheDocument();
     expectReadable();
   });
 
   /** What a gateway or privacy proxy rejects a request with is only stated in its own message. */
-  it('reads the provider explanation an upstream failure carries', () => {
-    const explanation = 'Request rejected: this prompt cannot be masked safely';
-    const { unmount } = renderError(
-      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: explanation },
-      providerMessage,
-    );
-
-    expect(
-      screen.getByText(localized('com_error_upstream_model_status', '400')),
-    ).toBeInTheDocument();
-    expect(screen.getByText(explanation)).toBeInTheDocument();
-    expectReadable();
-    unmount();
-
+  it('opens a long upstream explanation for administrators on request', () => {
     const body = `Upstream rejection\n${JSON.stringify({ reason: 'masking_unavailable' })}`.padEnd(
       400,
       '.',
@@ -546,9 +569,10 @@ describe('Error — provider and model identity', () => {
     renderError(
       { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, message: body },
       providerMessage,
+      { role: SystemRoles.ADMIN },
     );
 
-    const disclosure = screen.getByRole('button', { name: catalog.com_error_details_provider });
+    const disclosure = screen.getByRole('button', { name: catalog.com_error_details_admin });
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute('aria-expanded', 'true');

@@ -1,10 +1,12 @@
 import { useLocalize } from '@librechat/client';
+import { ErrorTypes, stripLangChainTroubleshootingUrl } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { ErrorSource } from '../../core/errors';
-import { classifyErrorText, errorCopyKey } from '../../core/errors';
+import { classifyErrorText, classifyModelFailure, errorCopyKey } from '../../core/errors';
 import { useErrorSource } from '../../react/messages/error';
 import { UnclassifiedError } from './ProviderError';
 import { errorRenderer } from './registry';
+import ModelFailure from './ModelFailure';
 
 /**
  * Renders a failed turn from whatever the server managed to persist.
@@ -30,7 +32,15 @@ export default function ErrorText({
 
   const kind = classifyErrorText(text);
   if (kind.kind === 'langchain') {
-    return localize(kind.key);
+    const detail = stripLangChainTroubleshootingUrl(text).trim();
+    const cause = classifyModelFailure({
+      code:
+        kind.key === 'com_error_model_rate_limit'
+          ? ErrorTypes.MODEL_RATE_LIMIT
+          : ErrorTypes.MODEL_NOT_FOUND,
+      text: detail,
+    });
+    return <ModelFailure cause={cause} message={message} detail={detail} />;
   }
   if (kind.kind === 'prose') {
     return <UnclassifiedError text={text} message={message} />;

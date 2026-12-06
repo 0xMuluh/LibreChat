@@ -1,13 +1,13 @@
 import { useLocalize } from '@librechat/client';
 import { ErrorTypes, stripLangChainTroubleshootingUrl } from 'librechat-data-provider';
-import type { TranslationKeys } from '@librechat/client';
 import type { ReactElement, ReactNode } from 'react';
 import type { ErrorRendererProps, UnclassifiedErrorProps } from './parts';
 import type { ErrorPayload } from '../../core/errors';
+import { readNumber, readObject, readString, classifyModelFailure } from '../../core/errors';
 import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
-import { readObject, readString } from '../../core/errors';
 import { useErrorEndpoint } from '../../react/errors';
 import { extractJson } from '../../core/json';
+import ModelFailure from './ModelFailure';
 
 function withHeadline(
   headline: string,
@@ -37,18 +37,6 @@ function readRefusalExplanation(json: ErrorPayload): string | undefined {
   );
 }
 
-/** The copy of a classified LangChain failure, by code. Read on use: the codes come from
- *  `librechat-data-provider`, which a module must not read while it loads. */
-function classifiedCopyKey(code: string): TranslationKeys | undefined {
-  if (code === ErrorTypes.MODEL_NOT_FOUND) {
-    return 'com_error_model_not_found';
-  }
-  if (code === ErrorTypes.MODEL_RATE_LIMIT) {
-    return 'com_error_model_rate_limit';
-  }
-  return undefined;
-}
-
 /** A provider's own message, flat or nested under `error` the way OpenAI-style bodies carry it. */
 function readProviderError(json: ErrorPayload | undefined): string | undefined {
   return readString(json, 'error') ?? readString(readObject(json, 'error'), 'message');
@@ -74,47 +62,32 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
         });
   }
 
-  if (errorKey === ErrorTypes.GOOGLE_ERROR) {
-    const headline = localize('com_error_google_error');
-    const info = readString(json, 'info');
-    return info == null
-      ? headline
-      : withHeadline(headline, {
-          label: localize('com_error_details_provider'),
-          value: info,
-        });
-  }
-
-  if (errorKey === ErrorTypes.INVALID_REQUEST) {
-    const headline =
-      provider != null
-        ? localize('com_error_invalid_request_error', { 0: provider })
-        : localize('com_error_invalid_request_error_unknown');
+  /**
+   * Failures a provider reports about the model itself (a rate or spending limit, a model it does
+   * not serve, a request it rejected): one sentence about the model and what to do next, with the
+   * provider's words kept for administrators.
+   */
+  if (errorKey === ErrorTypes.GOOGLE_ERROR || errorKey === ErrorTypes.INVALID_REQUEST) {
     const detail =
       [readProviderError(json), readString(json, 'message'), readString(json, 'info')]
         .filter((value): value is string => value != null)
         .join('\n\n') || undefined;
-    return detail == null
-      ? headline
-      : withHeadline(headline, {
-          label: localize('com_error_details_provider'),
-          value: detail,
-        });
+    return (
+      <ModelFailure
+        cause={classifyModelFailure({ text: detail })}
+        message={message}
+        detail={detail}
+      />
+    );
   }
 
-  /**
-   * Classified LangChain failures: a gateway may explain the limit or the model in `info`, often
-   * with what to do next (where to ask for budget, which models are allowed), so it stays in view
-   * at any length rather than collapsing. The server caps it at `maxProviderErrorChars`.
-   */
-  const classifiedKey = errorKey != null ? classifiedCopyKey(errorKey) : undefined;
-  if (classifiedKey != null) {
+  if (errorKey === ErrorTypes.MODEL_NOT_FOUND || errorKey === ErrorTypes.MODEL_RATE_LIMIT) {
+    const detail = readString(json, 'info');
     return (
-      <ErrorWithDetail
-        inline
-        headline={localize(classifiedKey)}
-        detail={readString(json, 'info')}
-        label={localize('com_error_details_provider')}
+      <ModelFailure
+        cause={classifyModelFailure({ code: errorKey, text: detail })}
+        message={message}
+        detail={detail}
       />
     );
   }
@@ -131,7 +104,6 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
 /** Fallback for provider prose and payloads whose error code has no localized renderer. */
 export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProps): ReactNode {
   const localize = useLocalize();
-  const { provider } = useErrorEndpoint(message);
   const jsonString = extractJson(text);
   const payloadProse =
     readProviderError(json) ?? readString(json, 'message') ?? readString(json, 'info');
@@ -159,18 +131,12 @@ export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProp
       />
     );
   }
-  /** A payload that told us nothing usable is its own statement; otherwise name who failed. */
-  const providerHeadline =
-    provider != null
-      ? localize('com_error_provider_failed', { 0: provider })
-      : localize('com_error_upstream_model');
-  const headline = prose == null && json != null ? localize('com_error_unknown') : providerHeadline;
-
+  const code = readString(json, 'code') ?? readString(json, 'type');
   return (
-    <ErrorWithDetail
-      headline={headline}
+    <ModelFailure
+      cause={classifyModelFailure({ code, status: readNumber(json, 'status'), text: prose })}
+      message={message}
       detail={prose}
-      label={localize('com_error_details_provider')}
     />
   );
 }
