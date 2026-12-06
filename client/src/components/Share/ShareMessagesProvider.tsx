@@ -39,7 +39,7 @@ export function ShareMessagesProvider({
       getMessages: () => messages,
       setMessages: () => {},
     }),
-    [messages],
+    [messages, conversationId],
   );
 
   const operations = useMemo<MessagesOperations>(
