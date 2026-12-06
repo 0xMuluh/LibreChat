@@ -826,8 +826,17 @@ describe('initializeCustom – token-config fetch header forwarding', () => {
       endpointTokenConfig?: Record<string, Record<string, number>>;
     };
 
-    expect(result.endpointTokenConfig?.['*']).toMatchObject({ prompt: 0, completion: 0, write: 0, read: 0 });
-    expect(result.endpointTokenConfig?.['gpt-4']).toMatchObject({ prompt: 0, completion: 0, context: 32000 });
+    expect(result.endpointTokenConfig?.['*']).toMatchObject({
+      prompt: 0,
+      completion: 0,
+      write: 0,
+      read: 0,
+    });
+    expect(result.endpointTokenConfig?.['gpt-4']).toMatchObject({
+      prompt: 0,
+      completion: 0,
+      context: 32000,
+    });
   });
 
   it('still applies wildcard zero rates on a FetchTokenConfig endpoint when fetch yields no cached config', async () => {

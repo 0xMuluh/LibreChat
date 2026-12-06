@@ -211,10 +211,10 @@ router.get(
   samlFederation,
   samlRelay.start,
   (req, res, next) =>
-  passport.authenticate('saml', {
-    session: false,
-    additionalParams: { RelayState: req.oauthState },
-  })(req, res, next),
+    passport.authenticate('saml', {
+      session: false,
+      additionalParams: { RelayState: req.oauthState },
+    })(req, res, next),
 );
 
 router.post(

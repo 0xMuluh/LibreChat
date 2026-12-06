@@ -23,7 +23,7 @@ export default function Pager({ page, pages, first, count, total, onPage }: Prop
       className="flex flex-wrap items-center justify-between gap-2.5"
       aria-label={localize('com_discover_pages')}
     >
-      <span className="text-[13px] text-text-tertiary">
+      <span className="text-text-tertiary text-[13px]">
         {localize('com_discover_page_range', { 0: first, 1: first + count - 1, 2: total })}
       </span>
       <span className="inline-flex items-center gap-1">
@@ -38,7 +38,7 @@ export default function Pager({ page, pages, first, count, total, onPage }: Prop
         {numbers.map((n, i) => (
           <span key={n} className="inline-flex items-center gap-1">
             {i > 0 && n - numbers[i - 1] > 1 && (
-              <span className="px-1 text-text-tertiary" aria-hidden="true">
+              <span className="text-text-tertiary px-1" aria-hidden="true">
                 …
               </span>
             )}

@@ -15,7 +15,7 @@ export default function ThemeToggle() {
       onClick={() => setTheme(dark ? 'light' : 'dark')}
       aria-label={localize('com_discover_toggle_theme')}
       title={localize('com_discover_toggle_theme')}
-      className="flex size-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-hover"
+      className="text-text-secondary hover:bg-surface-hover flex size-8 items-center justify-center rounded-lg"
     >
       {dark ? (
         <Sun className="size-4" aria-hidden="true" />

@@ -465,7 +465,10 @@ describe('ModelStartHandler — model call latency', () => {
     const collectedUsage = [];
     const metadata = { run_id: 'run-1', langgraph_node: 'agent' };
 
-    await end(new ModelEndHandler(collectedUsage, null, null, null, new ModelStartHandler()), metadata);
+    await end(
+      new ModelEndHandler(collectedUsage, null, null, null, new ModelStartHandler()),
+      metadata,
+    );
     await end(new ModelEndHandler(collectedUsage), metadata);
 
     expect(collectedUsage).toHaveLength(2);

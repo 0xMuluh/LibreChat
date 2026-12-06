@@ -90,10 +90,14 @@ describe('useMCPSelect', () => {
     });
 
     it('merges notethreads with existing selected tools when conversation loads', () => {
-      localStorage.setItem(`${LocalStorageKeys.LAST_MCP_}convo-saved-tools`, JSON.stringify(['optional']));
+      localStorage.setItem(
+        `${LocalStorageKeys.LAST_MCP_}convo-saved-tools`,
+        JSON.stringify(['optional']),
+      );
       const { Wrapper, servers } = createWrapper(['notethreads', 'optional']);
       const { result } = renderHook(
-        () => useMCPSelect({ conversationId: 'convo-saved-tools', servers, ownsChatSelection: true }),
+        () =>
+          useMCPSelect({ conversationId: 'convo-saved-tools', servers, ownsChatSelection: true }),
         { wrapper: Wrapper },
       );
       expect(result.current.mcpValues).toEqual(['optional', 'notethreads']);
@@ -112,17 +116,17 @@ describe('useMCPSelect', () => {
       expect(result.current.mcpValues).toEqual(['notethreads']);
     });
 
-    it.each([
-      { specName: 'a-preset' },
-      { ownsChatSelection: false },
-    ])('does not seed for presets or background non-picker instances: %j', (overrides) => {
-      const { Wrapper, servers } = createWrapper(['notethreads']);
-      const { result } = renderHook(
-        () => useMCPSelect({ servers, ownsChatSelection: true, ...overrides }),
-        { wrapper: Wrapper },
-      );
-      expect(result.current.mcpValues).toEqual([]);
-    });
+    it.each([{ specName: 'a-preset' }, { ownsChatSelection: false }])(
+      'does not seed for presets or background non-picker instances: %j',
+      (overrides) => {
+        const { Wrapper, servers } = createWrapper(['notethreads']);
+        const { result } = renderHook(
+          () => useMCPSelect({ servers, ownsChatSelection: true, ...overrides }),
+          { wrapper: Wrapper },
+        );
+        expect(result.current.mcpValues).toEqual([]);
+      },
+    );
   });
 
   describe('Basic Functionality', () => {

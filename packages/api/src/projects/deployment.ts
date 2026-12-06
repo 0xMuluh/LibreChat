@@ -12,7 +12,14 @@ export function workspaceURLs(): WorkspaceURLs {
     throw new Error('OMICSBASE_OPENHANDS_PUBLIC_URL is required for public deployment');
   }
   const openhands = new URL(configured || 'http://localhost:3001');
-  if (!['http:', 'https:'].includes(openhands.protocol) || openhands.username || openhands.password || openhands.pathname !== '/' || openhands.search || openhands.hash) {
+  if (
+    !['http:', 'https:'].includes(openhands.protocol) ||
+    openhands.username ||
+    openhands.password ||
+    openhands.pathname !== '/' ||
+    openhands.search ||
+    openhands.hash
+  ) {
     throw new Error('OpenHands URL must be an HTTP(S) origin');
   }
   if (app.protocol === 'https:' && openhands.protocol !== 'https:') {

@@ -1476,7 +1476,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     removeLinks: db.removeAgentResourceFiles,
     createRecord: () => db.createFile(fileInfo, true),
   });
-const convoId = metadata?.conversationId || req.body?.conversationId;
+  const convoId = metadata?.conversationId || req.body?.conversationId;
   if (convoId && convoId !== 'new') {
     try {
       const { bridgeFileToThread } = require('~/server/services/NoteCells/noteDataBridge');

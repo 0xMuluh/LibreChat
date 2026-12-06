@@ -17,8 +17,8 @@ export default function DiscoverPage({ view }: { view: 'examples' | 'datasets' }
   useDocumentTitle(title);
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col bg-presentation text-text-primary">
-      <header className="z-20 flex min-h-14 w-full flex-shrink-0 items-center gap-3 border-b border-border-light bg-presentation px-4 py-3 sm:px-5 md:px-6 lg:px-8">
+    <div className="bg-presentation text-text-primary flex h-full w-full min-w-0 flex-col">
+      <header className="border-border-light bg-presentation z-20 flex min-h-14 w-full flex-shrink-0 items-center gap-3 border-b px-4 py-3 sm:px-5 md:px-6 lg:px-8">
         {isSmallScreen && <OpenSidebar />}
         <h1 className="text-base font-semibold">{title}</h1>
         <div className="ml-auto flex w-full max-w-sm justify-end">
