@@ -19,8 +19,11 @@ type SessionState =
   | 'offline'
   | 'linking';
 
-interface SessionView {
+export interface SessionView {
   state: SessionState;
+  /** The report a Roihu session serves; absent for the user's own machine and for a session
+   *  from before per-report sessions, which serve every report. */
+  report?: string;
   project?: string;
   cores?: number;
   memory?: number;
@@ -252,6 +255,8 @@ function QueuedCard({ session, children }: QueuedCardProps) {
 }
 
 interface RoihuSessionCardProps {
+  /** The report whose Workspace this is: each report has a Roihu session of its own. */
+  reportId: string;
   /** Whether this browser is connected to the running session, so the workspace can use it. */
   onConnectedChange: (connected: boolean) => void;
   /**
@@ -268,9 +273,11 @@ interface RoihuSessionCardProps {
  * in their CSC project and follow it until it runs, or pair a machine of theirs with a one-time
  * command (it dials out to OmicsBase and stays paired until disconnected). A running session is connected in a hidden frame (its one-time
  * open link sets the routing cookie for openhands.omicsbase.utu.fi); the card then shrinks to
- * a bar above the workspace. One session serves all of the user's reports.
+ * a bar above the workspace. Each report has a Roihu session of its own; a machine of the
+ * user's own serves every report that has none.
  */
 export default function RoihuSessionCard({
+  reportId,
   onConnectedChange,
   local = false,
   onSessionChange,
@@ -301,15 +308,16 @@ export default function RoihuSessionCard({
   const [closeUrl, setCloseUrl] = useState<string | null>(null);
 
   const generic = localize('com_roihu_err_generic');
+  const forReport = `?report=${encodeURIComponent(reportId)}`;
 
   const refresh = useCallback(async () => {
     try {
-      setSession(await request.get<SessionView>('/api/roihu/session'));
+      setSession(await request.get<SessionView>(`/api/roihu/session${forReport}`));
     } catch (e) {
       setSession((s) => s ?? { state: 'none' });
       setNotice(serverError(e) ?? generic);
     }
-  }, [generic]);
+  }, [generic, forReport]);
 
   useEffect(() => {
     refresh();
@@ -355,13 +363,15 @@ export default function RoihuSessionCard({
   const connect = useCallback(async () => {
     setConnectFailed(false);
     try {
-      const { url } = (await request.post('/api/roihu/session/open')) as { url: string };
+      const { url } = (await request.post(`/api/roihu/session/open${forReport}`)) as {
+        url: string;
+      };
       setOpenUrl(url);
     } catch (err) {
       setConnectFailed(true);
       setNotice(serverError(err) ?? generic);
     }
-  }, [generic]);
+  }, [generic, forReport]);
 
   useEffect(() => {
     if (!running) {
@@ -448,6 +458,7 @@ export default function RoihuSessionCard({
     setBusy(true);
     try {
       const view = (await request.post('/api/roihu/session', {
+        report: reportId,
         project: values.project.trim(),
         cores: Number(values.cores),
         memory: Number(values.memory),
@@ -514,7 +525,7 @@ export default function RoihuSessionCard({
     }
     setBusy(true);
     try {
-      setSession(await request.delete<SessionView>('/api/roihu/session'));
+      setSession(await request.delete<SessionView>(`/api/roihu/session${forReport}`));
       const origin = localStorage.getItem(OPEN_ORIGIN_KEY);
       if (origin) {
         setCloseUrl(`${origin}/roihu/close`);

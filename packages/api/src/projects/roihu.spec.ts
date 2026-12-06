@@ -15,6 +15,10 @@ const config: RoihuConfig = {
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
 
+/** Two reports (OmicsBase project ids). */
+const R1 = 'a'.repeat(24);
+const R2 = 'b'.repeat(24);
+
 /** The one-time code of a relay pairing; a local install's pairing has none. */
 function pairingCode(pairing: PairingView): string {
   if (pairing.code === undefined) {
@@ -91,7 +95,11 @@ function fakeWorld(
         if (!String(body.pairing).startsWith('omicsbase-machine:')) {
           return reply(400, { error: 'not a pairing string' });
         }
-        if (Object.values(routes).some((r) => r.user === body.user)) {
+        if (
+          Object.values(routes).some(
+            (r) => r.user === body.user && (r.meta.kind === 'attached' || r.meta.kind === 'linked'),
+          )
+        ) {
           return reply(409);
         }
         const id = `r${Object.keys(routes).length + 1}`;
@@ -114,7 +122,11 @@ function fakeWorld(
         if (!user) {
           return reply(404);
         }
-        if (Object.values(routes).some((r) => r.user === user)) {
+        if (
+          Object.values(routes).some(
+            (r) => r.user === user && (r.meta.kind === 'attached' || r.meta.kind === 'linked'),
+          )
+        ) {
           return reply(409);
         }
         const id = `r${Object.keys(routes).length + 1}`;
@@ -245,7 +257,7 @@ describe('validateLaunch', () => {
 describe('createRoihuClient', () => {
   it('first launch in a project prepares the image, then queues the session after it', async () => {
     const w = fakeWorld();
-    const view = await w.client.launch('u1', goodInput);
+    const view = await w.client.launch('u1', R1, goodInput);
     expect(view.state).toBe('preparing');
 
     const [prep, session] = Object.values(w.jobs);
@@ -272,45 +284,63 @@ describe('createRoihuClient', () => {
 
   it('skips preparation when the project already has the image', async () => {
     const w = fakeWorld({ imageExists: true });
-    expect((await w.client.launch('u1', goodInput)).state).toBe('queued');
+    expect((await w.client.launch('u1', R1, goodInput)).state).toBe('queued');
     expect(Object.values(w.jobs)).toHaveLength(1);
     expect(Object.values(w.jobs)[0].body.script).not.toContain('--dependency');
   });
 
   it('refuses a project the CSC account is not a member of, before creating anything', async () => {
     const w = fakeWorld({ groups: ['muluhger', 'project_1111111'] });
-    await expect(w.client.launch('u1', goodInput)).rejects.toMatchObject({ status: 403 });
+    await expect(w.client.launch('u1', R1, goodInput)).rejects.toMatchObject({ status: 403 });
     expect(w.routes).toEqual({});
     expect(w.jobs).toEqual({});
   });
 
   it('undoes everything when Roihu rejects the session job', async () => {
     const w = fakeWorld({ failJobSubmit: true });
-    await expect(w.client.launch('u1', goodInput)).rejects.toBeInstanceOf(UserFacingError);
+    await expect(w.client.launch('u1', R1, goodInput)).rejects.toBeInstanceOf(UserFacingError);
     expect(w.routes).toEqual({});
     expect(w.jobs['100'].state).toBe('CANCELLED');
   });
 
-  it('allows one session per user', async () => {
+  it('allows one session per report, and several reports at once', async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
-    await expect(w.client.launch('u1', goodInput)).rejects.toMatchObject({ status: 409 });
+    await w.client.launch('u1', R1, goodInput);
+    await expect(w.client.launch('u1', R1, goodInput)).rejects.toMatchObject({ status: 409 });
+    expect((await w.client.launch('u1', R2, goodInput)).state).toBe('queued');
+    expect(w.jobs['101'].body.env).toMatchObject({ REPORTS_REPORT: R2 });
+    const { sessions } = { sessions: await w.client.list('u1') };
+    expect(sessions.map((v) => v.report).sort()).toEqual([R1, R2]);
+    expect((await w.client.view('u1', R2)).report).toBe(R2);
+    expect((await w.client.stop('u1', R1)).report).toBe(R1);
+    expect((await w.client.list('u1')).map((v) => v.report)).toEqual([R2]);
+  });
+
+  it('a session from before per-report sessions serves every report until it is stopped', async () => {
+    const w = fakeWorld({ imageExists: true });
+    await w.client.launch('u1', R1, goodInput);
+    delete w.routes.r1.meta.report;
+    expect((await w.client.view('u1', R2)).state).toBe('queued');
+    await expect(w.client.launch('u1', R2, goodInput)).rejects.toMatchObject({ status: 409 });
+    await w.client.stop('u1', R2);
+    expect((await w.client.launch('u1', R2, goodInput)).report).toBe(R2);
   });
 
   it('reports each state of a session', async () => {
     const w = fakeWorld();
-    await w.client.launch('u1', goodInput);
-    expect((await w.client.view('u1')).state).toBe('preparing');
+    await w.client.launch('u1', R1, goodInput);
+    expect((await w.client.view('u1', R1)).state).toBe('preparing');
 
     w.jobs['100'].state = 'COMPLETED';
-    expect((await w.client.view('u1')).state).toBe('queued');
+    expect((await w.client.view('u1', R1)).state).toBe('queued');
 
     w.jobs['101'].state = 'RUNNING';
-    expect((await w.client.view('u1')).state).toBe('starting');
+    expect((await w.client.view('u1', R1)).state).toBe('starting');
 
     w.routes.r1.connected = true;
     w.jobs['101'].end = 1795000000;
-    expect(await w.client.view('u1')).toEqual({
+    expect(await w.client.view('u1', R1)).toEqual({
+      report: R1,
       state: 'running',
       project: 'project_2010578',
       cores: 2,
@@ -321,19 +351,20 @@ describe('createRoihuClient', () => {
     });
 
     w.jobs['101'].state = 'TIMEOUT';
-    expect(await w.client.view('u1')).toMatchObject({
+    expect(await w.client.view('u1', R1)).toMatchObject({
       state: 'ended',
       message: 'Your session reached its time limit of 4 hours.',
     });
     expect(w.routes).toEqual({});
-    expect((await w.client.view('u1')).state).toBe('none');
+    expect((await w.client.view('u1', R1)).state).toBe('none');
   });
 
   it('a queued session says why it waits, since when and the expected start', async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
+    await w.client.launch('u1', R1, goodInput);
     const launchedAt = w.routes.r1.meta.launchedAt;
-    expect(await w.client.view('u1')).toEqual({
+    expect(await w.client.view('u1', R1)).toEqual({
+      report: R1,
       state: 'queued',
       project: 'project_2010578',
       cores: 2,
@@ -345,7 +376,7 @@ describe('createRoihuClient', () => {
 
     w.jobs['100'].reason = 'Priority';
     w.jobs['100'].start = 1795000600;
-    expect(await w.client.view('u1')).toMatchObject({
+    expect(await w.client.view('u1', R1)).toMatchObject({
       state: 'queued',
       queuedAt: launchedAt,
       pendingReason: 'Priority',
@@ -357,10 +388,10 @@ describe('createRoihuClient', () => {
     'gives no expected start when Slurm has no estimate (%p)',
     async (start) => {
       const w = fakeWorld({ imageExists: true });
-      await w.client.launch('u1', goodInput);
+      await w.client.launch('u1', R1, goodInput);
       w.jobs['100'].start = start;
       w.jobs['100'].reason = 'None';
-      const view = await w.client.view('u1');
+      const view = await w.client.view('u1', R1);
       expect(view.state).toBe('queued');
       expect(view.expectedStart).toBeUndefined();
       expect(view.pendingReason).toBeUndefined();
@@ -369,11 +400,11 @@ describe('createRoihuClient', () => {
 
   it('after preparation, the wait for a node counts from the end of preparation', async () => {
     const w = fakeWorld();
-    await w.client.launch('u1', goodInput);
+    await w.client.launch('u1', R1, goodInput);
     w.jobs['100'].state = 'COMPLETED';
     w.jobs['100'].end = 1795000300;
     w.jobs['101'].reason = 'Dependency';
-    expect(await w.client.view('u1')).toMatchObject({
+    expect(await w.client.view('u1', R1)).toMatchObject({
       state: 'queued',
       queuedAt: 1795000300,
       pendingReason: 'Dependency',
@@ -382,50 +413,51 @@ describe('createRoihuClient', () => {
 
   it('a failed preparation cancels the waiting session job and frees the launch form', async () => {
     const w = fakeWorld();
-    await w.client.launch('u1', goodInput);
+    await w.client.launch('u1', R1, goodInput);
     w.jobs['100'].state = 'FAILED';
-    expect(await w.client.view('u1')).toEqual({
+    expect(await w.client.view('u1', R1)).toEqual({
+      report: R1,
       state: 'ended',
       message: 'Preparing the Reports image failed. Launch again to retry.',
     });
     expect(w.jobs['101'].state).toBe('CANCELLED');
     expect(w.routes).toEqual({});
-    expect((await w.client.launch('u1', goodInput)).state).toBe('preparing');
+    expect((await w.client.launch('u1', R1, goodInput)).state).toBe('preparing');
   });
 
   it('the route lasts from the job start for its hours, however long it queued', async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
+    await w.client.launch('u1', R1, goodInput);
     w.jobs['100'].state = 'RUNNING';
     w.jobs['100'].start = 1795000000;
-    await w.client.view('u1');
+    await w.client.view('u1', R1);
     expect(w.routes.r1.expires).toBe(1795000000 + 4 * 3600 + 15 * 60);
     const puts = w.calls.filter((c) => c === 'PUT /routes/r1/expires');
-    await w.client.view('u1');
+    await w.client.view('u1', R1);
     expect(w.calls.filter((c) => c === 'PUT /routes/r1/expires')).toEqual(puts);
   });
 
   it("shows the token's expiry when the token is a JWT", async () => {
     const w = fakeWorld({ imageExists: true });
     const payload = Buffer.from(JSON.stringify({ exp: 1795086400 })).toString('base64url');
-    await w.client.launch('u1', { ...goodInput, token: `h.${payload}.s` });
-    expect(await w.client.view('u1')).toMatchObject({ tokenExpires: 1795086400 });
+    await w.client.launch('u1', R1, { ...goodInput, token: `h.${payload}.s` });
+    expect(await w.client.view('u1', R1)).toMatchObject({ tokenExpires: 1795086400 });
   });
 
   it('keeps a running session usable after the token expires, and says so', async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
+    await w.client.launch('u1', R1, goodInput);
     w.routes.r1.connected = true;
     w.expireToken();
-    const view = await w.client.view('u1');
+    const view = await w.client.view('u1', R1);
     expect(view.state).toBe('running');
     expect(view.message).toMatch(/expired/);
   });
 
   it('stop cancels the jobs and removes the route', async () => {
     const w = fakeWorld();
-    await w.client.launch('u1', goodInput);
-    expect((await w.client.stop('u1')).state).toBe('ended');
+    await w.client.launch('u1', R1, goodInput);
+    expect((await w.client.stop('u1', R1)).state).toBe('ended');
     expect(w.jobs['100'].state).toBe('CANCELLED');
     expect(w.jobs['101'].state).toBe('CANCELLED');
     expect(w.routes).toEqual({});
@@ -433,9 +465,9 @@ describe('createRoihuClient', () => {
 
   it('open gives a one-time link only to the session owner', async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
-    expect(await w.client.openLink('u1')).toBe('https://relay/roihu/open?c=once');
-    await expect(w.client.openLink('u2')).rejects.toMatchObject({ status: 404 });
+    await w.client.launch('u1', R1, goodInput);
+    expect(await w.client.openLink('u1', R1)).toBe('https://relay/roihu/open?c=once');
+    await expect(w.client.openLink('u2', R1)).rejects.toMatchObject({ status: 404 });
   });
 
   it('a pairing code attaches one machine, which shows by name until it is disconnected', async () => {
@@ -459,22 +491,23 @@ describe('createRoihuClient', () => {
       sessionKey: 'attached-key',
     });
     await expect(w.client.claim(code, 'lab-pc')).rejects.toMatchObject({ status: 404 });
-    expect(await w.client.view('u1')).toEqual({ state: 'offline', machine: 'lab-pc' });
+    expect(await w.client.view('u1', R1)).toEqual({ state: 'offline', machine: 'lab-pc' });
     w.routes.r1.connected = true;
-    expect(await w.client.view('u1')).toEqual({ state: 'running', machine: 'lab-pc' });
-    expect(await w.client.openLink('u1')).toBe('https://relay/roihu/open?c=once');
-    expect((await w.client.stop('u1')).state).toBe('ended');
+    expect(await w.client.view('u1', R1)).toEqual({ state: 'running', machine: 'lab-pc' });
+    expect(await w.client.openLink('u1', R1)).toBe('https://relay/roihu/open?c=once');
+    expect((await w.client.stop('u1', R1)).state).toBe('ended');
     expect(w.routes).toEqual({});
     expect(w.calls.some((call) => call.includes('/compute/'))).toBe(false);
   });
 
-  it('one session per user across Roihu and attached machines', async () => {
+  it("a report's own Roihu session comes before the user's machine, which serves the rest", async () => {
     const w = fakeWorld({ imageExists: true });
-    await w.client.launch('u1', goodInput);
+    const pairing = await w.client.pair('u1');
+    await w.client.claim(pairingCode(pairing), 'pc');
     await expect(w.client.pair('u1')).rejects.toMatchObject({ status: 409 });
-    const other = await w.client.pair('u2');
-    await w.client.claim(pairingCode(other), 'pc');
-    await expect(w.client.launch('u2', goodInput)).rejects.toMatchObject({ status: 409 });
+    await w.client.launch('u1', R1, goodInput);
+    expect((await w.client.view('u1', R1)).report).toBe(R1);
+    expect((await w.client.view('u1', R2)).machine).toBe('pc');
   });
 
   it('with a relay, a pasted pairing string is refused without reaching the router', async () => {
@@ -499,7 +532,7 @@ describe('createRoihuClient', () => {
     await expect(w.client.link('u1', 'omicsbase-machine:abc')).rejects.toMatchObject({
       status: 409,
     });
-    const stopped = await w.client.stop('u1');
+    const stopped = await w.client.stop('u1', R1);
     expect(stopped.state).toBe('ended');
     expect(stopped.message).toContain('Disconnected from lab.example.org');
     expect(w.routes).toEqual({});
@@ -516,9 +549,9 @@ describe('createRoihuClient', () => {
       const linking = { state: 'linking', machine: 'lab.example.org' };
       expect(await w.client.link('u1', 'omicsbase-machine:abc')).toEqual(linking);
       now.mockReturnValue(1_000_059_000);
-      expect(await w.client.view('u1')).toEqual(linking);
+      expect(await w.client.view('u1', R1)).toEqual(linking);
       now.mockReturnValue(1_000_061_000);
-      expect(await w.client.view('u1')).toEqual({
+      expect(await w.client.view('u1', R1)).toEqual({
         state: 'offline',
         machine: 'lab.example.org',
         message:
@@ -526,10 +559,16 @@ describe('createRoihuClient', () => {
       });
       // Once it has answered, a later break is a machine that stopped, as before.
       w.routes.r1.connected = true;
-      expect(await w.client.view('u1')).toEqual({ state: 'running', machine: 'lab.example.org' });
+      expect(await w.client.view('u1', R1)).toEqual({
+        state: 'running',
+        machine: 'lab.example.org',
+      });
       expect(w.routes.r1.meta).toEqual({ kind: 'linked', name: 'lab.example.org' });
       w.routes.r1.connected = false;
-      expect(await w.client.view('u1')).toEqual({ state: 'offline', machine: 'lab.example.org' });
+      expect(await w.client.view('u1', R1)).toEqual({
+        state: 'offline',
+        machine: 'lab.example.org',
+      });
     } finally {
       now.mockRestore();
     }
@@ -542,7 +581,7 @@ describe('createRoihuClient', () => {
     });
     expect(roihuConfig({ ROIHU_IMAGE_TAG: 'x' })).toBeNull();
     const w = fakeWorld({ config: local! });
-    await expect(w.client.launch('u1', goodInput)).rejects.toMatchObject({ status: 503 });
+    await expect(w.client.launch('u1', R1, goodInput)).rejects.toMatchObject({ status: 503 });
     await expect(w.client.pair('u1')).rejects.toMatchObject({ status: 503 });
     expect(w.calls.every((call) => call === 'GET /routes')).toBe(true);
   });

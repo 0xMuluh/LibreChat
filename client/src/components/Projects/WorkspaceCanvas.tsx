@@ -12,6 +12,7 @@ import ReportPreviewFrame from './Workspace/ReportPreviewFrame';
 import AgentLauncherCard from './Workspace/AgentLauncherCard';
 import AgentCanvasFrame from './Workspace/AgentCanvasFrame';
 import RoihuSessionCard from './Workspace/RoihuSessionCard';
+import RoihuSessionList from './Workspace/RoihuSessionList';
 import WorkspaceHeader from './Workspace/WorkspaceHeader';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
@@ -391,13 +392,17 @@ export default function WorkspaceCanvas({
         onSelectEngine={handleSelectAndSwitchEngine}
       />
 
-      {/* The session card until a session is connected, then a bar above the workspace. In a
-          local install, a bar above the Reports on this computer until the user links a machine. */}
+      {/* This report's session card until its session is connected, then a bar above the
+          workspace, and under it every session of the user's. In a local install, a bar above
+          the Reports on this computer until the user links a machine. */}
       <RoihuSessionCard
+        key={projectId}
+        reportId={projectId}
         local={localReports}
         onConnectedChange={setRoihuConnected}
         onSessionChange={setOwnSession}
       />
+      {!localReports && <RoihuSessionList key={`list-${projectId}`} reportId={projectId} />}
 
       {/* Main Canvas Body */}
       {reportsReady && (

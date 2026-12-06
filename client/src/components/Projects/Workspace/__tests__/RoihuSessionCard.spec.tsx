@@ -4,6 +4,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import RoihuSessionCard from '../RoihuSessionCard';
 
+/** The report whose Workspace shows the card. */
+const REPORT = 'a'.repeat(24);
+
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockDelete = jest.fn();
@@ -32,7 +35,7 @@ beforeEach(() => {
 describe('RoihuSessionCard', () => {
   it('shows the launch form with the agreed defaults when there is no session', async () => {
     mockGet.mockResolvedValue({ state: 'none' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByLabelText('com_roihu_project')).toHaveValue('');
     expect(screen.getByLabelText('com_roihu_cores')).toHaveValue(2);
     expect(screen.getByLabelText('com_roihu_memory')).toHaveValue(8);
@@ -42,7 +45,7 @@ describe('RoihuSessionCard', () => {
 
   it('marks invalid fields, moves focus to the first one and does not submit', async () => {
     mockGet.mockResolvedValue({ state: 'none' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'com_roihu_launch' }));
     const project = screen.getByLabelText('com_roihu_project');
@@ -56,12 +59,13 @@ describe('RoihuSessionCard', () => {
   it('launches with the entered values and shows the preparing state', async () => {
     mockGet.mockResolvedValue({ state: 'none' });
     mockPost.mockResolvedValue({ state: 'preparing', project: 'project_2010578' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('com_roihu_project'), 'project_2010578');
     await user.type(screen.getByLabelText('com_roihu_token'), 'tok');
     await user.click(screen.getByRole('button', { name: 'com_roihu_launch' }));
     expect(mockPost).toHaveBeenCalledWith('/api/roihu/session', {
+      report: REPORT,
       project: 'project_2010578',
       cores: 2,
       memory: 8,
@@ -79,7 +83,7 @@ describe('RoihuSessionCard', () => {
     mockPost.mockRejectedValue({
       response: { data: { error: 'Your CSC account is not a member of project_2010578.' } },
     });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('com_roihu_project'), 'project_2010578');
     await user.type(screen.getByLabelText('com_roihu_token'), 'tok');
@@ -98,10 +102,11 @@ describe('RoihuSessionCard', () => {
     });
     mockPost.mockResolvedValue({ url: 'https://openhands.example/roihu/open?c=abc' });
     const onConnectedChange = jest.fn();
-    render(<RoihuSessionCard onConnectedChange={onConnectedChange} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={onConnectedChange} />);
     const frame = await screen.findByTitle('com_roihu_frame_title');
     expect(frame).toHaveAttribute('src', 'https://openhands.example/roihu/open?c=abc');
-    expect(mockPost).toHaveBeenCalledWith('/api/roihu/session/open', undefined);
+    expect(mockPost).toHaveBeenCalledWith(`/api/roihu/session/open?report=${REPORT}`, undefined);
+    expect(mockGet).toHaveBeenCalledWith(`/api/roihu/session?report=${REPORT}`);
     expect(onConnectedChange).toHaveBeenLastCalledWith(false);
 
     // A message from another origin does not count.
@@ -129,7 +134,7 @@ describe('RoihuSessionCard', () => {
   it('offers to try again when this browser cannot connect', async () => {
     mockGet.mockResolvedValue({ state: 'running', project: 'project_2010578', endsAt: 2e9 });
     mockPost.mockRejectedValueOnce(new Error('down'));
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByText('com_roihu_connect_failed')).toBeInTheDocument();
     mockPost.mockResolvedValue({ url: 'https://openhands.example/roihu/open?c=def' });
     await userEvent.click(screen.getByRole('button', { name: 'com_roihu_retry' }));
@@ -145,7 +150,7 @@ describe('RoihuSessionCard', () => {
     mockPost.mockResolvedValue({ code: 'ABCDE-FGHJK', expires: 2e9, command });
     jest.useFakeTimers({ advanceTimers: true });
     try {
-      render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+      render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       await user.click(await screen.findByRole('button', { name: 'com_roihu_attach_start' }));
       expect(mockPost).toHaveBeenCalledWith('/api/roihu/attach', undefined);
@@ -174,7 +179,7 @@ describe('RoihuSessionCard', () => {
     mockPost.mockResolvedValueOnce({ now: 6000, expires: 6600, image, command: second });
     jest.useFakeTimers({ advanceTimers: true });
     try {
-      render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+      render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       await user.click(await screen.findByRole('button', { name: 'com_roihu_attach_start' }));
       expect(await screen.findByText(`docker pull ${image}`)).toBeInTheDocument();
@@ -204,7 +209,9 @@ describe('RoihuSessionCard', () => {
 
   it('says a newly linked machine is connecting, and when it cannot be reached', async () => {
     mockGet.mockResolvedValue({ state: 'linking', machine: 'lab.example.org' });
-    const { unmount } = render(<RoihuSessionCard local onConnectedChange={jest.fn()} />);
+    const { unmount } = render(
+      <RoihuSessionCard reportId={REPORT} local onConnectedChange={jest.fn()} />,
+    );
     expect(await screen.findByText('com_roihu_linking_title lab.example.org')).toBeInTheDocument();
     expect(screen.getByText('com_roihu_linking_body')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'com_roihu_disconnect' })).toBeInTheDocument();
@@ -212,7 +219,7 @@ describe('RoihuSessionCard', () => {
 
     const message = 'OmicsBase cannot reach lab.example.org on port 8443.';
     mockGet.mockResolvedValue({ state: 'offline', machine: 'lab.example.org', message });
-    render(<RoihuSessionCard local onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} local onConnectedChange={jest.fn()} />);
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByText('com_roihu_offline_body')).not.toBeInTheDocument();
   });
@@ -223,7 +230,7 @@ describe('RoihuSessionCard', () => {
   ])('says in the session bar how long the CSC token lasts', async (times, key) => {
     mockGet.mockResolvedValue({ state: 'running', project: 'project_2010578', ...times });
     mockPost.mockResolvedValue({ url: 'https://openhands.example/roihu/open?c=abc' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     await screen.findByTitle('com_roihu_frame_title');
     window.dispatchEvent(
       new MessageEvent('message', {
@@ -246,7 +253,7 @@ describe('RoihuSessionCard', () => {
         pendingReason: 'Priority',
         expectedStart,
       });
-      render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+      render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
       expect(await screen.findByText('com_roihu_queued_waited 4')).toBeInTheDocument();
       expect(screen.getByText('com_roihu_queued_reason_node')).toBeInTheDocument();
       const around = new Date(expectedStart * 1000).toLocaleTimeString([], {
@@ -275,7 +282,7 @@ describe('RoihuSessionCard', () => {
   ])('puts the Slurm reason %s in plain words', async (pendingReason, key) => {
     const now = Math.floor(Date.now() / 1000);
     mockGet.mockResolvedValue({ state: 'queued', queuedAt: now - 10, pendingReason });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByText(key)).toBeInTheDocument();
     expect(screen.getByText('com_roihu_queued_waited_short')).toBeInTheDocument();
     expect(screen.queryByText(/com_roihu_queued_slurm_says/)).not.toBeInTheDocument();
@@ -289,7 +296,7 @@ describe('RoihuSessionCard', () => {
       pendingReason: 'BeginTime',
       expectedStart: now - 60,
     });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByText('com_roihu_queued_waited_hours 2 5')).toBeInTheDocument();
     expect(screen.getByText('com_roihu_queued_body')).toBeInTheDocument();
     expect(screen.getByText('com_roihu_queued_slurm_says BeginTime')).toBeInTheDocument();
@@ -299,7 +306,7 @@ describe('RoihuSessionCard', () => {
 
   it('a queued session without times or a reason still says it is waiting', async () => {
     mockGet.mockResolvedValue({ state: 'queued', project: 'project_2010578' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByText('com_roihu_queued_title')).toBeInTheDocument();
     expect(screen.getByText('com_roihu_queued_body')).toBeInTheDocument();
     expect(screen.queryByText(/com_roihu_queued_expected/)).not.toBeInTheDocument();
@@ -308,7 +315,7 @@ describe('RoihuSessionCard', () => {
   it('after an ended session, shows why and offers the launch form again', async () => {
     const message = 'Preparing the Reports image failed. Launch again to retry.';
     mockGet.mockResolvedValue({ state: 'ended', message });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'com_roihu_launch' })).toBeEnabled();
   });
@@ -316,7 +323,7 @@ describe('RoihuSessionCard', () => {
   it('names the attached machine in the session bar', async () => {
     mockGet.mockResolvedValue({ state: 'running', machine: 'lab-pc' });
     mockPost.mockResolvedValue({ url: 'https://openhands.example/roihu/open?c=abc' });
-    render(<RoihuSessionCard onConnectedChange={jest.fn()} />);
+    render(<RoihuSessionCard reportId={REPORT} onConnectedChange={jest.fn()} />);
     await screen.findByTitle('com_roihu_frame_title');
     window.dispatchEvent(
       new MessageEvent('message', {
@@ -336,7 +343,12 @@ describe('RoihuSessionCard', () => {
     );
     const onSessionChange = jest.fn();
     render(
-      <RoihuSessionCard local onConnectedChange={jest.fn()} onSessionChange={onSessionChange} />,
+      <RoihuSessionCard
+        reportId={REPORT}
+        local
+        onConnectedChange={jest.fn()}
+        onSessionChange={onSessionChange}
+      />,
     );
     const user = userEvent.setup();
     expect(await screen.findByText('com_roihu_local_bar')).toBeInTheDocument();
@@ -362,7 +374,12 @@ describe('RoihuSessionCard', () => {
     jest.spyOn(window, 'confirm').mockReturnValue(true);
     const onSessionChange = jest.fn();
     render(
-      <RoihuSessionCard local onConnectedChange={jest.fn()} onSessionChange={onSessionChange} />,
+      <RoihuSessionCard
+        reportId={REPORT}
+        local
+        onConnectedChange={jest.fn()}
+        onSessionChange={onSessionChange}
+      />,
     );
     await userEvent.click(await screen.findByRole('button', { name: 'com_roihu_disconnect' }));
     expect(await screen.findByText('Disconnected from lab.example.org.')).toBeInTheDocument();
