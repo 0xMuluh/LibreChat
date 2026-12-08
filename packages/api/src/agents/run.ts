@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';
-import { resolveSubagents } from 'librechat-data-provider';
+import { resolveSubagents, isSubagentsEnabled } from 'librechat-data-provider';
+import { buildCellCheckInputs, CELL_CHECK_SUBAGENT_TYPE, READ_CELL_TOOL } from '~/notes/checker';
 import { ensureHandler } from '@langchain/core/callbacks/manager';
 import {
   Run,
@@ -2198,6 +2199,7 @@ function buildSubagentConfigs(
   detachedTasksEnabled = false,
   onResolvedAgent?: (agent: RunAgent) => void,
 ): SubagentConfigEntry[] {
+  const singleSubagents = isSubagentsEnabled(agent.subagents, agentsEConfig?.capabilities);
   agent = { ...agent, subagents: resolveSubagents(agent.subagents, agentsEConfig?.capabilities) };
   if (!agent.subagents?.enabled) {
     return [];
@@ -2258,6 +2260,26 @@ function buildSubagentConfigs(
         : {}),
     };
     configs.push(selfConfig);
+  }
+
+  /** A note agent checks its analysis cells with fixed rules on its own model. */
+  const readsCells =
+    singleSubagents &&
+    (agent.toolRegistry?.has(READ_CELL_TOOL) === true ||
+      agent.toolDefinitions?.some((tool) => tool.name === READ_CELL_TOOL) === true);
+  const cellCheckInputs = readsCells
+    ? buildCellCheckInputs(buildIsolatedAgentInputs(agent, toInput))
+    : null;
+  if (cellCheckInputs) {
+    countSubagentConfig(state);
+    configs.push({
+      type: CELL_CHECK_SUBAGENT_TYPE,
+      name: 'Cell check',
+      description:
+        'Checks one completed analysis cell against fixed rules and answers OK or a correction. Give it only the cell_id.',
+      agentInputs: cellCheckInputs,
+      maxTurns: resolveSubagentMaxTurns(agentsEConfig, agent),
+    });
   }
 
   /** Cycle-safety: include the current agent in `ancestors` before

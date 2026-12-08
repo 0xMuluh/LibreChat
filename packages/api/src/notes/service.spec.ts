@@ -3,7 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineResult, NoteEngineStatus } from './contracts';
 import type { NoteDependencies } from './serviceTypes';
 import models from '../../../../api/server/services/NoteCells/models';
-import { bindNoteThread, isAgentCellTool } from './mcp';
+import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from './mcp';
 import { createNoteService } from './service';
 
 let mongo: MongoMemoryServer;
@@ -296,6 +296,54 @@ test('the note execution, book and literature search tools receive the host conv
   expect(bindNoteThread('another', 'search_bioc_books', input, 'host-chat')).toBe(input);
   expect(bindNoteThread('another', 'execute_r_cell', input, 'host-chat')).toBe(input);
   expect(bindNoteThread('notethreads', 'other', input, 'host-chat')).toBe(input);
+  expect(
+    bindNoteThread('notethreads', 'read_cell', { cell_id: 'c1', thread_id: 'x' }, 'host-chat'),
+  ).toEqual({ cell_id: 'c1', thread_id: 'host-chat' });
+  expect(isAgentCellReadTool('notethreads', 'read_cell')).toBe(true);
+  expect(isAgentCellReadTool('another', 'read_cell')).toBe(false);
+});
+
+test('read_cell shows a cell with its earlier code, only in its own note', async () => {
+  const ownedByAlice = {
+    findOne: () => ({ select: () => ({ lean: async () => ({ _id: 'c1', user: 'alice' }) }) }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const agentService = createNoteService({
+    models,
+    getConversationModel: () => ownedByAlice,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+  });
+  status.mockImplementation(async () => finished({ success: true, markdown: 'padj < 0.05: 4' }));
+  const cellIdOf = (text: string) => /\[cell_id: "([0-9a-f]{24})"\]/.exec(text)?.[1] ?? '';
+  const first = cellIdOf(
+    await agentService.runAgentCell({ conversationId: 'chat', code: 'x <- round(rel * 100)' }),
+  );
+  const second = cellIdOf(
+    await agentService.runAgentCell({
+      conversationId: 'chat',
+      code: 'res <- DESeq(x)',
+      choices: 'DESeq2 on x.',
+    }),
+  );
+
+  const text = await agentService.readAgentCell({ conversationId: 'chat', cellId: second });
+  expect(text).toContain(`[cell_id: "${second}"] status: completed`);
+  expect(text).toContain('x <- round(rel * 100)');
+  expect(text).toContain('res <- DESeq(x)');
+  expect(text).toContain('DESeq2 on x.');
+  expect(text).toContain('padj < 0.05: 4');
+  expect(text.indexOf('x <- round')).toBeLessThan(text.indexOf('res <- DESeq'));
+
+  const firstText = await agentService.readAgentCell({ conversationId: 'chat', cellId: first });
+  expect(firstText).toContain('This is the first cell in the note.');
+  expect(firstText).not.toContain('res <- DESeq(x)');
+
+  const none = 'No cell with that cell_id in this note.';
+  expect(await agentService.readAgentCell({ conversationId: 'other', cellId: second })).toBe(none);
+  expect(await agentService.readAgentCell({ conversationId: 'chat', cellId: 'nope' })).toBe(none);
 });
 
 test('only the note execution tool is run by OmicsBase itself', () => {

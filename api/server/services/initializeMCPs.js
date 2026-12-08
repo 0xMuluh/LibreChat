@@ -21,7 +21,7 @@ const {
   updateMCPServerTools,
 } = require('./Config/mcp');
 const { createMCPServersRegistry, createMCPManager } = require('~/config');
-const { runAgentCell } = require('~/server/services/NoteCells/service');
+const { runAgentCell, readAgentCell } = require('~/server/services/NoteCells/service');
 const db = require('~/models');
 
 /**
@@ -129,6 +129,7 @@ async function initializeMCPs() {
         appConfig?.mcpSettings?.catalogRecovery?.maxDetachedDiscoveries,
       appBindingCodec: createMCPAppBindingCodec(process.env.JWT_SECRET),
       agentCellRunner: runAgentCell,
+      agentCellReader: readAgentCell,
     });
     startMCPAuthorizationFenceRetryWorker(invalidateCachedTools, {
       intervalMs: appConfig?.mcpSettings?.catalogRecovery?.authorizationFenceRetryIntervalMs,

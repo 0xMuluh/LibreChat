@@ -20,6 +20,7 @@ import type { AuthIdentityContext } from '~/utils/identity';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { FlowStateManager } from '~/flow/manager';
 import type { AgentCellRunner } from '~/notes/agent';
+import type { AgentCellReader } from '~/notes/readCell';
 import type { MCPOAuthTokens } from './oauth';
 import type { RequestBody } from '~/types';
 import type * as t from './types';
@@ -81,7 +82,7 @@ import { MCPServersRegistry } from './registry/MCPServersRegistry';
 import { RunGrantPolicyError } from '~/agents/authority/policy';
 import { UserConnectionManager } from './UserConnectionManager';
 import { ConnectionsRepository } from './ConnectionsRepository';
-import { bindNoteThread, isAgentCellTool } from '~/notes/mcp';
+import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from '~/notes/mcp';
 import { MCPConnectionFactory } from './MCPConnectionFactory';
 import { processMCPEnv, isPluginSourced } from '~/utils/env';
 import { guardUnattendedOAuth } from './oauth/unattended';
@@ -177,6 +178,8 @@ export class MCPManager extends UserConnectionManager {
     private readonly appBindingCodec: MCPAppBindingCodec | undefined = undefined,
     /** Runs the agent's R cells, so the notes engine never calls back. */
     private readonly agentCellRunner: AgentCellRunner | undefined = undefined,
+    /** Reads a cell of the note for the cell check, without running anything. */
+    private readonly agentCellReader: AgentCellReader | undefined = undefined,
   ) {
     super();
     this.catalogRecoveryTracker = new MCPServerCatalogRecoveryTracker(
@@ -207,6 +210,7 @@ export class MCPManager extends UserConnectionManager {
       catalogRecoveryMaxDetachedDiscoveries?: number;
       appBindingCodec?: MCPAppBindingCodec;
       agentCellRunner?: AgentCellRunner;
+      agentCellReader?: AgentCellReader;
     },
   ): Promise<MCPManager> {
     if (MCPManager.instance) throw new Error('MCPManager has already been initialized.');
@@ -215,6 +219,7 @@ export class MCPManager extends UserConnectionManager {
       options?.catalogRecoveryMaxDetachedDiscoveries,
       options?.appBindingCodec,
       options?.agentCellRunner,
+      options?.agentCellReader,
     );
     await MCPManager.instance.initialize(configs);
     return MCPManager.instance;
@@ -1813,6 +1818,17 @@ Please follow these instructions when using tools from the respective MCP server
         cellId: toolArguments?.cell_id == null ? undefined : String(toolArguments.cell_id),
         toolCallId,
         signal: options?.signal,
+      });
+      return formatToolContent({ content: [{ type: 'text', text }] }, provider, {
+        serverName,
+        toolName,
+        mcpApps,
+      });
+    }
+    if (this.agentCellReader && isAgentCellReadTool(serverName, toolName)) {
+      const text = await this.agentCellReader({
+        conversationId: requestBody?.conversationId ?? '',
+        cellId: String(toolArguments?.cell_id ?? ''),
       });
       return formatToolContent({ content: [{ type: 'text', text }] }, provider, {
         serverName,
