@@ -1,13 +1,13 @@
 import type { NoteDependencies } from './serviceTypes';
+import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
 import { isFileSnapshotKillSwitchActive } from '~/shared-links/config';
 import { cellRefsFilter, collectCellRefs } from './shareScope';
-import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
-import { createAgentCellReader } from './readCell';
 import { createExecutionStore } from './executions';
 import { serializeArtifact } from './serialization';
+import { createAgentCellReader } from './readCell';
 import { createExecutionWorker } from './worker';
-import { createEventStore } from './events';
 import { createEngineRunner } from './runner';
+import { createEventStore } from './events';
 import { createCellStore } from './cells';
 import { NoteError } from './errors';
 

@@ -2,8 +2,8 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineResult, NoteEngineStatus } from './contracts';
 import type { NoteDependencies } from './serviceTypes';
-import models from '../../../../api/server/services/NoteCells/models';
 import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from './mcp';
+import models from '../../../../api/server/services/NoteCells/models';
 import { createNoteService } from './service';
 
 let mongo: MongoMemoryServer;
