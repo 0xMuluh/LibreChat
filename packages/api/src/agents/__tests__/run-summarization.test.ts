@@ -25,6 +25,7 @@ import type { OpenAI } from 'openai';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
+import { CELL_CHECK_INSTRUCTIONS, CELL_CHECK_SUBAGENT_TYPE } from '~/notes/checker';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
@@ -6949,5 +6950,62 @@ describe('summarization destinations an override profile sets', () => {
     expect(await summarize(merged)).toEqual([
       { url: expect.stringMatching(`^${GROUP_RESOURCE}`), apiKey: 'deployment-group-secret' },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Suite: note cell check
+// ---------------------------------------------------------------------------
+
+describe('cell check subagent', () => {
+  const noteTool = (name: string) => ({
+    name: `${name}_mcp_notethreads`,
+    description: name,
+    parameters: { type: 'object', properties: {} },
+  });
+  const noteTools = [
+    'execute_r_cell',
+    'read_cell',
+    'search_bioc_books',
+    'search_literature',
+    'r_help',
+  ].map(noteTool);
+
+  it('gives a note agent a fixed check on its own model with read-only tools', async () => {
+    const [root] = await callAndCapture({
+      agents: [
+        makeAgent({
+          instructions: 'Note agent rules.',
+          subagents: { enabled: true },
+          toolDefinitions: noteTools,
+          toolRegistry: new Map(noteTools.map((tool) => [tool.name, tool])),
+        }),
+      ],
+    });
+    const configs = root.subagentConfigs as Array<Record<string, unknown>>;
+    expect(configs.map((config) => config.type)).toEqual(['self', CELL_CHECK_SUBAGENT_TYPE]);
+    const check = configs[1].agentInputs as Record<string, unknown>;
+    expect(check.instructions).toBe(CELL_CHECK_INSTRUCTIONS);
+    expect(check.additional_instructions).toBeUndefined();
+    expect(check.subagentConfigs).toBeUndefined();
+    expect(check.provider).toBe(root.provider);
+    expect((check.clientOptions as { model?: string }).model).toBe(
+      (root.clientOptions as { model?: string }).model,
+    );
+    const names = (check.toolDefinitions as Array<{ name: string }>).map((tool) => tool.name);
+    expect(names.sort()).toEqual([
+      'r_help_mcp_notethreads',
+      'read_cell_mcp_notethreads',
+      'search_bioc_books_mcp_notethreads',
+    ]);
+    expect([...(check.toolRegistry as Map<string, unknown>).keys()].sort()).toEqual(names);
+  });
+
+  it('gives no check to an agent that cannot read note cells', async () => {
+    const [root] = await callAndCapture({
+      agents: [makeAgent({ subagents: { enabled: true } })],
+    });
+    const configs = root.subagentConfigs as Array<Record<string, unknown>>;
+    expect(configs.map((config) => config.type)).toEqual(['self']);
   });
 });

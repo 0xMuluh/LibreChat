@@ -1,12 +1,13 @@
 import type { NoteDependencies } from './serviceTypes';
+import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
 import { isFileSnapshotKillSwitchActive } from '~/shared-links/config';
 import { cellRefsFilter, collectCellRefs } from './shareScope';
-import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
 import { createExecutionStore } from './executions';
 import { serializeArtifact } from './serialization';
+import { createAgentCellReader } from './readCell';
 import { createExecutionWorker } from './worker';
-import { createEventStore } from './events';
 import { createEngineRunner } from './runner';
+import { createEventStore } from './events';
 import { createCellStore } from './cells';
 import { NoteError } from './errors';
 
@@ -16,6 +17,7 @@ export type NoteService = ReturnType<typeof createCellStore> &
   ReturnType<typeof createExecutionWorker> & {
     agentLifecycle: ReturnType<typeof createNoteAgentLifecycle>;
     runAgentCell: ReturnType<typeof createAgentCellRunner>;
+    readAgentCell: ReturnType<typeof createAgentCellReader>;
     assertConversationAccess(
       conversationId: string,
       userId?: string,
@@ -154,6 +156,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
       cancelExecution: executions.cancelExecution,
       track: worker.trackExecution,
     }),
+    readAgentCell: createAgentCellReader(deps.models),
     assertConversationAccess,
     resolveUserForConversation,
     getShareScope,

@@ -32,7 +32,7 @@ const mockMergeAppTools = jest.fn();
 const mockInvalidateCachedTools = jest.fn();
 const mockStartMCPAuthorizationFenceRetryWorker = jest.fn();
 
-jest.mock('./NoteCells/service', () => ({ runAgentCell: jest.fn() }));
+jest.mock('./NoteCells/service', () => ({ runAgentCell: jest.fn(), readAgentCell: jest.fn() }));
 
 jest.mock('./MCPAuthorizationFenceRetry', () => ({
   get startMCPAuthorizationFenceRetryWorker() {
@@ -374,6 +374,7 @@ describe('initializeMCPs', () => {
           catalogRecoveryMaxDetachedDiscoveries: undefined,
           appBindingCodec: mockAppBindingCodec,
           agentCellRunner: expect.any(Function),
+          agentCellReader: expect.any(Function),
         },
       );
     });
@@ -392,6 +393,7 @@ describe('initializeMCPs', () => {
         catalogRecoveryMaxDetachedDiscoveries: undefined,
         appBindingCodec: mockAppBindingCodec,
         agentCellRunner: expect.any(Function),
+        agentCellReader: expect.any(Function),
       });
     });
 
@@ -419,6 +421,7 @@ describe('initializeMCPs', () => {
           catalogRecoveryMaxDetachedDiscoveries: 8,
           appBindingCodec: mockAppBindingCodec,
           agentCellRunner: expect.any(Function),
+          agentCellReader: expect.any(Function),
         },
       );
       expect(mockStartMCPAuthorizationFenceRetryWorker).toHaveBeenCalledWith(
@@ -611,6 +614,7 @@ describe('initializeMCPs', () => {
           catalogRecoveryMaxDetachedDiscoveries: undefined,
           appBindingCodec: mockAppBindingCodec,
           agentCellRunner: expect.any(Function),
+          agentCellReader: expect.any(Function),
         },
       );
     });
