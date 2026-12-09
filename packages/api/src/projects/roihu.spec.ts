@@ -81,6 +81,14 @@ function fakeWorld(
         return reply(200, { routes: mine });
       }
       if (method === 'POST' && parts.join('/') === 'routes') {
+        if (
+          body.meta.report &&
+          Object.values(routes).some(
+            (r) => r.user === body.user && r.meta.report === body.meta.report,
+          )
+        ) {
+          return reply(409, { error: 'this report already has a session' });
+        }
         const id = `r${Object.keys(routes).length + 1}`;
         routes[id] = { user: body.user, expires: 2e9, meta: body.meta, connected: false };
         return reply(201, {
@@ -314,6 +322,20 @@ describe('createRoihuClient', () => {
     expect((await w.client.view('u1', R2)).report).toBe(R2);
     expect((await w.client.stop('u1', R1)).report).toBe(R1);
     expect((await w.client.list('u1')).map((v) => v.report)).toEqual([R2]);
+  });
+
+  it('two launches of one report at once submit one job', async () => {
+    const w = fakeWorld({ imageExists: true });
+    const results = await Promise.allSettled([
+      w.client.launch('u1', R1, goodInput),
+      w.client.launch('u1', R1, goodInput),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { status: 409, message: 'This report already has a Reports session.' },
+    });
+    expect(Object.keys(w.jobs)).toHaveLength(1);
+    expect(Object.keys(w.routes)).toHaveLength(1);
   });
 
   it('a session from before per-report sessions serves every report until it is stopped', async () => {
