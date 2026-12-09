@@ -2276,7 +2276,11 @@ function buildSubagentConfigs(
       type: CELL_CHECK_SUBAGENT_TYPE,
       name: 'Cell check',
       description:
-        'Checks one completed analysis cell against fixed rules and answers OK or a correction. Give it only the cell_id.',
+        'Checks one completed analysis cell against fixed rules. Start it after a cell that analyses data completes, ' +
+        'before you reply; its task is only the cell_id, since it reads the cell itself. It answers OK, or CORRECTION ' +
+        'with the reason and the corrected code. On OK, reply without mentioning the check. On a correction, rerun the ' +
+        'cell once with the same cell_id, the corrected code and updated choices, give the user the reason in one line, ' +
+        'and do not check the rerun.',
       agentInputs: cellCheckInputs,
       maxTurns: resolveSubagentMaxTurns(agentsEConfig, agent),
     });
