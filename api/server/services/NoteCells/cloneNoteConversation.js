@@ -202,6 +202,7 @@ async function cloneNoteConversation({
             relativePath: art.relativePath,
             mimeType: art.mimeType || 'application/octet-stream',
             byteSize: art.byteSize || 0,
+            modifiedAt: art.modifiedAt || null,
             previewMarkdown: art.previewMarkdown || null,
             rows: art.rows ?? null,
             cols: art.cols ?? null,

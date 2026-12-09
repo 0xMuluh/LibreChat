@@ -54,7 +54,12 @@ export interface NoteDependencies {
   streamArtifactFromEngine?: (
     conversationId: string,
     relativePath: string,
-  ) => Promise<{ stream: Readable; contentType: string; contentLength?: string | null }>;
+  ) => Promise<{
+    stream: Readable;
+    contentType: string;
+    contentLength?: string | null;
+    lastModified?: string | null;
+  }>;
   signalCancel: (conversationId: string, executionId: string) => Promise<void>;
 }
 export interface CellInput {

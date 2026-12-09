@@ -3044,6 +3044,7 @@
   "com_ui_note_explain": "Explain",
   "com_ui_note_explain_tooltip": "Explain the analysis choices",
   "com_ui_note_file_download_error": "Could not download {{0}}. Try again.",
+  "com_ui_note_file_replaced": "A later cell replaced {{0}}. Download it from that cell.",
   "com_ui_note_files_truncated": "Showing {{0}} files. The run wrote more.",
   "com_ui_note_from_book": "From the book",
   "com_ui_note_from_book_tooltip": "The analysis functions in this cell ({{0}}) are used in this section of the book. This does not check that the analysis is right for your data.",
