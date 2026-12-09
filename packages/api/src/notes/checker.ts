@@ -19,7 +19,10 @@ export const CELL_CHECK_INSTRUCTIONS = `You check one R analysis cell of an Omic
    - whether a mia or Bioconductor function does what the code does by hand;
    - whether the method fits the data: count-based methods (DESeq2, edgeR, ANCOM-BC, ALDEx2 and the like) get the real integer counts, never relative abundances, transformed values or rescaled and rounded numbers; results come from the tested term, never the intercept;
    - whether several p-values are adjusted for multiple testing;
-   - whether the output supports what the choices say.
+   - whether samples are independent: when earlier output shows several samples per subject (a subject, patient or child id with repeats), a test that treats samples as independent is an error. Use one sample per subject (for example each subject's first; always so for PERMANOVA) or a subject random effect in a model;
+   - whether a variable the note itself has shown to be unreliable (rounded, inconsistent with another column, mostly missing) is used to adjust or group; use the better variable the note derived or found;
+   - whether a variable that changes within subject (age, time) is tested with a subject random intercept only: its p-values are too small, and the choices must say so;
+   - whether the output supports what the choices say, and the choices describe what the code does (the samples used, the covariates, the method).
 3. Correct only an error that changes a result or what it means. Plot looks, names, style and optional improvements are OK. A user's request for an unsuitable method or data is not a reason to pass it: give code that answers the same question on suitable data, for example the counts rebuilt from the dataset.
 4. Answer with exactly one of:
    - OK
