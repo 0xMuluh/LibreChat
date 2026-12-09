@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const paths = require('../../../config/paths');
 const { logger } = require('@librechat/data-schemas');
-const { noteHasDataFile, uploadNoteDataFile } = require('./engineClient');
+const { noteDataFileOwner, uploadNoteDataFile } = require('./engineClient');
 let db = null;
 function getDb() {
   if (db) {
@@ -254,25 +254,37 @@ function resolveSourcePath(file, userId) {
   return null;
 }
 
-/** The first of `counts-2.csv`, `counts-3.csv`, ... that `isTaken` turns down. */
-async function nextFreeName(filename, isTaken) {
+/**
+ * Takes the first name in the note's data/ folder, of `counts.csv`, `counts-2.csv`, ..., that is
+ * free or already holds this upload. The engine records which upload stored each name, so a
+ * copy of another file is never taken for this one, also when two uploads arrive at once.
+ */
+async function claimDataName(conversationId, filename, sourcePath, fileId) {
   const ext = path.extname(filename);
   const stem = filename.slice(0, filename.length - ext.length);
-  for (let n = 2; ; n++) {
-    const candidate = `${stem}-${n}${ext}`;
-    if (!(await isTaken(candidate))) {
-      return candidate;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? filename : `${stem}-${n}${ext}`;
+    const owner = await noteDataFileOwner(conversationId, name, fileId);
+    if (owner === 'self') {
+      return { name };
+    }
+    if (owner !== 'other') {
+      const stored = await uploadNoteDataFile(conversationId, name, sourcePath, fileId);
+      if (stored) {
+        logger.info(`[noteDataBridge] Uploaded ${name} -> projects/${conversationId}/data/${name}`);
+        return { name, bytes: stored.bytes };
+      }
     }
   }
 }
 
 /**
  * Bridges a single file into the thread workspace (projects/<thread_id>/data/<filename>).
- * `taken` holds the names of the note's files bridged before this one; without it the file
- * is a new upload. A file whose name another file already holds is renamed (record and the
- * object given, so an upload's reply shows it), so the agent is told the copy R reads.
+ * The engine keeps the analysis working copy, so a file is uploaded once. A file stored under
+ * another name, because its own holds another file, is renamed (record and the object given,
+ * so an upload's reply shows it), so the agent is told the copy R reads.
  */
-async function bridgeFileToThread({ conversationId, userId, file, strict = false, taken }) {
+async function bridgeFileToThread({ conversationId, userId, file, strict = false }) {
   if (!conversationId || conversationId === 'new' || !file) {
     return null;
   }
@@ -296,36 +308,16 @@ async function bridgeFileToThread({ conversationId, userId, file, strict = false
   }
 
   try {
-    // A new upload is not in data/ yet, so a copy there under its name is another file's.
-    const fresh = !taken;
-    if (fresh) {
-      const others = await getConversationFiles(conversationId, userId);
-      taken = new Set(others.filter((f) => f.file_id !== file.file_id).map((f) => f.filename));
-    }
-    let name = filename;
-    if (taken.has(name) || (fresh && (await noteHasDataFile(conversationId, name)))) {
-      name = await nextFreeName(
-        filename,
-        async (candidate) =>
-          taken.has(candidate) || (await noteHasDataFile(conversationId, candidate)),
-      );
+    const { name, bytes } = await claimDataName(conversationId, filename, sourcePath, file.file_id);
+    if (name !== filename) {
       await getDb().updateFile({ file_id: file.file_id, filename: name });
       file.filename = name;
-    }
-    taken.add(name);
-
-    // The engine keeps the analysis working copy on later executions, so upload only once.
-    let bytes = file.bytes;
-    if (!(await noteHasDataFile(conversationId, name))) {
-      const stored = await uploadNoteDataFile(conversationId, name, sourcePath);
-      bytes = bytes || stored.bytes;
-      logger.info(`[noteDataBridge] Uploaded ${name} -> projects/${conversationId}/data/${name}`);
     }
     return {
       bridged: true,
       filename: name,
       workspacePath: `data/${name}`,
-      bytes: bytes || (await fs.promises.stat(sourcePath)).size,
+      bytes: file.bytes || bytes || (await fs.promises.stat(sourcePath)).size,
     };
   } catch (err) {
     if (strict) throw new Error(`Could not prepare attachment ${filename}: ${err.message}`);
@@ -375,18 +367,11 @@ async function bridgeConversationFiles(conversationId, userId) {
       return [];
     }
 
-    // Oldest first: of files sharing a name, the first upload keeps it and its working copy.
+    // Oldest first: of files sharing a name not yet in the note, the first upload keeps it.
     convoFiles.sort((a, b) => a.createdAt - b.createdAt);
-    const taken = new Set();
     const results = [];
     for (const file of convoFiles) {
-      const bridged = await bridgeFileToThread({
-        conversationId,
-        userId,
-        file,
-        strict: true,
-        taken,
-      });
+      const bridged = await bridgeFileToThread({ conversationId, userId, file, strict: true });
       if (bridged) {
         results.push(bridged);
       }

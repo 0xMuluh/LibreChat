@@ -24,7 +24,7 @@ jest.mock('~/server/services/NoteCells/engineClient', () => ({
   getExecutionStatus: jest.fn(),
   signalCancel: jest.fn(),
   engineUnreachableError: jest.fn(),
-  noteHasDataFile: jest.fn(),
+  noteDataFileOwner: jest.fn(),
   uploadNoteDataFile: jest.fn(),
   fetchArtifactFromEngine: jest.fn(async () => ({
     buffer: Buffer.from('png-bytes'),
