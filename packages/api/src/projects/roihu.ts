@@ -545,8 +545,9 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     const jobs = (await userRoutes(userId)).filter((r) => !isMachine(r.meta)) as Array<
       RouterRoute & { meta: JobMeta }
     >;
+    const busy = 'This report already has a Reports session.';
     if (jobs.some((r) => r.meta.report === report)) {
-      throw new UserFacingError(409, 'This report already has a Reports session.');
+      throw new UserFacingError(409, busy);
     }
     if (jobs.some((r) => r.meta.report == null)) {
       throw new UserFacingError(
@@ -612,6 +613,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     // The longest a route may last, so a long queue cannot outlast it; view() shortens it to
     // the job's own end once the job starts.
     const created = await router('POST', '/routes', { user: userId, hours: 36, meta });
+    // The router refuses a second route for the report, so a launch that raced this one past
+    // the check above submits no job.
+    if (created.status === 409) {
+      throw new UserFacingError(409, busy);
+    }
     if (created.status !== 201) {
       throw new UserFacingError(503, 'No free Reports slot right now. Try again later.');
     }
