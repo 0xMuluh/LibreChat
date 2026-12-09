@@ -96,4 +96,20 @@ describe('inlineParts', () => {
     ]);
     expect(inlineParts('**bold** `x`')).toEqual(['bold ', { code: 'x' }]);
   });
+
+  it('reads an HTML anchor as a link, and links only web addresses', () => {
+    expect(
+      inlineParts(
+        'Mean shares. <a href="https://bioconductor.org/books/release/OMA/pages/community.html">OMA › Community composition</a> and <a href=\'javascript:x\'>D</a>',
+      ),
+    ).toEqual([
+      'Mean shares. ',
+      {
+        label: 'OMA › Community composition',
+        url: 'https://bioconductor.org/books/release/OMA/pages/community.html',
+      },
+      ' and ',
+      'D',
+    ]);
+  });
 });
