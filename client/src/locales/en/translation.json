@@ -3075,6 +3075,7 @@
   "com_ui_note_run": "Run code in NoteKernel",
   "com_ui_note_run_binding": "Cell binding in progress",
   "com_ui_note_run_blocked": "Cannot run",
+  "com_ui_note_run_code_shown": "The code of run {{0}}. The cell now holds newer code.",
   "com_ui_note_run_empty": "Enter code to run",
   "com_ui_note_run_unsaved": "Save changes before running",
   "com_ui_note_save_none": "No changes to save",

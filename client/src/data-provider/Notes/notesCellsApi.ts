@@ -84,6 +84,8 @@ export type NoteCellExecution = {
   choices?: string | null;
   /** The run wrote more files than are listed. */
   filesTruncated?: boolean;
+  /** The code the run ran; given when one run is fetched. */
+  code?: string | null;
   createdAt?: string;
   startedAt?: string | null;
   finishedAt?: string | null;

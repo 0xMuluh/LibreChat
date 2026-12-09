@@ -76,6 +76,9 @@ export function useRCell(
   const [userEdited, setUserEdited] = useState(false);
   // The agent reran this cell from a later tool call, whose card shows it; this card draws nothing.
   const [superseded, setSuperseded] = useState(false);
+  // The code of an earlier run picked from the history, shown with its output in place of
+  // the cell's newer code until the cell is edited or run.
+  const [runCode, setRunCode] = useState<string | null>(null);
   const rerunLater = (cell: NoteCell) =>
     isAgentGenerated && !!blockKeyProp && !!cell.blockKey && cell.blockKey !== blockKeyProp;
   // The note this card's message belongs to: the first saved note id it is drawn under. While the
@@ -449,6 +452,7 @@ export function useRCell(
     }
     try {
       const exec = await noteCellsApi.execute(conversationId, cellId);
+      setRunCode(null);
       setExecution(exec);
       setAuthPlotUrls([]);
       setTables([]);
@@ -482,19 +486,27 @@ export function useRCell(
 
   const stdout = execution?.stdout || legacyStdout;
 
+  useEffect(() => {
+    if (isEditing) {
+      setRunCode(null);
+    }
+  }, [isEditing]);
+
   const handleSelectHistory = useCallback(
     async (executionId: string) => {
       if (!conversationId || !cellId) return;
       const full = await noteCellsApi.getExecution(conversationId, cellId, executionId);
+      setRunCode(full.code != null && full.code.trim() !== code.trim() ? full.code : null);
       setExecution(full);
       await loadArtifacts(full);
       setShowHistory(false);
     },
-    [conversationId, cellId, loadArtifacts],
+    [conversationId, cellId, code, loadArtifacts],
   );
 
   return {
     superseded,
+    runCode,
     handleSelectHistory,
     code,
     isEditing,

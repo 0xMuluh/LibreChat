@@ -107,6 +107,18 @@ test('preserves cell identity, revisions, durable results and console artifact a
   });
 });
 
+test('an earlier run gives the code it ran after the cell got newer code', async () => {
+  const owner = { conversationId: 'chat', userId: 'alice' };
+  const cell = await service.createCell({ ...owner, content: 'x <- 1' });
+  const first = await service.executeCell({ ...owner, cellId: cell.id });
+  await service.waitForExecution(first.id);
+  await service.appendRevision({ ...owner, cellId: cell.id, content: 'x <- 2' });
+  const second = await service.executeCell({ ...owner, cellId: cell.id });
+  await service.waitForExecution(second.id);
+  expect((await service.getExecution('chat', 'alice', cell.id, first.id)).code).toBe('x <- 1');
+  expect((await service.getExecution('chat', 'alice', cell.id, second.id)).code).toBe('x <- 2');
+});
+
 test('a download refuses a file a later cell replaced and serves one it did not', async () => {
   const { Readable } = await import('stream');
   const saved = new Date('2026-12-09T08:00:00.400Z');
