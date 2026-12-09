@@ -2,6 +2,7 @@ import { logger } from '@librechat/data-schemas';
 import type { Readable } from 'stream';
 import type { SerializedExecution, SerializedArtifact } from './serialization';
 import type { NoteDependencies, ExecutionInput } from './serviceTypes';
+import type { Artifact } from './contracts';
 import type { createExecutionWorker } from './worker';
 import type { createEventStore } from './events';
 import { toId, serializeExecution, serializeArtifact } from './serialization';
@@ -43,6 +44,27 @@ export interface ExecutionStore {
     artifactId: string,
   ): Promise<ArtifactContent>;
 }
+/**
+ * Whether the file now at a run's path is not the one the run saved: a file artifact keeps
+ * its size and the engine's modification time (to the second, as Last-Modified gives it).
+ * Artifacts saved before runs recorded the time cannot tell.
+ */
+function replacedSinceRun(
+  artifact: Pick<Artifact, 'byteSize' | 'modifiedAt'>,
+  contentLength?: string | null,
+  lastModified?: string | null,
+): boolean {
+  if (!artifact.modifiedAt) {
+    return false;
+  }
+  if (contentLength != null && Number(contentLength) !== artifact.byteSize) {
+    return true;
+  }
+  const served = lastModified ? Date.parse(lastModified) : NaN;
+  const saved = new Date(artifact.modifiedAt).getTime();
+  return Number.isFinite(served) && Math.floor(served / 1000) !== Math.floor(saved / 1000);
+}
+
 export function createExecutionStore(
   deps: NoteDependencies,
   appendEvent: ReturnType<typeof createEventStore>['appendEvent'],
@@ -201,10 +223,14 @@ export function createExecutionStore(
     }
 
     if (artifact.artifactType === 'file' && streamArtifactFromEngine) {
-      const { stream, contentType, contentLength } = await streamArtifactFromEngine(
+      const { stream, contentType, contentLength, lastModified } = await streamArtifactFromEngine(
         conversationId,
         artifact.relativePath,
       );
+      if (replacedSinceRun(artifact, contentLength, lastModified)) {
+        stream.destroy();
+        throw new NoteError('A later cell replaced this file; download it from that cell', 410);
+      }
       return {
         stream,
         contentLength,

@@ -162,6 +162,7 @@ async function streamArtifactFromEngine(threadId, relativePath) {
     contentLength: response.headers.get('content-encoding')
       ? null
       : response.headers.get('content-length'),
+    lastModified: response.headers.get('last-modified'),
   };
 }
 
