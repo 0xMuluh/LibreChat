@@ -1,11 +1,16 @@
 process.env.NOTEKERNEL_URL = 'http://user:pass@engine.test:8001/proxied/';
 process.env.OMICSBASE_ENGINE_SECRET = 'test-secret';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
 const {
   startExecution,
   getExecutionStatus,
   signalCancel,
-  noteHasDataFile,
+  noteDataFileOwner,
+  uploadNoteDataFile,
   checkEngineHealth,
   engineUnreachableError,
   ENGINE_HOST,
@@ -134,7 +139,40 @@ describe('NoteCells engine client', () => {
 
   it("says it when the note's files cannot be checked", async () => {
     global.fetch.mockRejectedValue(fetchFailed('ECONNREFUSED'));
-    await expect(noteHasDataFile('note-1', 'counts.csv')).rejects.toThrow(UNREACHABLE);
+    await expect(noteDataFileOwner('note-1', 'counts.csv', 'f1')).rejects.toThrow(UNREACHABLE);
+  });
+
+  it("tells who holds a name in a note's data folder", async () => {
+    const head = (status, owner) => ({
+      status,
+      headers: new Headers(owner ? { 'X-Data-Owner': owner } : {}),
+    });
+    global.fetch.mockResolvedValueOnce(head(404));
+    expect(await noteDataFileOwner('note-1', 'counts.csv', 'f1')).toBe('free');
+    global.fetch.mockResolvedValueOnce(head(200, 'other'));
+    expect(await noteDataFileOwner('note-1', 'counts.csv', 'f1')).toBe('other');
+    global.fetch.mockResolvedValueOnce(head(200));
+    expect(await noteDataFileOwner('note-1', 'counts.csv', 'f1')).toBe('none');
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toBe(`${BASE}/api/projects/note-1/data/counts.csv`);
+    expect(options.headers['X-File-Id']).toBe('f1');
+  });
+
+  it('answers null when an upload finds its name holding another file', async () => {
+    const source = path.join(os.tmpdir(), `engine-client-${process.pid}.csv`);
+    fs.writeFileSync(source, 'a,b');
+    try {
+      global.fetch.mockResolvedValueOnce(json(409, { success: false }));
+      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1')).toBeNull();
+      expect(global.fetch.mock.calls[0][1].headers['X-File-Id']).toBe('f1');
+      global.fetch.mockResolvedValueOnce(json(200, { success: true, bytes: 3 }));
+      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1')).toEqual({
+        success: true,
+        bytes: 3,
+      });
+    } finally {
+      fs.rmSync(source, { force: true });
+    }
   });
 
   it('leaves other errors as they are', async () => {

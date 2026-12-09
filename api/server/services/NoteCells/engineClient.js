@@ -169,27 +169,42 @@ function noteFileUrl(threadId, filename) {
   return `${ENGINE_URL}/api/projects/${encodeURIComponent(threadId)}/data/${encodeURIComponent(filename)}`;
 }
 
-async function noteHasDataFile(threadId, filename) {
+/**
+ * Who holds data/<filename> in a note: 'free' when nothing does, else 'self' when the upload
+ * `fileId` stored it, 'other' for another upload, 'none' when the engine has no record.
+ */
+async function noteDataFileOwner(threadId, filename, fileId) {
   const response = await engineFetch(noteFileUrl(threadId, filename), {
     method: 'HEAD',
-    headers: { 'X-Internal-Secret': INTERNAL_SECRET },
+    headers: { 'X-Internal-Secret': INTERNAL_SECRET, 'X-File-Id': fileId },
   });
-  if (response.status === 200 || response.status === 404) {
-    return response.status === 200;
+  if (response.status === 404) {
+    return 'free';
+  }
+  if (response.status === 200) {
+    return response.headers.get('x-data-owner') || 'none';
   }
   throw new Error(`Engine HTTP ${response.status} checking ${filename}`);
 }
 
 /**
- * Upload a file into the note's data/ folder on the engine. A copy already there is kept.
+ * Upload a file into the note's data/ folder on the engine as the upload `fileId`. A copy
+ * already there is kept; null when the name holds another upload's bytes.
  */
-async function uploadNoteDataFile(threadId, filename, sourcePath) {
+async function uploadNoteDataFile(threadId, filename, sourcePath, fileId) {
   const response = await engineFetch(noteFileUrl(threadId, filename), {
     method: 'PUT',
-    headers: { 'X-Internal-Secret': INTERNAL_SECRET, 'Content-Type': 'application/octet-stream' },
+    headers: {
+      'X-Internal-Secret': INTERNAL_SECRET,
+      'X-File-Id': fileId,
+      'Content-Type': 'application/octet-stream',
+    },
     body: fs.createReadStream(sourcePath),
     duplex: 'half',
   });
+  if (response.status === 409) {
+    return null;
+  }
   if (!response.ok) {
     throw new Error(`Engine HTTP ${response.status} uploading ${filename}`);
   }
@@ -242,7 +257,7 @@ module.exports = {
   signalCancel,
   checkCitations,
   copyNoteFiles,
-  noteHasDataFile,
+  noteDataFileOwner,
   uploadNoteDataFile,
   ENGINE_URL,
   ENGINE_HOST,
