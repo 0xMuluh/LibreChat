@@ -7,8 +7,12 @@ import { useLocalize } from '~/hooks';
 const linkClass =
   'rounded underline decoration-dotted underline-offset-2 hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-border-heavy';
 
-/** Inline code, or a markdown link; a link the agent wrapped in parentheses loses them. */
-const INLINE = /`([^`]+)`|\(\[([^\]]+)\]\(([^)\s]+)\)\)|\[([^\]]+)\]\(([^)\s]+)\)/g;
+/**
+ * Inline code, or a markdown link; a link the agent wrapped in parentheses loses them. Some models
+ * write the link as an HTML anchor instead, which is read the same way.
+ */
+const INLINE =
+  /`([^`]+)`|\(\[([^\]]+)\]\(([^)\s]+)\)\)|\[([^\]]+)\]\(([^)\s]+)\)|<a\s[^>]*?href=["']([^"']+)["'][^>]*>([^<]*)<\/a>/gi;
 
 type Part = string | { code: string } | { label: string; url: string };
 
@@ -22,8 +26,8 @@ export function inlineParts(text: string): Part[] {
     if (index > last) {
       parts.push(source.slice(last, index));
     }
-    const label = match[2] ?? match[4];
-    const url = match[3] ?? match[5];
+    const label = match[2] ?? match[4] ?? match[7];
+    const url = match[3] ?? match[5] ?? match[6];
     if (match[1] != null) {
       parts.push({ code: match[1] });
     } else if (/^https?:\/\//.test(url)) {
