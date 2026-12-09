@@ -341,6 +341,30 @@ test('read_cell shows a cell with its earlier code, only in its own note', async
   expect(firstText).toContain('This is the first cell in the note.');
   expect(firstText).not.toContain('res <- DESeq(x)');
 
+  await agentService.appendRevision({
+    conversationId: 'chat',
+    userId: 'alice',
+    cellId: second,
+    content: 'res <- DESeq(x, test = "LRT")',
+  });
+  const edited = await agentService.readAgentCell({ conversationId: 'chat', cellId: second });
+  expect(edited).toContain('res <- DESeq(x)\n');
+  expect(edited).not.toContain('test = "LRT"');
+  expect(edited).toContain('DESeq2 on x.');
+  expect(edited).toContain('padj < 0.05: 4');
+  expect(edited).toContain('The cell was edited after this run');
+  expect(text).not.toContain('The cell was edited after this run');
+
+  const unrun = await agentService.createCell({
+    conversationId: 'chat',
+    userId: 'alice',
+    content: 'plot(res)',
+  });
+  const unrunText = await agentService.readAgentCell({ conversationId: 'chat', cellId: unrun.id });
+  expect(unrunText).toContain(`[cell_id: "${unrun.id}"] status: not run`);
+  expect(unrunText).toContain('plot(res)');
+  expect(unrunText).not.toContain('The cell was edited after this run');
+
   const none = 'No cell with that cell_id in this note.';
   expect(await agentService.readAgentCell({ conversationId: 'other', cellId: second })).toBe(none);
   expect(await agentService.readAgentCell({ conversationId: 'chat', cellId: 'nope' })).toBe(none);

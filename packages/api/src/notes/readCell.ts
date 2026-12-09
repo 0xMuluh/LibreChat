@@ -21,7 +21,8 @@ export type AgentCellReader = (input: {
 
 /**
  * What a cell holds, for a reader that did not write it: the code of the note's earlier cells
- * (where the data came from), then this cell's code, analysis choices and latest output.
+ * (where the data came from), then the code and analysis choices of this cell's latest run with
+ * its output, or of its latest revision when it has not run.
  */
 export function createAgentCellReader(models: {
   NoteCell: Model<Cell>;
@@ -39,13 +40,10 @@ export function createAgentCellReader(models: {
     if (!cell?.latestRevisionId) {
       return 'No cell with that cell_id in this note.';
     }
-    const [revision, execution, earlier] = await Promise.all([
-      models.NoteCellRevision.findOne({ _id: cell.latestRevisionId, conversationId })
-        .select('content choices')
-        .lean(),
+    const [execution, earlier] = await Promise.all([
       cell.latestExecutionId
         ? models.NoteCellExecution.findOne({ _id: cell.latestExecutionId, conversationId })
-            .select('status markdown error')
+            .select('revisionId status markdown error')
             .lean()
         : null,
       models.NoteCell.find({ conversationId, _id: { $lt: cell._id } })
@@ -54,12 +52,18 @@ export function createAgentCellReader(models: {
         .select('latestRevisionId')
         .lean(),
     ]);
-    const earlierRevisions = await models.NoteCellRevision.find({
-      _id: { $in: earlier.map((c) => c.latestRevisionId).filter(Boolean) },
-      conversationId,
-    })
-      .select('cellId content')
-      .lean();
+    const revisionId = execution?.revisionId ?? cell.latestRevisionId;
+    const [revision, earlierRevisions] = await Promise.all([
+      models.NoteCellRevision.findOne({ _id: revisionId, conversationId })
+        .select('content choices')
+        .lean(),
+      models.NoteCellRevision.find({
+        _id: { $in: earlier.map((c) => c.latestRevisionId).filter(Boolean) },
+        conversationId,
+      })
+        .select('cellId content')
+        .lean(),
+    ]);
     const codeByCell = new Map(earlierRevisions.map((r) => [String(r.cellId), r.content ?? '']));
     const earlierCode = earlier
       .reverse()
@@ -77,6 +81,11 @@ export function createAgentCellReader(models: {
       `Analysis choices written with it:\n${revision?.choices?.trim() || '(none)'}`,
       `Latest output:\n${output || '(none)'}`,
     ];
+    if (String(revisionId) !== String(cell.latestRevisionId)) {
+      parts.push(
+        'The cell was edited after this run; the newer code has not run and is not shown.',
+      );
+    }
     if (execution?.error) {
       parts.push(`Error: ${execution.error}`);
     }
