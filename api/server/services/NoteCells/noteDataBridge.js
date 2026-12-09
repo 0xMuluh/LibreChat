@@ -254,10 +254,25 @@ function resolveSourcePath(file, userId) {
   return null;
 }
 
+/** The first of `counts-2.csv`, `counts-3.csv`, ... that `isTaken` turns down. */
+async function nextFreeName(filename, isTaken) {
+  const ext = path.extname(filename);
+  const stem = filename.slice(0, filename.length - ext.length);
+  for (let n = 2; ; n++) {
+    const candidate = `${stem}-${n}${ext}`;
+    if (!(await isTaken(candidate))) {
+      return candidate;
+    }
+  }
+}
+
 /**
  * Bridges a single file into the thread workspace (projects/<thread_id>/data/<filename>).
+ * `taken` holds the names of the note's files bridged before this one; without it the file
+ * is a new upload. A file whose name another file already holds is renamed (record and the
+ * object given, so an upload's reply shows it), so the agent is told the copy R reads.
  */
-async function bridgeFileToThread({ conversationId, userId, file, strict = false }) {
+async function bridgeFileToThread({ conversationId, userId, file, strict = false, taken }) {
   if (!conversationId || conversationId === 'new' || !file) {
     return null;
   }
@@ -281,19 +296,35 @@ async function bridgeFileToThread({ conversationId, userId, file, strict = false
   }
 
   try {
+    // A new upload is not in data/ yet, so a copy there under its name is another file's.
+    const fresh = !taken;
+    if (fresh) {
+      const others = await getConversationFiles(conversationId, userId);
+      taken = new Set(others.filter((f) => f.file_id !== file.file_id).map((f) => f.filename));
+    }
+    let name = filename;
+    if (taken.has(name) || (fresh && (await noteHasDataFile(conversationId, name)))) {
+      name = await nextFreeName(
+        filename,
+        async (candidate) =>
+          taken.has(candidate) || (await noteHasDataFile(conversationId, candidate)),
+      );
+      await getDb().updateFile({ file_id: file.file_id, filename: name });
+      file.filename = name;
+    }
+    taken.add(name);
+
     // The engine keeps the analysis working copy on later executions, so upload only once.
     let bytes = file.bytes;
-    if (!(await noteHasDataFile(conversationId, filename))) {
-      const stored = await uploadNoteDataFile(conversationId, filename, sourcePath);
+    if (!(await noteHasDataFile(conversationId, name))) {
+      const stored = await uploadNoteDataFile(conversationId, name, sourcePath);
       bytes = bytes || stored.bytes;
-      logger.info(
-        `[noteDataBridge] Uploaded ${filename} -> projects/${conversationId}/data/${filename}`,
-      );
+      logger.info(`[noteDataBridge] Uploaded ${name} -> projects/${conversationId}/data/${name}`);
     }
     return {
       bridged: true,
-      filename,
-      workspacePath: `data/${filename}`,
+      filename: name,
+      workspacePath: `data/${name}`,
       bytes: bytes || (await fs.promises.stat(sourcePath)).size,
     };
   } catch (err) {
@@ -306,6 +337,30 @@ async function bridgeFileToThread({ conversationId, userId, file, strict = false
   }
 }
 
+/** The files of a conversation's note. */
+async function getConversationFiles(conversationId, userId) {
+  const database = getDb();
+  if (!database || !database.getFiles) {
+    throw new Error('Attachment database unavailable');
+  }
+
+  if (!userId) throw new Error('Attachment owner required');
+  // Uploads made before a new conversation exists are linked by its messages.
+  const messages = await database.getMessages({ conversationId, user: userId }, 'files');
+  const ids = messages
+    .flatMap((message) => (message.files || []).map((file) => file.file_id))
+    .filter(Boolean);
+  const files = await database.getFiles({
+    user: userId,
+    $or: [
+      { conversationId },
+      { 'metadata.conversationId': conversationId },
+      { file_id: { $in: ids } },
+    ],
+  });
+  return files || [];
+}
+
 /**
  * Bridges all files associated with a conversation into the thread workspace.
  */
@@ -315,30 +370,14 @@ async function bridgeConversationFiles(conversationId, userId) {
   }
 
   try {
-    const database = getDb();
-    if (!database || !database.getFiles) {
-      throw new Error('Attachment database unavailable');
-    }
-
-    if (!userId) throw new Error('Attachment owner required');
-    // Uploads made before a new conversation exists are linked by its messages.
-    const messages = await database.getMessages({ conversationId, user: userId }, 'files');
-    const ids = messages
-      .flatMap((message) => (message.files || []).map((file) => file.file_id))
-      .filter(Boolean);
-    const convoFiles = await database.getFiles({
-      user: userId,
-      $or: [
-        { conversationId },
-        { 'metadata.conversationId': conversationId },
-        { file_id: { $in: ids } },
-      ],
-    });
-
-    if (!convoFiles || convoFiles.length === 0) {
+    const convoFiles = await getConversationFiles(conversationId, userId);
+    if (convoFiles.length === 0) {
       return [];
     }
 
+    // Oldest first: of files sharing a name, the first upload keeps it and its working copy.
+    convoFiles.sort((a, b) => a.createdAt - b.createdAt);
+    const taken = new Set();
     const results = [];
     for (const file of convoFiles) {
       const bridged = await bridgeFileToThread({
@@ -346,6 +385,7 @@ async function bridgeConversationFiles(conversationId, userId) {
         userId,
         file,
         strict: true,
+        taken,
       });
       if (bridged) {
         results.push(bridged);
