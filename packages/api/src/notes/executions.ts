@@ -23,7 +23,7 @@ export interface ExecutionStore {
     userId: string,
     cellId: string,
     executionId: string,
-  ): Promise<SerializedExecution & { artifacts: SerializedArtifact[] }>;
+  ): Promise<SerializedExecution & { artifacts: SerializedArtifact[]; code: string | null }>;
   listExecutions(
     conversationId: string,
     userId: string,
