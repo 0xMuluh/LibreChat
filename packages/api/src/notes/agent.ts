@@ -13,8 +13,8 @@ import type {
 } from './contracts';
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
-import { createEventStore } from './events';
 import { multipleTestingNote } from './multipleTesting';
+import { createEventStore } from './events';
 export type { NoteEngineResult } from './contracts';
 
 function decodePath(path: string | null): string | null {
