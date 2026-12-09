@@ -71,6 +71,7 @@ const noteExecutionArtifactSchema = new mongoose.Schema(
     relativePath: { type: String, required: true },
     mimeType: { type: String, default: 'application/octet-stream' },
     byteSize: { type: Number, default: 0 },
+    modifiedAt: { type: Date, default: null },
     previewMarkdown: { type: String, default: null },
     rows: { type: Number, default: null },
     cols: { type: Number, default: null },

@@ -65,7 +65,12 @@ test('registers each file the run wrote once, as a download', () => {
     run_dir: 'runs/r1',
     plots: [`${engine}/runs/r1/plots/1.png`],
     files: [
-      { path: 'results/summary.csv', bytes: 12288, url: `${engine}/results/summary.csv` },
+      {
+        path: 'results/summary.csv',
+        bytes: 12288,
+        mtime_ns: 1765263600500000000,
+        url: `${engine}/results/summary.csv`,
+      },
       { path: 'report.pdf', bytes: 2048 },
       { path: 'fits/model.rds', bytes: 900, url: `${engine}/fits/model.rds` },
       { path: 'counts.h5ad', bytes: 4096, url: `${engine}/counts.h5ad` },
@@ -94,6 +99,9 @@ test('registers each file the run wrote once, as a download', () => {
   expect(files.every((file) => file.executionId === execution._id && file.user === 'user')).toBe(
     true,
   );
+  // The engine's modification time, kept to tell a later download that the file was replaced.
+  expect(files[0].modifiedAt?.getTime()).toBe(1765263600500);
+  expect(files[1].modifiedAt).toBeNull();
 });
 
 test('saves file artifacts and whether the engine left files out', async () => {

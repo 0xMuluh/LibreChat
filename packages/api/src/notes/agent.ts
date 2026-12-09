@@ -13,8 +13,8 @@ import type {
 } from './contracts';
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
-import { createEventStore } from './events';
 import { multipleTestingNote } from './multipleTesting';
+import { createEventStore } from './events';
 export type { NoteEngineResult } from './contracts';
 
 function decodePath(path: string | null): string | null {
@@ -128,6 +128,7 @@ export function buildNoteArtifacts(
       relativePath: path,
       mimeType: inferMimeType(path, '') || 'application/octet-stream',
       byteSize: Number.isFinite(file.bytes) ? Number(file.bytes) : 0,
+      modifiedAt: Number.isFinite(file.mtime_ns) ? new Date(Number(file.mtime_ns) / 1e6) : null,
     });
   }
   return artifacts;

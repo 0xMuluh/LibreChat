@@ -91,6 +91,8 @@ export interface Artifact {
   relativePath: string;
   mimeType: string;
   byteSize: number;
+  /** A file a cell saved: its modification time on the engine when the run ended. */
+  modifiedAt?: Date | null;
   previewMarkdown?: string | null;
   rows?: number | null;
   cols?: number | null;
@@ -108,7 +110,7 @@ export interface NoteEngineResult {
   plots?: string[];
   tables?: { url?: string; file?: string; markdown?: string; rows?: number; cols?: number }[];
   /** Files the run wrote, relative to the note folder (at most 50). */
-  files?: { path?: string; bytes?: number; url?: string }[];
+  files?: { path?: string; bytes?: number; mtime_ns?: number; url?: string }[];
   files_truncated?: boolean;
   book_refs?: Record<string, unknown> | null;
   /** Set by LibreChat: the engine no longer knows the run (server restart). */

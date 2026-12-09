@@ -107,6 +107,54 @@ test('preserves cell identity, revisions, durable results and console artifact a
   });
 });
 
+test('a download refuses a file a later cell replaced and serves one it did not', async () => {
+  const { Readable } = await import('stream');
+  const saved = new Date('2026-12-09T08:00:00.400Z');
+  const served = { contentLength: '12', lastModified: 'Wed, 09 Dec 2026 08:00:00 GMT' };
+  const stream = jest.fn(async () => ({
+    stream: Readable.from(['a,b\n1,2\n3,4\n']),
+    contentType: 'text/csv',
+    ...served,
+  }));
+  const files = createNoteService({
+    models,
+    getConversationModel: () => undefined,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    streamArtifactFromEngine: stream,
+    signalCancel: cancel,
+  });
+  const cell = await files.createCell({ conversationId: 'chat', userId: 'alice', content: '1' });
+  const execution = await models.NoteCellExecution.create({
+    cellId: cell.id,
+    revisionId: cell.latestRevisionId,
+    conversationId: 'chat',
+    user: 'alice',
+    status: 'completed',
+  });
+  const file = await models.NoteExecutionArtifact.create({
+    executionId: execution._id,
+    conversationId: 'chat',
+    user: 'alice',
+    artifactType: 'file',
+    relativePath: 'results/summary.csv',
+    mimeType: 'text/csv',
+    byteSize: 12,
+    modifiedAt: saved,
+  });
+  const download = () =>
+    files.getArtifactContent('chat', 'alice', cell.id, String(execution._id), String(file._id));
+
+  await expect(download()).resolves.toHaveProperty('stream');
+  served.lastModified = 'Wed, 09 Dec 2026 08:03:10 GMT'; // rewritten by a later cell
+  await expect(download()).rejects.toMatchObject({ status: 410 });
+  served.lastModified = 'Wed, 09 Dec 2026 08:00:00 GMT';
+  served.contentLength = '30'; // rewritten within the same second
+  await expect(download()).rejects.toMatchObject({ status: 410 });
+});
+
 test('cancellation remains authoritative when engine success arrives afterward', async () => {
   let release: (status: NoteEngineStatus) => void = () => {
     throw new Error('Engine not started');

@@ -23,9 +23,13 @@ export function useDownload() {
     try {
       const res = await axios.get<Blob>(url, { responseType: 'blob' });
       triggerDownload(URL.createObjectURL(res.data), name);
-    } catch {
+    } catch (error) {
+      const replaced = axios.isAxiosError(error) && error.response?.status === 410;
       showToast({
-        message: localize('com_ui_note_file_download_error', { 0: name }),
+        message: localize(
+          replaced ? 'com_ui_note_file_replaced' : 'com_ui_note_file_download_error',
+          { 0: name },
+        ),
         status: 'error',
       });
     } finally {
