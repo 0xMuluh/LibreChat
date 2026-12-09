@@ -118,9 +118,14 @@ export function createExecutionStore(
     ) {
       resumeExecution(execution._id);
     }
-    const artifacts = await NoteExecutionArtifact.find({ executionId: execution._id });
+    const [artifacts, revision] = await Promise.all([
+      NoteExecutionArtifact.find({ executionId: execution._id }),
+      NoteCellRevision.findOne({ _id: execution.revisionId, cellId: execution.cellId }),
+    ]);
     return {
       ...serializeExecution(execution),
+      // The code this run ran, which an earlier run no longer shares with the cell.
+      code: revision?.content ?? null,
       artifacts: artifacts.map(serializeArtifact),
     };
   }

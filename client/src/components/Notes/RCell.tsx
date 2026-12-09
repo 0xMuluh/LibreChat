@@ -40,6 +40,7 @@ export default function RCell(props: RCellBlockProps) {
   const { isAgentGenerated } = props;
   const {
     superseded,
+    runCode,
     handleSelectHistory,
     code,
     isEditing,
@@ -65,7 +66,8 @@ export default function RCell(props: RCellBlockProps) {
     executionError,
     stdout,
   } = useRCell(props, conversationId, messageId);
-  const highlighted = useLazyHighlight(code || '# (Preparing R cell...)', 'r');
+  const shownCode = runCode ?? code;
+  const highlighted = useLazyHighlight(shownCode || '# (Preparing R cell...)', 'r');
 
   const runDisabled =
     !!isSharedConvo ||
@@ -355,11 +357,18 @@ export default function RCell(props: RCellBlockProps) {
             </div>
           </div>
         ) : (
-          <pre className="r-cell-code code-theme-dark border-border-xheavy/60 overflow-x-auto rounded-lg border p-3 font-mono text-sm leading-6 whitespace-pre-wrap">
-            <code className="hljs language-r !bg-transparent !p-0 !text-sm !leading-6 !whitespace-pre-wrap">
-              {highlighted ?? (code || '# (Preparing R cell...)')}
-            </code>
-          </pre>
+          <>
+            <pre className="r-cell-code code-theme-dark border-border-xheavy/60 overflow-x-auto rounded-lg border p-3 font-mono text-sm leading-6 whitespace-pre-wrap">
+              <code className="hljs language-r !bg-transparent !p-0 !text-sm !leading-6 !whitespace-pre-wrap">
+                {highlighted ?? (shownCode || '# (Preparing R cell...)')}
+              </code>
+            </pre>
+            {runCode != null && (
+              <div className="text-text-tertiary text-2xs px-1 pt-1">
+                {localize('com_ui_note_run_code_shown', { 0: execution?.attempt ?? '' })}
+              </div>
+            )}
+          </>
         )}
       </div>
 
