@@ -12,6 +12,7 @@ import AgentMarketplaceButton from '~/components/Nav/AgentMarketplaceButton';
 import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
+import NewProjectButton from '~/components/Nav/NewProjectButton';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import WorkspaceToggle from '~/components/Workspace/Toggle';
 import useNewChat from '~/hooks/Conversations/useNewChat';
@@ -234,6 +235,7 @@ function ExpandedPanel({
         switchToHistory={switchToHistory}
         showLabels={showLabels}
       />
+      <NewProjectButton layout={showLabels ? 'labels' : 'icon'} />
       <AgentMarketplaceButton layout={showLabels ? 'labels' : 'icon'} />
       <div className="border-border-inset mx-2 border-b" />
       <div className="flex min-h-0 flex-col gap-1 overflow-x-hidden overflow-y-auto">

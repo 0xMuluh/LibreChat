@@ -25,6 +25,7 @@ import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import { workspacePanel } from '~/components/Workspace/presentation';
 import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
+import NewProjectButton from '~/components/Nav/NewProjectButton';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import SidePanelNav from '~/components/SidePanel/Nav';
@@ -284,11 +285,12 @@ function UnifiedSidebar({
             onLeaveInsights={handleLeaveInsights}
             routeActiveId={routeActiveId}
           />
-          {/* Above the panel rather than inside it: the marketplace is a
-              destination like the panels themselves, not a row of whichever
-              list happens to be showing, so it stays put while they change and
-              does not scroll away with the chats. */}
-          <div className="shrink-0 px-3 pt-2 empty:hidden">
+          {/* Above the panel rather than inside it: a new project and the marketplace
+              are destinations like the panels themselves, not rows of whichever
+              list happens to be showing, so they stay put while those change and
+              do not scroll away with the chats. */}
+          <div className="flex shrink-0 flex-col gap-1 px-3 pt-2 empty:hidden">
+            <NewProjectButton layout="row" onNavigate={handleCollapse} />
             <AgentMarketplaceButton layout="row" onNavigate={handleCollapse} />
           </div>
           <nav

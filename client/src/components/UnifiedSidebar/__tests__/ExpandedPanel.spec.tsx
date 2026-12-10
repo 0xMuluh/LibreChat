@@ -16,6 +16,7 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useNewConvo: () => ({ newConversation: mockNewConversation }),
   useShowMarketplace: () => false,
+  useProjectsAccess: () => ({ loaded: true, canUse: false, canCreate: false }),
 }));
 
 /**
