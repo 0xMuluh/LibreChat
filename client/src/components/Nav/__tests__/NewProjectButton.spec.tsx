@@ -1,7 +1,7 @@
 import React from 'react';
 import { createStore, Provider } from 'jotai';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react';
 import type { TChatProject } from 'librechat-data-provider';
 
 let mockCanCreate = true;
@@ -91,7 +91,7 @@ describe('NewProjectButton', () => {
     fireEvent.click(screen.getByTestId('create-dialog'));
     expect(path).toBe('/c/new');
     expect(asked).toHaveLength(1);
-    asked[0]();
+    act(() => asked[0]());
     expect(path).toBe('/projects/p1');
   });
 
