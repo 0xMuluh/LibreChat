@@ -12,7 +12,8 @@ jest.mock('~/hooks', () => ({
 }));
 
 jest.mock('@librechat/client', () => {
-  const Button = React.forwardRef<HTMLButtonElement, React.ComponentProps<'button'>>(
+  const { forwardRef } = jest.requireActual<typeof import('react')>('react');
+  const Button = forwardRef<HTMLButtonElement, React.ComponentProps<'button'>>(
     function Button(props, ref) {
       return <button ref={ref} {...props} />;
     },
@@ -26,13 +27,7 @@ jest.mock('@librechat/client', () => {
 /** Stands in for the dialog: shows whether it is open and lets a test finish creating. */
 jest.mock('~/components/Projects/ProjectCreateDialog', () => ({
   __esModule: true,
-  default: ({
-    open,
-    onCreated,
-  }: {
-    open: boolean;
-    onCreated?: (project: TChatProject) => void;
-  }) =>
+  default: ({ open, onCreated }: { open: boolean; onCreated?: (project: TChatProject) => void }) =>
     open ? (
       <button
         type="button"
