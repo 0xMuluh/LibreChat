@@ -45,6 +45,7 @@ jest.mock('~/hooks/Nav/useUnifiedSidebarLinks', () => ({
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useShowMarketplace: () => false,
+  useProjectsAccess: () => ({ loaded: true, canUse: false, canCreate: false }),
 }));
 
 jest.mock('@librechat/chat/react', () => ({
