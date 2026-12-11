@@ -42,6 +42,7 @@ const {
   persistMCPAuthorizationFenceRetry,
 } = require('~/server/services/MCPAuthorizationFenceRetry');
 const { processDeleteRequest } = require('~/server/services/Files/process');
+const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const {
   drainAgentTriggerDeliveriesForUser,
@@ -403,6 +404,10 @@ const deleteUserController = async (req, res) => {
         userId: user.id,
         tenantId,
       }));
+    // Notes' cells and engine folders, and Reports folders, while the conversations that
+    // name them still exist: an engine that cannot be reached stops the deletion here, and
+    // a second attempt finds them all again.
+    await deleteAccountNoteData(user.id);
     await eraseAccountData(
       {
         userId: user.id,

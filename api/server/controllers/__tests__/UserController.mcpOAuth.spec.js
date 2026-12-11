@@ -75,6 +75,10 @@ jest.mock('~/models', () => ({
   deleteTokens: jest.fn(),
 }));
 
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({
+  deleteNoteData: jest.fn(),
+  deleteAccountNoteData: jest.fn(),
+}));
 jest.mock('~/server/services/PluginService', () => ({
   updateUserPluginAuth: jest.fn(),
   deleteUserPluginAuth: (...args) => mockDeleteUserPluginAuth(...args),

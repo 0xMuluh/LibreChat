@@ -48,6 +48,7 @@ jest.mock('~/server/middleware/requireJwtAuth', () => require(MOCKS).requireJwtA
 jest.mock('~/server/middleware', () => require(MOCKS).middlewarePassthrough());
 jest.mock('~/server/utils/import/fork', () => require(MOCKS).forkUtils());
 jest.mock('~/server/utils/import', () => require(MOCKS).importUtils());
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({ deleteNoteData: jest.fn() }));
 jest.mock('~/cache/getLogStores', () => require(MOCKS).logStores());
 jest.mock('~/server/routes/files/multer', () => require(MOCKS).multerSetup());
 jest.mock('multer', () => require(MOCKS).multerLib());
@@ -82,6 +83,7 @@ describe('Convos Routes', () => {
     deleteConvoSharedLinksWithCleanup,
   } = require('@librechat/api');
   const subagentThreadStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
+  const { deleteNoteData } = require('~/server/services/NoteCells/deleteNotes');
 
   beforeAll(() => {
     convosRouter = require('../convos');
@@ -785,6 +787,9 @@ describe('Convos Routes', () => {
       /** Verify deleteAllSharedLinksWithCleanup was called with correct userId */
       expect(deleteAllSharedLinksWithCleanup).toHaveBeenCalledWith('test-user-123');
       expect(deleteAllSharedLinksWithCleanup).toHaveBeenCalledTimes(1);
+
+      /** The deleted notes' cells and engine folders go too. */
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', []);
     });
 
     it('should call deleteAllSharedLinksWithCleanup even when no conversations exist', async () => {
@@ -1670,6 +1675,27 @@ describe('Convos Routes', () => {
       expect(deleteConvoSharedLinksWithCleanup).toHaveBeenCalledWith(
         'test-user-123',
         mockConversationId,
+      );
+
+      /** The note's cells and engine folder go too. */
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [mockConversationId]);
+    });
+
+    it('still reports a deleted conversation when its note files could not be deleted', async () => {
+      deleteConvos.mockResolvedValue({ deletedCount: 1 });
+      deleteToolCalls.mockResolvedValue({ deletedCount: 0 });
+      deleteConvoSharedLinksWithCleanup.mockResolvedValue({ deletedCount: 0 });
+      deleteNoteData.mockRejectedValueOnce(new Error('engine down'));
+
+      const response = await request(app)
+        .delete('/api/convos')
+        .send({ arg: { conversationId: 'conv-engine-down' } });
+
+      expect(response.status).toBe(201);
+      const { logger } = require('@librechat/data-schemas');
+      expect(logger.error).toHaveBeenCalledWith(
+        '[DELETE /convos] Note cells or files could not be deleted',
+        expect.any(Error),
       );
     });
 

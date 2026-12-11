@@ -21,6 +21,7 @@ jest.mock('librechat-data-provider', () =>
 );
 
 jest.mock('~/cache/logViolation', () => jest.fn().mockResolvedValue(undefined));
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({ deleteNoteData: jest.fn() }));
 jest.mock('~/cache/getLogStores', () => require(MOCKS).logStores());
 jest.mock('~/models', () => ({
   ...require(MOCKS).sharedModels(),
