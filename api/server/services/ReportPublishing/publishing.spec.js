@@ -5,7 +5,7 @@ const JSZip = require('jszip');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createReportPublishing, newName } = require('./index');
-const { PublishedReport } = require('./models');
+const { PublishedReport, ReportSnapshot } = require('./models');
 
 const OWNER = '64b000000000000000000001';
 const PROJECT = '64b0000000000000000000aa';
@@ -46,6 +46,7 @@ describe('report publishing', () => {
 
   beforeEach(async () => {
     await PublishedReport.deleteMany({});
+    await ReportSnapshot.deleteMany({});
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-publish-'));
     publishing = createReportPublishing(
       {
@@ -149,6 +150,52 @@ describe('report publishing', () => {
     const big = await zipFile(dir, { 'index.html': 'x'.repeat(100) });
     await expect(small.publish(OWNER, PROJECT, big)).rejects.toMatchObject({ status: 413 });
     await expect(small.precheck(OWNER, PROJECT, 100)).rejects.toMatchObject({ status: 413 });
+  });
+
+  it('keeps the last version of a report for its author only, without the published line', async () => {
+    expect(await publishing.lastVersion(OWNER, PROJECT)).toBeNull();
+    const upload = await publishing.snapshotUpload(OWNER, PROJECT, 100);
+    fs.copyFileSync(await zipFile(dir, SITE), upload);
+    const last = await publishing.saveLastVersion(OWNER, PROJECT, upload, 1700);
+    expect(last).toMatchObject({
+      url: expect.stringMatching(/^\/r\/last--[a-f0-9]{18}\/$/),
+      renderedAt: 1700,
+    });
+    expect(await publishing.lastVersion(OWNER, PROJECT)).toEqual(last);
+    const name = last.url.split('/')[2];
+    const html = fs.readFileSync(path.join(dir, 'live', name, 'index.html'), 'utf8');
+    expect(html).toContain('window.localStorage');
+    expect(html).toContain('data-omicsbase-robots');
+    expect(html).not.toContain('Published from');
+
+    expect((await publishing.check(`/r/${name}/`, '')).status).toBe(302);
+    await expect(
+      publishing.pass({ id: 'b', email: 'bea@example.org' }, name),
+    ).rejects.toMatchObject({ status: 403 });
+    const { snapshot, cookie } = await publishing.lastVersionPass({ id: OWNER }, PROJECT);
+    expect(snapshot).toEqual(last);
+    expect(cookie).toMatchObject({ name: `obr_${name}`, options: { path: `/r/${name}/` } });
+    expect(await publishing.check(`/r/${name}/`, `obr_${name}=${cookie.value}`)).toEqual({
+      status: 204,
+    });
+    await expect(publishing.lastVersion('someone-else', PROJECT)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('replaces the last version in place when the report is rendered again', async () => {
+    const first = await publishing.snapshotUpload(OWNER, PROJECT, 100);
+    fs.copyFileSync(await zipFile(dir, SITE), first);
+    const { url } = await publishing.saveLastVersion(OWNER, PROJECT, first, 1);
+    const second = await publishing.snapshotUpload(OWNER, PROJECT, 100);
+    fs.copyFileSync(await zipFile(dir, { 'index.html': '<p>Beta</p>' }), second);
+    expect(await publishing.saveLastVersion(OWNER, PROJECT, second, 2)).toMatchObject({
+      url,
+      renderedAt: 2,
+    });
+    const html = fs.readFileSync(path.join(dir, 'live', url.split('/')[2], 'index.html'), 'utf8');
+    expect(html).toContain('Beta');
+    expect(fs.existsSync(path.join(dir, 'live', url.split('/')[2], 'site_libs'))).toBe(false);
   });
 
   it('is off when no publishing folder is configured', async () => {

@@ -13,6 +13,7 @@ import AgentLauncherCard from './Workspace/AgentLauncherCard';
 import AgentCanvasFrame from './Workspace/AgentCanvasFrame';
 import RoihuSessionCard from './Workspace/RoihuSessionCard';
 import RoihuSessionList from './Workspace/RoihuSessionList';
+import LastVersionFrame from './Workspace/LastVersionFrame';
 import WorkspaceHeader from './Workspace/WorkspaceHeader';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
@@ -403,6 +404,9 @@ export default function WorkspaceCanvas({
         onSessionChange={setOwnSession}
       />
       {!localReports && <RoihuSessionList key={`list-${projectId}`} reportId={projectId} />}
+      {!localReports && !reportsReady && (
+        <LastVersionFrame key={`last-${projectId}`} reportId={projectId} />
+      )}
 
       {/* Main Canvas Body */}
       {reportsReady && (

@@ -59,6 +59,19 @@ router.get('/project/:projectId', async (req, res) => {
   }
 });
 
+/** The report's last rendered version, with the pass its author needs to open it. */
+router.get('/project/:projectId/last', async (req, res) => {
+  try {
+    const { snapshot, cookie } = await publishing.lastVersionPass(req.user, req.params.projectId);
+    if (cookie) {
+      res.cookie(cookie.name, cookie.value, cookie.options);
+    }
+    res.json({ snapshot });
+  } catch (error) {
+    reply(res, error);
+  }
+});
+
 router.put('/project/:projectId', async (req, res) => {
   try {
     res.json(await publishing.saveSettings(req.user.id, req.params.projectId, req.body));
