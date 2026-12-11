@@ -88,7 +88,7 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
             className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
           >
             <Layout className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Workspace</span>
+            <span className="hidden sm:inline">{localize('com_ui_project_workspace')}</span>
           </button>
         }
       />

@@ -153,7 +153,9 @@ function AuthLayout({
             )}
           >
             {hasStartupConfigError ? (
-              <ErrorMessage className="mt-0">{localize('com_auth_error_login_server')}</ErrorMessage>
+              <ErrorMessage className="mt-0">
+                {localize('com_auth_error_login_server')}
+              </ErrorMessage>
             ) : (
               header && (
                 <>
