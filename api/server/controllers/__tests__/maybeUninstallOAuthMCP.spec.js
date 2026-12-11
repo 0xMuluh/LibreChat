@@ -96,6 +96,10 @@ jest.mock('~/cache', () => ({
   getLogStores: (...args) => mockGetLogStores(...args),
 }));
 
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({
+  deleteNoteData: jest.fn(),
+  deleteAccountNoteData: jest.fn(),
+}));
 jest.mock('~/server/services/PluginService', () => ({
   updateUserPluginAuth: jest.fn(),
   deleteUserPluginAuth: jest.fn(),

@@ -246,6 +246,29 @@ async function checkCitations(threadId, text) {
   return { matched, unmatched };
 }
 
+/** Delete a note's folder on the engine: code, results, figures, uploads and saved R session. */
+async function deleteNoteFolder(threadId) {
+  const response = await engineFetch(`${ENGINE_URL}/api/projects/${encodeURIComponent(threadId)}`, {
+    method: 'DELETE',
+    headers: engineHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`Engine HTTP ${response.status} deleting note files`);
+  }
+}
+
+/** Delete a user's Reports folders on the engine's disk, as when the account is deleted. */
+async function deleteUserReportFolders(userId) {
+  const response = await engineFetch(
+    `${ENGINE_URL}/api/users/${encodeURIComponent(userId)}/reports`,
+    { method: 'DELETE', headers: engineHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+  );
+  if (!response.ok) {
+    throw new Error(`Engine HTTP ${response.status} deleting Reports files`);
+  }
+}
+
 async function signalCancel(conversationId, executionId) {
   await fetch(`${ENGINE_URL}/api/cancel`, {
     method: 'POST',
@@ -258,6 +281,8 @@ module.exports = {
   signalCancel,
   checkCitations,
   copyNoteFiles,
+  deleteNoteFolder,
+  deleteUserReportFolders,
   noteDataFileOwner,
   uploadNoteDataFile,
   ENGINE_URL,

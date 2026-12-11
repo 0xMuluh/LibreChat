@@ -141,6 +141,10 @@ jest.mock('~/models', () => ({
   deleteMCPServersWithAcl: jest.fn(),
 }));
 
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({
+  deleteNoteData: jest.fn(),
+  deleteAccountNoteData: jest.fn(),
+}));
 jest.mock('~/server/services/PluginService', () => ({
   updateUserPluginAuth: jest.fn(),
   deleteUserPluginAuth: jest.fn(),
@@ -358,6 +362,26 @@ describe('deleteUserController - 2FA enforcement', () => {
     );
     expect(mockCancelAgentTriggerUserDeletion).not.toHaveBeenCalled();
     expect(mockCancelAgentTriggerUserPurge).not.toHaveBeenCalled();
+    /** Notes' cells and folders go while the conversations that name them still exist. */
+    const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
+    expect(deleteAccountNoteData).toHaveBeenCalledWith(USER_ID);
+    expect(deleteAccountNoteData.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDeleteMessages.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('keeps the account when the notes engine cannot delete its files', async () => {
+    const req = { user: { id: USER_ID, _id: USER_ID, email: 'a@b.com' }, body: {} };
+    const res = createRes();
+    mockGetUserById.mockResolvedValue({ _id: USER_ID, twoFactorEnabled: false });
+    const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
+    deleteAccountNoteData.mockRejectedValueOnce(new Error('engine down'));
+
+    await deleteUserController(req, res);
+
+    expect(res.status).not.toHaveBeenCalledWith(200);
+    expect(mockDeleteMessages).not.toHaveBeenCalled();
+    expect(mockDeleteUserById).not.toHaveBeenCalled();
   });
 
   it('logs the deleted account by id and tenant without the email address', async () => {

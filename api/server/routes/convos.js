@@ -72,6 +72,7 @@ const { forkConversation, duplicateConversation } = require('~/server/utils/impo
 const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
+const { deleteNoteData } = require('~/server/services/NoteCells/deleteNotes');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
@@ -549,6 +550,16 @@ async function deleteOwnerConversationPersistence(userId, filter, tenantId, chec
   return { ...result, conversationIds: targets };
 }
 
+/** The deleted notes' cells, runs and engine folders. The conversations are already gone,
+ * so a failure here is logged rather than reported. */
+async function deleteDeletedNotes(userId, conversationIds) {
+  try {
+    await deleteNoteData(userId, conversationIds ?? []);
+  } catch (error) {
+    logger.error('[DELETE /convos] Note cells or files could not be deleted', error);
+  }
+}
+
 router.delete('/', configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source, thread_id, endpoint } = req.body?.arg ?? {};
@@ -628,6 +639,10 @@ router.delete('/', configMiddleware, async (req, res) => {
         () => deleteOwnerConversationPersistence(req.user.id, filter, tenantId, checkpointer),
         () => deleteOwnerConversationPersistence(req.user.id, filter, tenantId, checkpointer),
       );
+      await deleteDeletedNotes(req.user.id, [
+        ...(fencedDeletion.result.conversationIds ?? []),
+        ...fencedDeletion.recoveryConversationIds,
+      ]);
       return res.status(201).json(fencedDeletion.result);
     }
     let deletedConversationIds = [
@@ -680,6 +695,7 @@ router.delete('/', configMiddleware, async (req, res) => {
       await Promise.all(
         deletedConversationIds.map((id) => deleteConvoSharedLinksWithCleanup(req.user.id, id)),
       );
+      await deleteDeletedNotes(req.user.id, deletedConversationIds);
     }
     await checkpointDeletion?.acknowledge();
     res.status(201).json(dbResponse);
@@ -708,6 +724,10 @@ router.delete('/all', configMiddleware, async (req, res) => {
     const dbResponse = fencedDeletion.result;
     await db.deleteToolCalls(req.user.id);
     await deleteAllSharedLinksWithCleanup(req.user.id);
+    await deleteDeletedNotes(req.user.id, [
+      ...(dbResponse.conversationIds ?? []),
+      ...fencedDeletion.recoveryConversationIds,
+    ]);
     res.status(201).json(dbResponse);
   } catch (error) {
     logger.error('Error clearing conversations', error);
