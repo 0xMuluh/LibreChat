@@ -17,9 +17,10 @@ export default function LastVersionFrame({ reportId }: { reportId: string }) {
 
   useEffect(() => {
     let current = true;
-    request
-      .get(`/api/reports/project/${encodeURIComponent(reportId)}/last`)
-      .then((res: { snapshot: LastVersion | null }) => current && setLast(res.snapshot))
+    (request.get(`/api/reports/project/${encodeURIComponent(reportId)}/last`) as Promise<{
+      snapshot: LastVersion | null;
+    }>)
+      .then((res) => current && setLast(res.snapshot))
       .catch(() => current && setLast(null));
     return () => {
       current = false;
