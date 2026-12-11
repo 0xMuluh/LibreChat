@@ -45,6 +45,9 @@ export default function WorkspaceCanvas({
   /** Whether Reports goes to a session of the user's rather than this computer (null while unknown). */
   const [ownSession, setOwnSession] = useState<boolean | null>(null);
   const reportsReady = localReports ? ownSession === false || roihuConnected : roihuConnected;
+  const [viewMode, setViewMode] = useState<CanvasViewMode>('agent');
+  /** The report preview with no session running: the last saved version of the report. */
+  const showLastVersion = !localReports && !reportsReady && viewMode === 'quarto';
   const [conversationId, setConversationId] = useState<string | null>(() => {
     return localStorage.getItem(storageKey);
   });
@@ -52,7 +55,6 @@ export default function WorkspaceCanvas({
   const [selectedEngine, setSelectedEngine] = useState<AgentEngineKey>(() => {
     return (localStorage.getItem(`${storageKey}_engine`) as AgentEngineKey) || 'openhands';
   });
-  const [viewMode, setViewMode] = useState<CanvasViewMode>('agent');
   const [isLaunching, setIsLaunching] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [projectStatus, setProjectStatus] = useState<ProjectStatusResponse | null>(null);
@@ -395,18 +397,20 @@ export default function WorkspaceCanvas({
 
       {/* This report's session card until its session is connected, then a bar above the
           workspace, and under it every session of the user's. In a local install, a bar above
-          the Reports on this computer until the user links a machine. */}
-      <RoihuSessionCard
-        key={projectId}
-        reportId={projectId}
-        local={localReports}
-        onConnectedChange={setRoihuConnected}
-        onSessionChange={setOwnSession}
-      />
-      {!localReports && <RoihuSessionList key={`list-${projectId}`} reportId={projectId} />}
-      {!localReports && !reportsReady && (
-        <LastVersionFrame key={`last-${projectId}`} reportId={projectId} />
-      )}
+          the Reports on this computer until the user links a machine. The card stays mounted
+          while the report preview shows the last saved version, so it keeps watching the
+          session. */}
+      <div className={showLastVersion ? 'hidden' : 'contents'}>
+        <RoihuSessionCard
+          key={projectId}
+          reportId={projectId}
+          local={localReports}
+          onConnectedChange={setRoihuConnected}
+          onSessionChange={setOwnSession}
+        />
+        {!localReports && <RoihuSessionList key={`list-${projectId}`} reportId={projectId} />}
+      </div>
+      {showLastVersion && <LastVersionFrame key={`last-${projectId}`} reportId={projectId} />}
 
       {/* Main Canvas Body */}
       {reportsReady && (
