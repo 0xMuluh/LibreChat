@@ -20,6 +20,10 @@ jest.mock('~/server/services/Config', () => ({
     },
     fileStrategy: 'local',
     imageOutputType: 'PNG',
+    interfaceConfig: {
+      sidebarPresentation: 'workspace',
+      sidebarLabels: true,
+    },
   }),
   setCachedTools: jest.fn(),
 }));
@@ -66,6 +70,9 @@ jest.mock(
       status: 'disabled',
       shutdown: jest.fn(),
     })),
+    protectChatReplayTelemetry: (_req, _res, next) => next(),
+    protectDetachedDispatchTelemetry: (_req, _res, next) => next(),
+    protectChatTelemetry: (loadConfig) => loadConfig,
     telemetryMiddleware: jest.fn((_req, _res, next) => next()),
     telemetryErrorMiddleware: jest.fn((err, _req, _res, next) => next(err)),
   }),
@@ -111,7 +118,7 @@ describe('Telemetry wiring', () => {
     expect(telemetryErrorMiddlewareIndex).toBeLessThan(errorControllerIndex);
   });
 
-  it('captures agent ingress before parsing and creates its recorder before auth routes', () => {
+  it('captures agent ingress before parsing but does not create a span before routing', () => {
     const ingressIndex = source.indexOf(
       "app.use('/api/agents/chat', agentStartupIngressMiddleware);",
     );
@@ -121,15 +128,11 @@ describe('Telemetry wiring', () => {
     const recorderIndex = source.indexOf(
       "app.use('/api/agents/chat', agentStartupTelemetryMiddleware);",
     );
-    const tracingIndex = source.indexOf('app.use(telemetry.telemetryMiddleware);');
-    const agentsRouteIndex = source.indexOf("app.use('/api/agents', routes.agents);");
 
     expect(ingressIndex).toBeGreaterThan(-1);
-    expect(recorderIndex).toBeGreaterThan(-1);
+    expect(recorderIndex).toBe(-1);
     expect(jsonParserIndex).toBeGreaterThan(-1);
     expect(ingressIndex).toBeLessThan(jsonParserIndex);
-    expect(tracingIndex).toBeLessThan(recorderIndex);
-    expect(recorderIndex).toBeLessThan(agentsRouteIndex);
   });
 });
 
@@ -198,10 +201,20 @@ describe('Startup readiness wiring', () => {
       ['experimental.js', experimental],
     ]) {
       const appConfigIndex = contents.indexOf('const appConfig = await getAppConfig(');
-      const socialLoginsIndex = contents.indexOf('await configureSocialLogins(app, appConfig);');
+      const socialLoginsIndex = contents.indexOf(
+        'await configureSocialLogins(app, appConfig, openIdReadiness);',
+      );
 
       expect([name, appConfigIndex > -1]).toEqual([name, true]);
       expect([name, socialLoginsIndex > appConfigIndex]).toEqual([name, true]);
+    }
+  });
+
+  it('delegates readiness settings to the TypeScript helper in both server entries', () => {
+    const experimental = fs.readFileSync(path.join(__dirname, 'experimental.js'), 'utf8');
+
+    for (const contents of [source, experimental]) {
+      expect(contents).toMatch(/createServerReadinessSettings\(\s*appConfig\?\.config,/);
     }
   });
 
@@ -522,6 +535,20 @@ describe('Server Configuration', () => {
       expect(response.status).toBe(200);
       expect(response.text).toContain('window.__LIBRECHAT_CONFIG__');
       expect(response.text).toContain('"hasConfiguredFooter":true');
+    }
+  });
+
+  it('serves the configured sidebar settings with the shell', async () => {
+    const [fallbackResponse, indexResponse] = await Promise.all([
+      request(app).get('/this/does/not/exist'),
+      request(app).get('/index.html'),
+    ]);
+
+    for (const response of [fallbackResponse, indexResponse]) {
+      expect(response.status).toBe(200);
+      expect(response.text).toContain('data-librechat-sidebar-config="true"');
+      expect(response.text).toContain('"sidebarPresentation":"workspace"');
+      expect(response.text).toContain('"sidebarLabels":true');
     }
   });
 

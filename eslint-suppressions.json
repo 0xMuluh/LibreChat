@@ -135,14 +135,6 @@
       "count": 5
     }
   },
-  "client/src/components/Chat/Messages/Content/UIResourceCarousel.tsx": {
-    "shadcn/no-inline-styles": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
   "client/src/components/Chat/ProjectLandingChip.tsx": {
     "shadcn/no-raw-colors": {
       "count": 4
@@ -262,11 +254,6 @@
       "count": 1
     }
   },
-  "client/src/components/Endpoints/Settings/Assistants.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "client/src/components/Endpoints/Settings/Examples.tsx": {
     "shadcn/no-restyle": {
       "count": 20
@@ -293,11 +280,6 @@
   "client/src/components/Input/SetKeyDialog/SetKeyDialog.tsx": {
     "shadcn/no-restyle": {
       "count": 3
-    }
-  },
-  "client/src/components/Insights/InsightsView.tsx": {
-    "shadcn/no-restyle": {
-      "count": 25
     }
   },
   "client/src/components/MCP/CustomUserVarsSection.tsx": {
@@ -595,12 +577,17 @@
       "count": 4
     }
   },
-  "client/src/components/Sharing/PeoplePickerAdminSettings.tsx": {
+  "client/src/components/Sharing/PublicSharingToggle.tsx": {
     "shadcn/no-restyle": {
       "count": 1
     }
   },
-  "client/src/components/Sharing/PublicSharingToggle.tsx": {
+  "client/src/components/SidePanel/Agents/ActionCallback.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "client/src/components/SidePanel/Agents/ActionsAuth.tsx": {
     "shadcn/no-restyle": {
       "count": 1
     }
@@ -739,36 +726,6 @@
       "count": 1
     }
   },
-  "client/src/components/SidePanel/Builder/ActionCallback.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
-  "client/src/components/SidePanel/Builder/ActionsAuth.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "client/src/components/SidePanel/Builder/ActionsInput.tsx": {
-    "design/disabled-recipe": {
-      "count": 1
-    }
-  },
-  "client/src/components/SidePanel/Builder/ActionsPanel.tsx": {
-    "design/disabled-recipe": {
-      "count": 1
-    }
-  },
-  "client/src/components/SidePanel/Builder/AssistantConversationStarters.tsx": {
-    "shadcn/no-restyle": {
-      "count": 8
-    }
-  },
-  "client/src/components/SidePanel/Builder/Retrieval.tsx": {
-    "design/disabled-recipe": {
-      "count": 1
-    }
-  },
   "client/src/components/SidePanel/MCPBuilder/MCPServerCard.tsx": {
     "shadcn/no-restyle": {
       "count": 1
@@ -851,11 +808,6 @@
     },
     "shadcn/no-restyle": {
       "count": 2
-    }
-  },
-  "client/src/components/Tools/AssistantToolsDialog.tsx": {
-    "shadcn/no-restyle": {
-      "count": 3
     }
   },
   "client/src/components/Tools/ToolItem.tsx": {

@@ -1,6 +1,6 @@
 const fs = require('fs');
 const LdapStrategy = require('passport-ldapauth');
-const { logger } = require('@librechat/data-schemas');
+const { logger, getTenantId } = require('@librechat/data-schemas');
 const { ErrorTypes } = require('librechat-data-provider');
 const {
   isEnabled,
@@ -14,7 +14,8 @@ const {
 const {
   findUser,
   updateProviderUser: updateUser,
-  countUsers,
+  countUsersForBootstrap,
+  withUserBootstrapLock,
   findBalanceByUser,
   createUserIfAbsent,
 } = require('~/models');
@@ -159,7 +160,9 @@ const ldapLogin = new LdapStrategy(ldapOptions, async (userinfo, done) => {
       getBalanceConfig,
       getAppConfig,
       findUser,
-      countUsers,
+      tenant: getTenantId,
+      countUsersForBootstrap,
+      withUserBootstrapLock,
       createUserIfAbsent,
       findBalanceByUser,
     });

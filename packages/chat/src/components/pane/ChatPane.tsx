@@ -130,7 +130,7 @@ export default function ChatPane(props: ChatPaneProps): ReactElement {
           className={cn(
             'relative z-10 w-full',
             isLanding
-              ? 'max-w-3xl transition-all duration-200 xl:max-w-4xl'
+              ? 'max-w-3xl xl:max-w-4xl'
               : 'scrollbar-gutter-spacer [view-transition-name:chat-form]',
           )}
         >
