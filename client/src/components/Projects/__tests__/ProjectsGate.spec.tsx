@@ -9,9 +9,14 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useProjectsAccess: () => mockAccess.current,
 }));
-jest.mock('~/components/Workspace/Shell', () => ({ children }: { children: ReactNode }) => (
-  <>{children}</>
-));
+jest.mock('~/components/Workspace/Shell', () => {
+  const MockShell = ({ children, fill }: { children: ReactNode; fill?: boolean }) => (
+    <div data-testid="shell" data-fill={String(Boolean(fill))}>
+      {children}
+    </div>
+  );
+  return MockShell;
+});
 jest.mock('../ProjectsView', () => () => <div data-testid="projects-page" />);
 jest.mock('../ProjectWorkspace', () => () => <div data-testid="project-workspace" />);
 
@@ -34,6 +39,15 @@ describe('ProjectsGate', () => {
   it('shows the projects pages to a role that may use them', () => {
     renderAt('/workspace/projects');
     expect(screen.getByTestId('projects-page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/workspace/projects/abc?tab=workspace', 'true'],
+    ['/workspace/projects/abc', 'false'],
+    ['/workspace/projects', 'false'],
+  ])('draws %s with fill=%s', (path, fill) => {
+    renderAt(path);
+    expect(screen.getByTestId('shell')).toHaveAttribute('data-fill', fill);
   });
 
   it.each(['/workspace/projects', '/workspace/projects/abc'])(
