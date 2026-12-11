@@ -1,13 +1,13 @@
 import { logger } from '@librechat/data-schemas';
+import type { NoteDependencies, Identifier } from './serviceTypes';
+import type { NoteEngineResult, Status } from './contracts';
+import type { createNoteAgentLifecycle } from './agent';
+import type { createEventStore } from './events';
+import type { EngineRunner } from './runner';
+import { INTERRUPTED_MESSAGE } from './runner';
 import { errorMessage } from './errors';
 import { toId } from './serialization';
 import { TERMINAL } from './constants';
-import type { NoteEngineResult } from './contracts';
-import type { NoteDependencies, Identifier } from './serviceTypes';
-import type { createNoteAgentLifecycle } from './agent';
-import type { createEventStore } from './events';
-import { INTERRUPTED_MESSAGE } from './runner';
-import type { EngineRunner } from './runner';
 
 /** Two hours: longer than the safety stop of any cell. */
 const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -99,7 +99,7 @@ export function createExecutionWorker(
   }
 
   async function sweepExecutions() {
-    const openFilter = { status: { $in: ['queued', 'running'] } };
+    const openFilter = { status: { $in: ['queued', 'running'] as Status[] } };
     // Older than any run's safety stop: nothing can still be running it, so no engine call.
     const stale = { ...openFilter, createdAt: { $lt: new Date(Date.now() - STALE_AFTER_MS) } };
     await NoteCellExecution.updateMany(stale, {

@@ -1,10 +1,11 @@
 import { useCallback, useMemo } from 'react';
-import { Folder, X, Layout } from 'lucide-react';
+import { X, Layout } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ControlCombobox, TooltipAnchor } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { OptionWithIcon } from '~/common';
 import { useProjectsInfiniteQuery } from '~/data-provider';
+import { ProjectIcon } from '~/components/Projects/icon';
 import { useChatContext } from '~/Providers';
 import { useLocalize } from '~/hooks';
 
@@ -30,7 +31,7 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
       projects.map((item) => ({
         label: item.name,
         value: item._id,
-        icon: <Folder className="text-text-secondary h-4 w-4" aria-hidden="true" />,
+        icon: <ProjectIcon className="text-text-secondary h-4 w-4" aria-hidden="true" />,
       })),
     [projects],
   );
@@ -65,7 +66,7 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
             applyProject(value);
           }
         }}
-        SelectIcon={<Folder className="text-text-secondary h-3.5 w-3.5" aria-hidden="true" />}
+        SelectIcon={<ProjectIcon className="text-text-secondary h-3.5 w-3.5" aria-hidden="true" />}
         ariaLabel={localize('com_ui_change_project')}
         searchPlaceholder={localize('com_ui_search_projects')}
         isCollapsed={false}
@@ -87,7 +88,7 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
             className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
           >
             <Layout className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Workspace</span>
+            <span className="hidden sm:inline">{localize('com_ui_project_workspace')}</span>
           </button>
         }
       />

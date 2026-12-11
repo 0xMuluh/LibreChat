@@ -28,13 +28,6 @@ function SocialLoginRender({
     return null;
   }
 
-  const SamlLogo = () =>
-    startupConfig.samlImageUrl ? (
-      <img src={startupConfig.samlImageUrl} alt="SAML Logo" className="h-5 w-5" />
-    ) : (
-      <SamlIcon />
-    );
-
   const providerComponents = {
     discord: startupConfig.discordLoginEnabled && (
       <SocialButton
@@ -97,13 +90,8 @@ function SocialLoginRender({
         enabled={startupConfig.openidLoginEnabled}
         serverDomain={startupConfig.serverDomain}
         oauthPath="openid"
-        Icon={() =>
-          startupConfig.openidImageUrl ? (
-            <img src={startupConfig.openidImageUrl} alt="OpenID Logo" className="h-5 w-5" />
-          ) : (
-            <OpenIDIcon />
-          )
-        }
+        Icon={OpenIDIcon}
+        imageUrl={startupConfig.openidImageUrl}
         label={startupConfig.openidLabel}
         id="openid"
       />
@@ -114,7 +102,8 @@ function SocialLoginRender({
           enabled={startupConfig.samlLoginEnabled}
           serverDomain={startupConfig.serverDomain}
           oauthPath="saml"
-          Icon={SamlLogo}
+          Icon={SamlIcon}
+          imageUrl={startupConfig.samlImageUrl}
           label={
             startupConfig.samlLabel ? startupConfig.samlLabel : localize('com_auth_saml_login')
           }
@@ -125,7 +114,8 @@ function SocialLoginRender({
             enabled
             serverDomain={startupConfig.serverDomain}
             oauthPath="saml?discovery=edugain"
-            Icon={SamlLogo}
+            Icon={SamlIcon}
+            imageUrl={startupConfig.samlImageUrl}
             label={localize('com_auth_saml_edugain_login')}
             id="saml-edugain"
           />

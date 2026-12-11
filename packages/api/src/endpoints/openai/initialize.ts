@@ -193,10 +193,18 @@ export async function initializeOpenAI(
     user: user?.id,
   };
 
+  /**
+   * Prompt-cache levers.
+   */
+  const cacheConfig = (isAzureOpenAI ? azureConfig || undefined : openAIConfig) ?? {};
+
   const finalClientOptions: OpenAIConfigOptions = {
     ...clientOptions,
     requestIdentity: { userId: user?.id, tenantId: user?.tenantId },
     modelOptions,
+    promptCacheKeyEnabled: cacheConfig.promptCacheKey ?? allConfig?.promptCacheKey,
+    promptCacheScope: cacheConfig.promptCacheScope ?? allConfig?.promptCacheScope,
+    promptCacheRetention: cacheConfig.promptCacheRetention ?? allConfig?.promptCacheRetention,
   };
 
   const options: InitializeResultBase = getOpenAIConfig(apiKey, finalClientOptions, endpoint);

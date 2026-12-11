@@ -7,6 +7,7 @@ import {
   stripSandboxScheme,
   buildConversationFilesIndex,
   buildConversationFilesByName,
+  findAttachmentByPath,
   resolveInlineMedia,
   toAbsoluteFilePath,
 } from '../media';
@@ -155,6 +156,41 @@ describe('resolveInlineMedia', () => {
   });
 });
 
+describe('findAttachmentByPath', () => {
+  const file = attachment({
+    filename: 'chart.png',
+    filepath: '/images/u1/chart.png',
+    width: 800,
+    height: 450,
+  } as Partial<TAttachment>);
+  const byName = buildAttachmentsByName([file]);
+
+  it('matches an explicit server path to the exact stored attachment', () => {
+    expect(findAttachmentByPath('/images/u1/chart.png', byName, '')).toBe(file);
+    expect(
+      findAttachmentByPath('/images/u1/chart.png', byName, 'https://chat.example.com/sub'),
+    ).toBe(file);
+    expect(
+      findAttachmentByPath(
+        'https://chat.example.com/sub/images/u1/chart.png',
+        byName,
+        'https://chat.example.com/sub',
+      ),
+    ).toBe(file);
+  });
+
+  it('does not match a different path that merely shares the same basename', () => {
+    expect(findAttachmentByPath('/images/other/chart.png', byName, '')).toBeUndefined();
+    expect(findAttachmentByPath('https://cdn.example.com/chart.png', byName, '')).toBeUndefined();
+  });
+
+  it('returns undefined when source or map is empty', () => {
+    expect(findAttachmentByPath(undefined, byName, '')).toBeUndefined();
+    expect(findAttachmentByPath('/images/u1/chart.png', undefined, '')).toBeUndefined();
+    expect(findAttachmentByPath('/images/u1/chart.png', new Map(), '')).toBeUndefined();
+  });
+});
+
 describe('attachmentIdentity', () => {
   it('prefers file_id over filepath', () => {
     expect(attachmentIdentity(attachment({ file_id: 'f1' } as Partial<TAttachment>))).toBe('f1');
@@ -234,6 +270,13 @@ describe('toAbsoluteFilePath', () => {
   ])('leaves %s alone', (_label, path) => {
     expect(toAbsoluteFilePath(path, base)).toBe(path);
   });
+
+  it.each(['/librechat/images/chart.png', '/librechat/api/files/code/download/a/b?route=x'])(
+    'uses the backend origin for %s without duplicating the prefix',
+    (path) => {
+      expect(toAbsoluteFilePath(path, base)).toBe(`https://chat.example.com${path}`);
+    },
+  );
 
   it('serves exactly the paths resolution declines to look up', () => {
     // Both read SERVED_PATH_PATTERN. If they ever disagree, an explicitly

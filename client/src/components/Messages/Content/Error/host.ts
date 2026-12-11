@@ -1,11 +1,17 @@
 import { useContext, useMemo } from 'react';
 import { resolveErrorIdentity } from '@librechat/chat';
-import { Permissions, SystemRoles, PermissionTypes } from 'librechat-data-provider';
+import {
+  Permissions,
+  SystemRoles,
+  PermissionTypes,
+  resolveLocalizedString,
+} from 'librechat-data-provider';
 import type { ErrorEnvironment, ErrorSource } from '@librechat/chat';
 import type { AgentBuilderAccess } from '@librechat/chat/react';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { useTranscriptAgentsMap } from '~/hooks/Agents/useTranscriptAgent';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
+import { useLocale } from '~/Providers/LocaleContext';
 import { ChatContext } from '~/Providers/ChatContext';
 import { AuthContext } from '~/hooks/AuthContext';
 import { useHasAccess } from '~/hooks';
@@ -64,11 +70,12 @@ export function useAppAgentBuilderAccess(): AgentBuilderAccess {
 export function useAppModelLabel(model?: string): string | undefined {
   const inChat = useContext(ChatContext) != null;
   const { data: startupConfig } = useGetStartupConfig({ enabled: inChat });
-  return useMemo(
-    () =>
+  const lang = useLocale();
+  return useMemo(() => {
+    const spec =
       model == null
         ? undefined
-        : startupConfig?.modelSpecs?.list?.find((spec) => spec.preset?.model === model)?.label,
-    [model, startupConfig],
-  );
+        : startupConfig?.modelSpecs?.list?.find((item) => item.preset?.model === model);
+    return spec == null ? undefined : resolveLocalizedString(spec.label, lang, spec.name);
+  }, [model, startupConfig, lang]);
 }
