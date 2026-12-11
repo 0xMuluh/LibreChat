@@ -28,7 +28,29 @@ const publishedReportSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+/**
+ * The last rendered version of a report, copied from its Reports session so its author can read
+ * it while no session runs. One per report, for its author only, served at /r/<name>/ like a
+ * private publication.
+ */
+const reportSnapshotSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, unique: true },
+    projectId: { type: String, required: true, unique: true },
+    user: { type: String, required: true, index: true },
+    /** When the session last rendered the site (its index.html), in milliseconds. */
+    renderedAt: { type: Number, default: 0 },
+    takenAt: { type: Date, default: null },
+    bytes: { type: Number, default: 0 },
+    files: { type: Number, default: 0 },
+    passVersion: { type: Number, default: 1 },
+  },
+  { timestamps: true },
+);
+
 module.exports = {
   PublishedReport:
     mongoose.models.PublishedReport || mongoose.model('PublishedReport', publishedReportSchema),
+  ReportSnapshot:
+    mongoose.models.ReportSnapshot || mongoose.model('ReportSnapshot', reportSnapshotSchema),
 };

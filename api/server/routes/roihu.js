@@ -1,6 +1,9 @@
 const express = require('express');
 const { createRoihuHandlers, roihuConfig } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
+const { createReportPublishing, settings } = require('~/server/services/ReportPublishing');
+const { createReportSnapshots, SWEEP_MS } = require('~/server/services/ReportPublishing/snapshots');
+const db = require('~/models');
 
 /**
  * The signed-in user's own Reports sessions: a Slurm job on CSC's Roihu for each report, or a
@@ -9,6 +12,17 @@ const { requireJwtAuth } = require('~/server/middleware');
  */
 const router = express.Router();
 const handlers = createRoihuHandlers({ config: () => roihuConfig(), fetch });
+// The last rendered version of each report, kept so it can be read while no session runs.
+const snapshots = createReportSnapshots({
+  publishing: createReportPublishing({
+    getChatProject: db.getChatProject,
+    getUserById: db.getUserById,
+  }),
+  config: () => (settings() ? roihuConfig() : null),
+  fetch,
+});
+const sweep = setInterval(() => snapshots.sweep(), SWEEP_MS);
+sweep.unref();
 // An attached machine has no login; its one-time pairing code is the credential.
 router.post('/attach/claim', handlers.claimPairing);
 router.use(requireJwtAuth);
@@ -16,7 +30,13 @@ router.get('/session', handlers.getSession);
 router.get('/sessions', handlers.listSessions);
 router.post('/session', handlers.launchSession);
 router.post('/session/open', handlers.openSession);
-router.delete('/session', handlers.stopSession);
+router.delete('/session', async (req, res) => {
+  const report = typeof req.query.report === 'string' ? req.query.report : '';
+  if (/^[a-f0-9]{24}$/.test(report)) {
+    await snapshots.beforeStop(req.user.id, report);
+  }
+  return handlers.stopSession(req, res);
+});
 router.post('/attach', handlers.startPairing);
 router.post('/attach/link', handlers.linkMachine);
 

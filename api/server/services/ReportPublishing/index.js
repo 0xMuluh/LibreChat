@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const yauzl = require('yauzl');
 const { logger } = require('@librechat/data-schemas');
-const { PublishedReport } = require('./models');
+const { PublishedReport, ReportSnapshot } = require('./models');
 
 const GiB = 1024 ** 3;
 const NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -23,6 +23,8 @@ const PASS_HOURS = 12;
 const KEEP_UNPUBLISHED_DAYS = 30;
 const MAX_ENTRIES = 50000;
 const CACHE_MS = 30 * 1000;
+/** Last-version copies are named last--<random>; a published name never holds "--". */
+const SNAPSHOT_PREFIX = 'last--';
 
 const SHIM =
   '<script>try{window.localStorage}catch(e){var m=new Map(),s={getItem:function(k){return m.has(k)?m.get(k):null},' +
@@ -132,8 +134,9 @@ function footer(date) {
   );
 }
 
-/** The stand-in for localStorage, the robots tag and the "Published from OmicsBase" line. */
-function preparePages(dir, { indexable, date }) {
+/** The stand-in for localStorage, the robots tag and, unless `published` is false, the
+ * "Published from OmicsBase" line. */
+function preparePages(dir, { indexable, date, published = true }) {
   for (const file of htmlFiles(dir)) {
     let html = fs.readFileSync(file, 'utf8');
     const head = html.match(/<head(\s[^>]*)?>/i);
@@ -141,8 +144,10 @@ function preparePages(dir, { indexable, date }) {
     html = head
       ? html.slice(0, head.index + head[0].length) + top + html.slice(head.index + head[0].length)
       : top + html;
-    const end = html.toLowerCase().lastIndexOf('</body>');
-    html = end >= 0 ? html.slice(0, end) + footer(date) + html.slice(end) : html + footer(date);
+    if (published) {
+      const end = html.toLowerCase().lastIndexOf('</body>');
+      html = end >= 0 ? html.slice(0, end) + footer(date) + html.slice(end) : html + footer(date);
+    }
     fs.writeFileSync(file, html);
   }
 }
@@ -270,6 +275,30 @@ function page(title, text) {
   );
 }
 
+/** A last-version copy as the access check sees a publication: private, its author only. */
+function asPrivate(snapshot) {
+  return (
+    snapshot && {
+      ...snapshot,
+      visibility: 'private',
+      emails: [],
+      signedIn: false,
+      publishedAt: snapshot.takenAt,
+      unpublishedAt: null,
+    }
+  );
+}
+
+function snapshotView(record) {
+  return (
+    record && {
+      url: `/r/${record.name}/`,
+      takenAt: record.takenAt,
+      renderedAt: record.renderedAt,
+    }
+  );
+}
+
 /**
  * deps: getChatProject(userId, projectId), getUserById(userId, fields)
  */
@@ -289,7 +318,9 @@ function createReportPublishing(deps, env = process.env) {
     if (hit && Date.now() - hit.at < CACHE_MS) {
       return hit.record;
     }
-    let record = await PublishedReport.findOne({ name }).lean();
+    let record = name.startsWith(SNAPSHOT_PREFIX)
+      ? asPrivate(await ReportSnapshot.findOne({ name }).lean())
+      : await PublishedReport.findOne({ name }).lean();
     if (record && !(await deps.getUserById(record.user, '_id'))) {
       record = null; // the author's account is gone
     }
@@ -363,18 +394,22 @@ function createReportPublishing(deps, env = process.env) {
     if (contentLength > cfg.maxBytes) {
       throw new PublishError(413, 'The site is larger than the publishing limit.');
     }
+    await room(cfg, contentLength);
+    return cfg;
+  }
+
+  async function room(cfg, bytes) {
     for (const sub of ['live', 'incoming', 'unpublished']) {
       fs.mkdirSync(path.join(cfg.dir, sub), { recursive: true });
     }
     const free = await freeBytes(cfg.dir);
-    if (free - 2 * contentLength < cfg.minFreeBytes) {
+    if (free - 2 * bytes < cfg.minFreeBytes) {
       throw new PublishError(
         507,
         'The OmicsBase server is short of disk space, so the report cannot be published now. ' +
           'Tell the OmicsBase team.',
       );
     }
-    return cfg;
   }
 
   /** Unpack the uploaded zip and put it in place of the published copy in one rename. */
@@ -414,6 +449,79 @@ function createReportPublishing(deps, env = process.env) {
       await record.save();
       cache.delete(record.name);
       return view(record.toObject());
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+      fs.rmSync(zipPath, { force: true });
+    }
+  }
+
+  /** The last version of the user's report, or null; `renderedAt` tells whether it is current. */
+  async function lastVersion(userId, projectId) {
+    config();
+    await ownReport(userId, projectId);
+    return snapshotView(await ReportSnapshot.findOne({ projectId, user: userId }).lean());
+  }
+
+  /** The last version and a pass that lets its author open it. */
+  async function lastVersionPass(user, projectId) {
+    const cfg = config();
+    await ownReport(String(user.id), projectId);
+    const record = await ReportSnapshot.findOne({ projectId, user: String(user.id) }).lean();
+    if (!record) {
+      return { snapshot: null, cookie: null };
+    }
+    return {
+      snapshot: snapshotView(record),
+      cookie: passCookie(record.name, signPass(cfg, record, String(user.id))),
+    };
+  }
+
+  /** Where the copy of a site taken from a session is written first, and whether it fits. */
+  async function snapshotUpload(userId, projectId, bytes) {
+    const cfg = config();
+    await ownReport(userId, projectId);
+    if (bytes > cfg.maxBytes) {
+      throw new PublishError(413, 'The site is larger than the publishing limit.');
+    }
+    await room(cfg, bytes);
+    return path.join(cfg.dir, 'incoming', `${crypto.randomBytes(8).toString('hex')}.zip`);
+  }
+
+  /** Unpack a site taken from the report's session in place of its last version. */
+  async function saveLastVersion(userId, projectId, zipPath, renderedAt) {
+    const cfg = config();
+    let record = await ReportSnapshot.findOne({ projectId, user: userId });
+    if (!record) {
+      record = new ReportSnapshot({
+        projectId,
+        user: userId,
+        name: `${SNAPSHOT_PREFIX}${crypto.randomBytes(9).toString('hex')}`,
+      });
+    }
+    const stage = path.join(
+      cfg.dir,
+      'incoming',
+      `${record.name}-${crypto.randomBytes(4).toString('hex')}`,
+    );
+    fs.mkdirSync(stage);
+    try {
+      const { bytes, files } = await unzip(zipPath, stage, cfg.maxBytes);
+      if (!fs.existsSync(path.join(stage, 'index.html'))) {
+        throw new PublishError(400, 'The site has no index.html.');
+      }
+      const now = new Date();
+      preparePages(stage, { indexable: false, date: now, published: false });
+      const target = live(cfg, record.name);
+      const old = `${stage}-old`;
+      if (fs.existsSync(target)) {
+        fs.renameSync(target, old);
+      }
+      fs.renameSync(stage, target);
+      fs.rmSync(old, { recursive: true, force: true });
+      Object.assign(record, { bytes, files, renderedAt: Number(renderedAt) || 0, takenAt: now });
+      await record.save();
+      cache.delete(record.name);
+      return snapshotView(record.toObject());
     } finally {
       fs.rmSync(stage, { recursive: true, force: true });
       fs.rmSync(zipPath, { force: true });
@@ -551,6 +659,10 @@ function createReportPublishing(deps, env = process.env) {
     pass,
     passCookie,
     purgeUnpublished,
+    lastVersion,
+    lastVersionPass,
+    snapshotUpload,
+    saveLastVersion,
   };
 }
 
