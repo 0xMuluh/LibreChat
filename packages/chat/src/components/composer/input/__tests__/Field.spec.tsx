@@ -123,7 +123,7 @@ describe('ComposerField', () => {
     const textarea = screen.getByRole('textbox', { name: 'Message input' });
 
     expect(textarea.closest('[data-composer-field]')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Collapse Chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
 
     rerender(
       <ComposerField
@@ -136,7 +136,7 @@ describe('ComposerField', () => {
         locked={false}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Collapse Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Collapse Note' })).toBeInTheDocument();
 
     rerender(
       <ComposerField
@@ -149,7 +149,7 @@ describe('ComposerField', () => {
         locked={false}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Collapse Chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
   });
 
   it('renders ComposerFieldPlaceholder as a non-interactive spacer without mounting a textarea', () => {

@@ -296,7 +296,11 @@ describe('error text', () => {
   it('constrains unbreakable URLs and emails within the error alert box', () => {
     const longUrl =
       'https://example.com/workspaces/acme/projects/2026-q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved';
-    draw(<ErrorMessage text={`Upstream error at ${longUrl}`} message={row} />);
+    // Provider text reaches administrators only, in the details panel.
+    draw(<ErrorMessage text={`Upstream error at ${longUrl}`} message={row} />, {
+      useAgentBuilderAccess: () => ({ canUseBuilder: false, isAdmin: true }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Details (admins only)' }));
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveClass('max-w-full', 'min-w-0', 'wrap-anywhere');
