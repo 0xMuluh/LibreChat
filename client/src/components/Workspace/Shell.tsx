@@ -15,6 +15,7 @@ export default function WorkspaceShell({
   section,
   title,
   bar = true,
+  fill = false,
   children,
 }: {
   section?: string;
@@ -22,6 +23,9 @@ export default function WorkspaceShell({
   title: string | null;
   /** `false` for a section with nothing for the bar. */
   bar?: boolean;
+  /** OmicsBase: a page that draws its own full-page chrome, such as a report's workspace,
+   *  takes the whole area without the bar or the content column. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const mobile = useDrawerViewport();
@@ -30,7 +34,7 @@ export default function WorkspaceShell({
   const [search, setSearch] = useState<HTMLDivElement | null>(null);
   /** A section with nothing for the bar leaves it out, except on a phone, where the sidebar
    *  toggle is in it. */
-  const showBar = mobile || bar;
+  const showBar = !fill && (mobile || bar);
   return (
     <WorkspaceContext.Provider value={true}>
       <WorkspaceActionsContext.Provider value={actions}>
@@ -70,7 +74,11 @@ export default function WorkspaceShell({
               )}
               <div
                 data-workspace-column=""
-                className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 pt-5 pb-4 md:px-6 2xl:max-w-7xl"
+                className={
+                  fill
+                    ? 'flex min-h-0 w-full flex-1 flex-col'
+                    : 'mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 pt-5 pb-4 md:px-6 2xl:max-w-7xl'
+                }
               >
                 <Suspense
                   fallback={
