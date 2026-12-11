@@ -8,12 +8,13 @@ interface LastVersion {
 }
 
 /**
- * The report's last rendered version while no session runs: OmicsBase copies the site from the
- * session when it is stopped and while it runs. Nothing shows for a report never rendered.
+ * The report preview while no session runs: the report's last rendered version, which OmicsBase
+ * copies from the session when it is stopped and while it runs.
  */
 export default function LastVersionFrame({ reportId }: { reportId: string }) {
   const localize = useLocalize();
-  const [last, setLast] = useState<LastVersion | null>(null);
+  /** undefined while loading, null when the report has no saved version. */
+  const [last, setLast] = useState<LastVersion | null | undefined>(undefined);
 
   useEffect(() => {
     let current = true;
@@ -36,12 +37,19 @@ export default function LastVersionFrame({ reportId }: { reportId: string }) {
     };
   }, [reportId]);
 
-  if (!last) {
+  if (last === undefined) {
     return null;
   }
+  if (last === null) {
+    return (
+      <p className="text-text-secondary flex flex-1 items-center justify-center p-6 text-sm">
+        {localize('com_report_last_version_none')}
+      </p>
+    );
+  }
   return (
-    <div className="border-border-light flex min-h-0 flex-1 flex-col border-t">
-      <p className="text-text-secondary px-4 py-2 text-xs">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <p className="text-text-secondary px-4 py-1.5 text-xs">
         {localize('com_report_last_version', { 0: new Date(last.takenAt).toLocaleString() })}
       </p>
       <iframe

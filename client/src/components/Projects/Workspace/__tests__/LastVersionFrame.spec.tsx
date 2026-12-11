@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import LastVersionFrame from '../LastVersionFrame';
 
@@ -23,10 +23,10 @@ describe('LastVersionFrame', () => {
     expect(mockGet).toHaveBeenCalledWith('/api/reports/project/64b0000000000000000000aa/last');
   });
 
-  it('shows nothing for a report that has no saved version', async () => {
+  it('says so when the report has no saved version', async () => {
     mockGet.mockResolvedValue({ snapshot: null });
-    const { container } = render(<LastVersionFrame reportId="64b0000000000000000000aa" />);
-    await waitFor(() => expect(mockGet).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    render(<LastVersionFrame reportId="64b0000000000000000000aa" />);
+    expect(await screen.findByText('com_report_last_version_none')).toBeInTheDocument();
+    expect(screen.queryByTitle('com_report_last_version_title')).not.toBeInTheDocument();
   });
 });
