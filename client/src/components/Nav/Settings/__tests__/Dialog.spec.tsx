@@ -268,7 +268,8 @@ describe('SettingsDialog', () => {
     const user = userEvent.setup();
     const { rerender } = render(<SettingsDialog open onOpenChange={jest.fn()} />);
 
-    await user.click(screen.getByRole('tab', { name: /chat/i }));
+    // OmicsBase names the Chat tab Note.
+    await user.click(screen.getByRole('tab', { name: /^note$/i }));
     await user.type(screen.getByRole('textbox'), 'font');
     expect(await screen.findByLabelText('Search results')).toBeInTheDocument();
 

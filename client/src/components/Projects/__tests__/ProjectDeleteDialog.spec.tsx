@@ -120,7 +120,8 @@ describe('ProjectDeleteDialog', () => {
     rejectFirst(new Error('network failure'));
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Failed to delete project' }),
+        // OmicsBase calls projects reports.
+        expect.objectContaining({ message: 'Failed to delete report' }),
       ),
     );
     await waitFor(() => expect(confirm).toBeEnabled());

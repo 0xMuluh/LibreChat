@@ -2054,7 +2054,8 @@ describe('AuthContextProvider — session check unavailable', () => {
       refreshOptions.onError({ response: { status: 401, data: { code: 'OPENID_SESSION_ENDED' } } }),
     );
 
-    expect(mockNavigate).toHaveBeenCalledWith('/login');
+    // OmicsBase: a signed-out visitor at the start page goes to the landing page.
+    expect(mockNavigate).toHaveBeenCalledWith('/welcome');
     expect(
       screen.queryByRole('heading', { name: "We couldn't verify your session" }),
     ).not.toBeInTheDocument();
@@ -2465,8 +2466,11 @@ describe('AuthContextProvider — userQuery session check unavailable', () => {
     });
   };
 
+  /** Signed-out redirects: the login, or the landing page from the start page (OmicsBase). */
   const loginNavigations = () =>
-    mockNavigate.mock.calls.filter(([to]) => typeof to === 'string' && to.startsWith('/login'));
+    mockNavigate.mock.calls.filter(
+      ([to]) => typeof to === 'string' && (to.startsWith('/login') || to.startsWith('/welcome')),
+    );
 
   it('keeps the signed-in session when the user query fails because the session check is unavailable', () => {
     jest.useFakeTimers();
@@ -2490,7 +2494,7 @@ describe('AuthContextProvider — userQuery session check unavailable', () => {
     renderProviderLive();
     signIn();
 
-    expect(mockNavigate).toHaveBeenCalledWith('/login', { replace: true });
+    expect(mockNavigate).toHaveBeenCalledWith('/welcome', { replace: true });
     expect(
       screen.queryByRole('heading', { name: "We couldn't verify your session" }),
     ).not.toBeInTheDocument();

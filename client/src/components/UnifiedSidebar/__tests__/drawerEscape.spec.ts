@@ -71,6 +71,12 @@ jest.mock('../Sidebar', () => ({
   default: () => null,
 }));
 
+// OmicsBase: the drawer's "new report" row, which plays no part in the Escape listener.
+jest.mock('~/components/Nav/NewProjectButton', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 const mountOpenDrawer = () =>
   render(
     createElement(

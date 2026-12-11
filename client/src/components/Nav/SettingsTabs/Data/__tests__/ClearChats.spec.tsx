@@ -108,7 +108,7 @@ describe('ClearChats', () => {
     expect(screen.getByTestId('active-conversation-id')).toHaveTextContent('conv-1');
     expect(screen.getByTestId('current-path')).toHaveTextContent('/c/conv-1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all notes' }));
 
     const confirm = await screen.findByRole('button', { name: 'Delete' });
     const cancel = screen.getByRole('button', { name: 'Cancel' });
@@ -171,7 +171,7 @@ describe('ClearChats', () => {
     });
 
     renderClearChats(jotaiStore);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete all chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all notes' }));
     const confirm = await screen.findByRole('button', { name: 'Delete' });
     fireEvent.click(confirm);
 

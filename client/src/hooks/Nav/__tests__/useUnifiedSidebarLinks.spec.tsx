@@ -72,11 +72,14 @@ describe('Projects sidebar link', () => {
     mockPresentation = 'panel';
   });
 
+  // OmicsBase adds Examples and Datasets after Chats and Projects.
   it('sits next to Chats and opens the projects list as a side panel', () => {
     const { result } = render();
     expect(result.current.links.map((link) => link.id)).toEqual([
       'conversations',
       'projects',
+      'examples',
+      'datasets',
       'agents',
     ]);
     expect(result.current.links[1].Component).toBeDefined();
@@ -90,6 +93,8 @@ describe('Projects sidebar link', () => {
     expect(result.current.links.map((link) => link.id)).toEqual([
       'conversations',
       'projects',
+      'examples',
+      'datasets',
       'agents',
     ]);
     act(() => result.current.links[1].onClick?.());
@@ -106,7 +111,12 @@ describe('Projects sidebar link', () => {
   it('is hidden for a role without Chat Projects access', () => {
     mockCanUse = false;
     const { result } = render();
-    expect(result.current.links.map((link) => link.id)).toEqual(['conversations', 'agents']);
+    expect(result.current.links.map((link) => link.id)).toEqual([
+      'conversations',
+      'examples',
+      'datasets',
+      'agents',
+    ]);
   });
 });
 
