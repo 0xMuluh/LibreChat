@@ -118,6 +118,32 @@ describe('formatQuarto', () => {
       expect(parseRCellToolCall(part)?.language).toBeUndefined();
     });
 
+    it.each(['Python', 'py-3', '3d'])('takes no language %s that is not an engine name', (name) => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'x <- 1', cell_id: 'c1' }),
+          output: `<!-- noteCell cellId=c1 language=${name} status=completed -->\nok`,
+        },
+      } as unknown as TMessageContentParts;
+
+      expect(parseRCellToolCall(part)?.language).toBeUndefined();
+    });
+
+    it('takes an engine name with digits and underscores', () => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'x = 1', cell_id: 'c1' }),
+          output: '<!-- noteCell cellId=c1 language=python3_x status=completed -->\nok',
+        },
+      } as unknown as TMessageContentParts;
+
+      expect(parseRCellToolCall(part)?.language).toBe('python3_x');
+    });
+
     it("leaves out a language only the model's arguments name", () => {
       const part = {
         type: ContentTypes.TOOL_CALL,
