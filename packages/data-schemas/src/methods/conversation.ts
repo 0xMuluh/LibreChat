@@ -835,6 +835,10 @@ export interface ConversationMethods {
     user: string,
     interfaceConfig?: AppConfig['interfaceConfig'],
   ): Promise<{ archivedCount: number }>;
+  /** The conversations `deleteConvos(user, filter)` removes, subagent threads included. */
+  listConversationsToDelete(user: string, filter: QueryFilter<IConversation>): Promise<string[]>;
+  /** The conversations `archiveAllConvos(user)` archives. */
+  listConversationsToArchive(user: string): Promise<string[]>;
 }
 
 export interface ConversationMethodDeps
@@ -4999,6 +5003,43 @@ export function createConversationMethods(
     return archived + (result.modifiedCount ?? 0);
   }
 
+  /** The chats the user can see that are not archived yet. */
+  function archiveAllFilter(user: string): QueryFilter<IConversation> {
+    return {
+      user,
+      $and: [
+        { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+        getVisibleConversationRetentionFilter(),
+        getHumanConversationFilter(),
+      ],
+    };
+  }
+
+  async function listConversationsToArchive(user: string): Promise<string[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.distinct('conversationId', archiveAllFilter(user));
+  }
+
+  /** What `filter` matches, then wave by wave the subagent threads under it, as the delete
+   * cascades. */
+  async function listConversationsToDelete(
+    user: string,
+    filter: QueryFilter<IConversation>,
+  ): Promise<string[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const found = new Set<string>();
+    let wave: string[] = await Conversation.distinct('conversationId', { ...filter, user });
+    while (wave.length > 0) {
+      wave.forEach((conversationId) => found.add(conversationId));
+      const children: string[] = await Conversation.distinct('conversationId', {
+        user,
+        'subagentThread.parentConversationId': { $in: wave },
+      });
+      wave = children.filter((conversationId) => !found.has(conversationId));
+    }
+    return [...found];
+  }
+
   /**
    * Archives every conversation the user can currently see in one pass. Temporary and
    * retention-expired conversations are left alone: they are already hidden from the
@@ -5023,14 +5064,7 @@ export function createConversationMethods(
      * retry can find them again because they no longer match the sweep filter. */
     let attemptedArchiveWrite = false;
     try {
-      const filter = {
-        user,
-        $and: [
-          { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
-          getVisibleConversationRetentionFilter(),
-          getHumanConversationFilter(),
-        ],
-      };
+      const filter = archiveAllFilter(user);
 
       const snapshotBoundary = await Conversation.findOne(filter)
         .select('_id')
@@ -5374,5 +5408,7 @@ export function createConversationMethods(
     stampConvoLastResponse,
     deleteConvos,
     archiveAllConvos,
+    listConversationsToDelete,
+    listConversationsToArchive,
   };
 }
