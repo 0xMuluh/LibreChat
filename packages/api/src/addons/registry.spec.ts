@@ -12,6 +12,7 @@ import {
   hasWriteGuards,
   guardConversationWrite,
   refuseRun,
+  admitRun,
 } from './registry';
 
 const request = (body: Record<string, unknown> = {}) =>
@@ -150,6 +151,20 @@ describe('write guard', () => {
     expect(locked.res.status).toHaveBeenCalledWith(423);
   });
 
+  test('as middleware, goes on without asking when there is no existing conversation', async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'locked' }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const guard = guardConversationWrite('message.create', (req) => req.body?.conversationId);
+
+    for (const body of [{}, { conversationId: 'new' }]) {
+      const next = jest.fn();
+      guard(request(body), response(), next);
+      await settle();
+      expect(next).toHaveBeenCalledWith();
+    }
+    expect(fn).not.toHaveBeenCalled();
+  });
+
   test('a bulk write is asked about each conversation and stops at the first refusal', async () => {
     expect(hasWriteGuards()).toBe(false);
     const fn = jest.fn(({ conversationId }: { conversationId: string }) =>
@@ -172,6 +187,30 @@ describe('write guard', () => {
 });
 
 describe('spend admission', () => {
+  test('as middleware, answers 402 or calls next', async () => {
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: ({ conversationId }) =>
+        conversationId === 'over'
+          ? { allowed: false, reason: 'Group budget spent' }
+          : { allowed: true },
+    });
+    const run = async (conversationId: string) => {
+      const next = jest.fn();
+      const res = response();
+      admitRun(request({ conversationId }), res, next);
+      await settle();
+      return { next, res };
+    };
+
+    const within = await run('within');
+    expect(within.next).toHaveBeenCalledWith();
+    const over = await run('over');
+    expect(over.next).not.toHaveBeenCalled();
+    expect(over.res.status).toHaveBeenCalledWith(402);
+    expect(over.res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
+  });
+
   test('passes the run to the admission and answers 402 with its reason', async () => {
     const fn = jest.fn(() => ({ allowed: false as const, reason: 'Group budget spent' }));
     hooks.runAdmissions.push({ name: 'budgets', fn });

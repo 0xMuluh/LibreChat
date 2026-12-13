@@ -15,6 +15,7 @@ const {
   admitAssistantRequest,
   createOpenIDTokenRefresh,
   refuseRun,
+  guardConversationWrite,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -79,6 +80,7 @@ router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
+router.use(guardConversationWrite('message.create', (req) => req.body?.conversationId));
 router.use(buildEndpointOption);
 router.use(
   createOpenIDTokenRefresh({

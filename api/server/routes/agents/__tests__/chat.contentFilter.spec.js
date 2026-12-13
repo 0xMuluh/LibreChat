@@ -34,6 +34,7 @@ jest.mock('@librechat/api', () => ({
   },
   getSafeErrorMetadata: mockGetSafeErrorMetadata,
   refuseRun: jest.requireActual('@librechat/api').refuseRun,
+  guardConversationWrite: jest.requireActual('@librechat/api').guardConversationWrite,
 }));
 
 jest.mock('~/server/middleware', () => ({

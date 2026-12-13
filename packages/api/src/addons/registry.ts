@@ -1,4 +1,5 @@
 import { logger } from '@librechat/data-schemas';
+import { Constants } from 'librechat-data-provider';
 import type { AuditLog, ITransaction } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
@@ -158,14 +159,22 @@ export async function refuseConversationWrites(
   return false;
 }
 
-/** {@link refuseConversationWrite} as route middleware. */
+/**
+ * {@link refuseConversationWrite} as route middleware. A request with no existing conversation
+ * (no id, or a new chat) has nothing to guard and goes on.
+ */
 export function guardConversationWrite(
   kind: ConversationWriteKind,
-  getConversationId: (req: ServerRequest) => string,
+  getConversationId: (req: ServerRequest) => string | undefined,
 ): RequestHandler {
   return (req, res, next) => {
     const request = req as ServerRequest;
-    refuseConversationWrite(request, res, getConversationId(request), kind).then(
+    const conversationId = getConversationId(request);
+    if (!conversationId || conversationId === Constants.NEW_CONVO) {
+      next();
+      return;
+    }
+    refuseConversationWrite(request, res, conversationId, kind).then(
       (refused) => refused || next(),
       next,
     );
@@ -193,3 +202,8 @@ export async function refuseRun(req: ServerRequest, res: Response): Promise<bool
   }
   return false;
 }
+
+/** {@link refuseRun} as route middleware. */
+export const admitRun: RequestHandler = (req, res, next) => {
+  refuseRun(req as ServerRequest, res).then((refused) => refused || next(), next);
+};

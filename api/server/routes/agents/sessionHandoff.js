@@ -11,6 +11,8 @@ const {
   validateChatMessageIds,
   createOpenIDTokenRefresh,
   handoffMessageLimiters,
+  refuseRun,
+  guardConversationWrite,
 } = require('@librechat/api');
 const {
   requireJwtAuth,
@@ -44,7 +46,8 @@ module.exports = function sessionHandoff(readiness) {
     checkPermission,
     fork: forkConversationWithAnchor,
     readTranscript: readForkTranscript,
-    start: (req, res, next, admission) =>
+    start: async (req, res, next, admission) =>
+      (await refuseRun(req, res)) ||
       AgentController(req, res, next, initializeClient, null, admission),
     logger,
   });
@@ -70,7 +73,13 @@ module.exports = function sessionHandoff(readiness) {
     checkBan,
     uaParser,
   );
-  router.post('/proposals', forkIpLimiter, forkUserLimiter, handlers.propose);
+  router.post(
+    '/proposals',
+    forkIpLimiter,
+    forkUserLimiter,
+    guardConversationWrite('convo.fork', (req) => req.body?.conversationId),
+    handlers.propose,
+  );
   router.post(
     '/confirmations',
     handlers.parseConfirmation,

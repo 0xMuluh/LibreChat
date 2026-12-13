@@ -10,6 +10,7 @@ export {
   hasWriteGuards,
   guardConversationWrite,
   refuseRun,
+  admitRun,
 } from './registry';
 export type {
   AddonDecision,
