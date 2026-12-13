@@ -1,7 +1,6 @@
 import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
-import type { ConversationWriteKind } from './registry';
 import {
   hooks,
   emitNoteEvent,
@@ -9,8 +8,9 @@ import {
   notifyAuditEntry,
   runAfterSignIn,
   refuseConversationWrite,
-  refuseBulkConversationWrite,
+  refuseConversationDelete,
   guardConversationWrite,
+  guardBulkConversationWrite,
   refuseRun,
 } from './registry';
 
@@ -165,15 +165,18 @@ describe('write guard', () => {
   });
 
   test('a bulk write lists nothing without a guard', async () => {
-    const list = jest.fn(async (): Promise<Array<[ConversationWriteKind, string[]]>> => [
-      ['convo.delete', ['a']],
-    ]);
+    const list = jest.fn(async () => ['a']);
+    const next = jest.fn();
 
-    expect(await refuseBulkConversationWrite(request(), response(), list)).toBe(false);
+    expect(await refuseConversationDelete(request(), response(), list)).toBe(false);
+    guardBulkConversationWrite('convo.archive', list)(request(), response(), next);
+    await settle();
+
     expect(list).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith();
   });
 
-  test('a bulk write asks about each conversation and kind until a refusal', async () => {
+  test('a delete asks about each conversation and its note until a refusal', async () => {
     const fn = jest.fn(({ conversationId, kind }: { conversationId: string; kind: string }) =>
       conversationId === 'locked' && kind === 'note.delete'
         ? { allowed: false as const, reason: 'locked' }
@@ -182,19 +185,44 @@ describe('write guard', () => {
     hooks.writeGuards.push({ name: 'signoff', fn });
     const res = response();
 
-    expect(
-      await refuseBulkConversationWrite(request(), res, async () => [
-        ['convo.delete', ['a', 'locked']],
-        ['note.delete', ['locked', 'c']],
-      ]),
-    ).toBe(true);
+    expect(await refuseConversationDelete(request(), res, async () => ['a', 'locked', 'c'])).toBe(
+      true,
+    );
     expect(fn.mock.calls.map(([write]) => [write.kind, write.conversationId])).toEqual([
       ['convo.delete', 'a'],
+      ['note.delete', 'a'],
       ['convo.delete', 'locked'],
       ['note.delete', 'locked'],
     ]);
     expect(res.status).toHaveBeenCalledTimes(1);
     expect(res.json).toHaveBeenCalledWith({ error: 'locked' });
+  });
+
+  test('as middleware, a bulk write stops at a refusal and goes on when all are allowed', async () => {
+    const fn = jest.fn(({ conversationId }: { conversationId: string }) =>
+      conversationId === 'locked'
+        ? { allowed: false as const, reason: 'locked' }
+        : { allowed: true as const },
+    );
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const req = request();
+
+    const refused = { res: response(), next: jest.fn() };
+    guardBulkConversationWrite('convo.archive', async () => ['a', 'locked'])(
+      req,
+      refused.res,
+      refused.next,
+    );
+    const allowed = { res: response(), next: jest.fn() };
+    const list = jest.fn(async () => ['a', 'b']);
+    guardBulkConversationWrite('convo.archive', list)(req, allowed.res, allowed.next);
+    await settle();
+
+    expect(refused.next).not.toHaveBeenCalled();
+    expect(refused.res.status).toHaveBeenCalledWith(423);
+    expect(allowed.next).toHaveBeenCalledWith();
+    expect(list).toHaveBeenCalledWith(req);
+    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ kind: 'convo.archive' }));
   });
 });
 

@@ -262,18 +262,29 @@ module.exports = {
     isConversationImportError: jest.fn((error) => error?.name === 'ConversationImportError'),
     refuseConversationWrite,
     /** Mirror the real helpers over the mocks above. */
-    refuseBulkConversationWrite: jest.fn(async (req, res, list) => {
+    refuseConversationDelete: jest.fn(async (req, res, list) => {
       if (!writeGuardLoaded()) {
         return false;
       }
-      for (const [kind, conversationIds] of await list()) {
-        for (const conversationId of conversationIds) {
+      for (const conversationId of await list()) {
+        for (const kind of ['convo.delete', 'note.delete']) {
           if (await refuseConversationWrite(req, res, conversationId, kind)) {
             return true;
           }
         }
       }
       return false;
+    }),
+    guardBulkConversationWrite: jest.fn((kind, list) => async (req, res, next) => {
+      if (!writeGuardLoaded()) {
+        return next();
+      }
+      for (const conversationId of await list(req)) {
+        if (await refuseConversationWrite(req, res, conversationId, kind)) {
+          return;
+        }
+      }
+      next();
     }),
     guardConversationWrite: jest.fn((kind, getConversationId) => async (req, res, next) => {
       if (!(await refuseConversationWrite(req, res, getConversationId(req), kind))) {

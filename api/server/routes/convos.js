@@ -58,8 +58,9 @@ const {
   isStopConfirmed,
   withToolCallPreviews,
   refuseConversationWrite,
-  refuseBulkConversationWrite,
+  refuseConversationDelete,
   guardConversationWrite,
+  guardBulkConversationWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys, EModelEndpoint } = require('librechat-data-provider');
@@ -77,7 +78,6 @@ const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
 const { deleteNoteData } = require('~/server/services/NoteCells/deleteNotes');
-const { NoteCell } = require('~/server/services/NoteCells/models');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
@@ -564,20 +564,6 @@ async function deleteDeletedNotes(userId, conversationIds) {
   }
 }
 
-/** What a delete of `filter` removes, for the add-ons' write guards: each conversation, and
- * each note among them. */
-async function listDeletion(userId, filter) {
-  const conversationIds = await db.listConversationsToDelete(userId, filter);
-  const noteIds = await NoteCell.distinct('conversationId', {
-    user: userId,
-    conversationId: { $in: conversationIds },
-  });
-  return [
-    ['convo.delete', conversationIds],
-    ['note.delete', noteIds],
-  ];
-}
-
 router.delete('/', configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source } = req.body?.arg ?? {};
@@ -600,7 +586,11 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   try {
-    if (await refuseBulkConversationWrite(req, res, () => listDeletion(req.user.id, filter))) {
+    if (
+      await refuseConversationDelete(req, res, () =>
+        db.listConversationsToDelete(req.user.id, filter),
+      )
+    ) {
       return;
     }
     const tenantId =
@@ -714,7 +704,9 @@ router.delete('/', configMiddleware, async (req, res) => {
 
 router.delete('/all', configMiddleware, async (req, res) => {
   try {
-    if (await refuseBulkConversationWrite(req, res, () => listDeletion(req.user.id, {}))) {
+    if (
+      await refuseConversationDelete(req, res, () => db.listConversationsToDelete(req.user.id, {}))
+    ) {
       return;
     }
     const tenantId =
@@ -772,10 +764,7 @@ router.post(
 router.post(
   '/archive/all',
   configMiddleware,
-  (req, res, next) =>
-    refuseBulkConversationWrite(req, res, async () => [
-      ['convo.archive', await db.listConversationsToArchive(req.user.id)],
-    ]).then((refused) => refused || next(), next),
+  guardBulkConversationWrite('convo.archive', (req) => db.listConversationsToArchive(req.user.id)),
   archiveAllHandler,
 );
 

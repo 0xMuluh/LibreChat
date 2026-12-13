@@ -140,26 +140,53 @@ export async function refuseConversationWrite(
 }
 
 /**
- * {@link refuseConversationWrite} for each conversation a bulk write touches, as each kind of
- * write in turn. `list` names them; it is called only when an add-on guards writes, so without
- * one the bulk write reads nothing more.
+ * {@link refuseConversationWrite} for each conversation `list` names, as each of `kinds`, before
+ * anything changes. `list` is called only when an add-on guards writes, so without one the write
+ * reads nothing more.
  */
-export async function refuseBulkConversationWrite(
+async function refuseEachConversationWrite(
   req: ServerRequest,
   res: Response,
-  list: () => Promise<Array<[ConversationWriteKind, string[]]>>,
+  kinds: ConversationWriteKind[],
+  list: () => Promise<string[]>,
 ): Promise<boolean> {
   if (hooks.writeGuards.length === 0) {
     return false;
   }
-  for (const [kind, conversationIds] of await list()) {
-    for (const conversationId of conversationIds) {
+  for (const conversationId of await list()) {
+    for (const kind of kinds) {
       if (await refuseConversationWrite(req, res, conversationId, kind)) {
         return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * Asks about each conversation a delete removes, subagent threads included, as `convo.delete`
+ * and, for its note, `note.delete`. One refusal refuses the whole delete.
+ */
+export function refuseConversationDelete(
+  req: ServerRequest,
+  res: Response,
+  list: () => Promise<string[]>,
+): Promise<boolean> {
+  return refuseEachConversationWrite(req, res, ['convo.delete', 'note.delete'], list);
+}
+
+/** Route middleware that asks about each conversation a bulk write touches, as `kind`. */
+export function guardBulkConversationWrite(
+  kind: ConversationWriteKind,
+  list: (req: ServerRequest) => Promise<string[]>,
+): RequestHandler {
+  return (req, res, next) => {
+    const request = req as ServerRequest;
+    refuseEachConversationWrite(request, res, [kind], () => list(request)).then(
+      (refused) => refused || next(),
+      next,
+    );
+  };
 }
 
 /**

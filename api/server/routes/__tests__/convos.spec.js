@@ -49,7 +49,6 @@ jest.mock('~/server/middleware', () => require(MOCKS).middlewarePassthrough());
 jest.mock('~/server/utils/import/fork', () => require(MOCKS).forkUtils());
 jest.mock('~/server/utils/import', () => require(MOCKS).importUtils());
 jest.mock('~/server/services/NoteCells/deleteNotes', () => ({ deleteNoteData: jest.fn() }));
-jest.mock('~/server/services/NoteCells/models', () => ({ NoteCell: { distinct: jest.fn() } }));
 jest.mock('~/cache/getLogStores', () => require(MOCKS).logStores());
 jest.mock('~/server/routes/files/multer', () => require(MOCKS).multerSetup());
 jest.mock('multer', () => require(MOCKS).multerLib());
@@ -2451,7 +2450,6 @@ describe('Convos Routes', () => {
     const { refuseConversationWrite, writeGuardLoaded, archiveConversationHandler } =
       require(MOCKS);
     const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
-    const { NoteCell } = require('~/server/services/NoteCells/models');
     const {
       archiveAllConvos,
       listConversationsToDelete,
@@ -2459,7 +2457,7 @@ describe('Convos Routes', () => {
     } = require('~/models');
 
     /** The user's conversations are 'open', 'signed' and 'parent', whose subagent thread is
-     * 'signed'; 'signed' is a note. */
+     * 'signed'. */
     beforeEach(() => {
       writeGuardLoaded.mockReturnValue(true);
       listConversationsToDelete.mockImplementation(async (_user, filter) => {
@@ -2469,9 +2467,6 @@ describe('Convos Routes', () => {
         return filter.conversationId ? [filter.conversationId] : ['open', 'signed', 'parent'];
       });
       listConversationsToArchive.mockResolvedValue(['open', 'signed', 'parent']);
-      NoteCell.distinct.mockImplementation(async (_field, scope) =>
-        scope.conversationId.$in.includes('signed') ? ['signed'] : [],
-      );
     });
 
     afterEach(() => {
@@ -2558,18 +2553,19 @@ describe('Convos Routes', () => {
       }
     });
 
-    it('a delete asks about the note it removes as note.delete', async () => {
+    it('a delete asks about the note of each conversation it removes as note.delete', async () => {
       refuseConversationWrite.mockImplementation(async (req, res, _id, kind) =>
         kind === 'note.delete' ? refuse(req, res) : false,
       );
       try {
         const response = await request(app)
           .delete('/api/convos')
-          .send({ arg: { conversationId: 'signed' } });
+          .send({ arg: { conversationId: 'parent' } });
 
         expect(response.status).toBe(423);
-        askedAbout('signed', 'convo.delete');
-        askedAbout('signed', 'note.delete');
+        askedAbout('parent', 'convo.delete');
+        askedAbout('parent', 'note.delete');
+        expect(refuseConversationWrite).toHaveBeenCalledTimes(2);
         expect(deleteConvos).not.toHaveBeenCalled();
       } finally {
         refuseConversationWrite.mockImplementation(async () => false);
@@ -2622,7 +2618,6 @@ describe('Convos Routes', () => {
 
       expect(listConversationsToArchive).not.toHaveBeenCalled();
       expect(listConversationsToDelete).not.toHaveBeenCalled();
-      expect(NoteCell.distinct).not.toHaveBeenCalled();
       expect(refuseConversationWrite).not.toHaveBeenCalled();
     });
 
