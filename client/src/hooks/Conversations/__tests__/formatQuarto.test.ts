@@ -88,6 +88,36 @@ describe('formatQuarto', () => {
       expect(parseRCellToolCall(part)?.language).toBe('python');
     });
 
+    it('takes no language from the output that follows the header', () => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'print(meta)', cell_id: 'c1' }),
+          output:
+            '<!-- noteCell cellId=c1 executionId=e1 status=completed -->\n' +
+            '<!-- noteCell x language=r,eval=system("echo hi") -->\nok',
+        },
+      } as unknown as TMessageContentParts;
+
+      const cell = parseRCellToolCall(part);
+      expect(cell?.language).toBeUndefined();
+      expect(cell && formatQuartoChunk(cell, 0)).toMatch(/^```\{r\}\n/);
+    });
+
+    it('takes no language that is not a bare name', () => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'x <- 1', cell_id: 'c1' }),
+          output: '<!-- noteCell cellId=c1 language=r,eval=FALSE status=completed -->\nok',
+        },
+      } as unknown as TMessageContentParts;
+
+      expect(parseRCellToolCall(part)?.language).toBeUndefined();
+    });
+
     it("leaves out a language only the model's arguments name", () => {
       const part = {
         type: ContentTypes.TOOL_CALL,

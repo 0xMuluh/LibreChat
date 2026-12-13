@@ -110,8 +110,9 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
 
   // If cellId wasn't in arguments, inspect output for metadata tags
   const output = typeof toolCall.output === 'string' ? toolCall.output : '';
-  // The language OmicsBase saved the cell in, after checking it against notes.languages.
-  const language = /<!--\s*noteCell\s[^>]*?\slanguage=([^\s]+)/.exec(output)?.[1];
+  // The language OmicsBase saved the cell in, after checking it against notes.languages. Only the
+  // header OmicsBase writes on the first line counts, so the cell's own output never names it.
+  const language = /^<!--\s*noteCell\s[^>\n]*?\slanguage=([A-Za-z][\w-]*)\s/.exec(output)?.[1];
   if (!cellId && output) {
     const metaMatch = /<!--\s*noteCell\s+cellId=([^\s]+)/.exec(output);
     if (metaMatch && metaMatch[1]) {
