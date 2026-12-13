@@ -12,6 +12,7 @@ const config: RoihuConfig = {
   relayFingerprint: 'fp',
   scriptsDir: '/scripts',
   appUrl: 'https://omicsbase.example',
+  addonsDisabled: '',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -646,6 +647,19 @@ describe('createRoihuClient', () => {
     expect((await w.client.pair('u1')).image).toBe(
       'registry.example.org/enterprise/reports:v1.41.0-roihu1',
     );
+  });
+
+  it('passes OMICSBASE_ADDONS_DISABLED on to the Reports job', async () => {
+    const env = {
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      OMICSBASE_ADDONS_DISABLED: '1',
+    };
+    expect(roihuConfig(env)?.addonsDisabled).toBe('1');
+    const w = fakeWorld({ config: { ...config, addonsDisabled: '1' }, imageExists: true });
+    await w.client.launch('u1', R1, goodInput);
+    const [session] = Object.values(w.jobs);
+    expect(session.body.env).toMatchObject({ OMICSBASE_ADDONS_DISABLED: '1' });
   });
 
   it('has the Roihu prepare job pull the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {

@@ -29,6 +29,8 @@ export interface RoihuConfig {
   scriptsDir: string;
   /** This OmicsBase's address, which an attached machine connects to. */
   appUrl: string;
+  /** OMICSBASE_ADDONS_DISABLED, passed on to each Reports job. */
+  addonsDisabled: string;
 }
 
 /** Reads the configuration; null when no router is set up on this deployment. */
@@ -47,6 +49,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     relayFingerprint: env.ROIHU_RELAY_FINGERPRINT || '',
     scriptsDir: env.ROIHU_SCRIPTS_DIR || '',
     appUrl: (env.DOMAIN_CLIENT || '').replace(/\/$/, ''),
+    addonsDisabled: env.OMICSBASE_ADDONS_DISABLED || '',
   };
 }
 
@@ -693,6 +696,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
           RELAY_FINGERPRINT: c.relayFingerprint,
           RELAY_REMOTE: route.relay_remote,
           RELAY_AUTH: route.relay_auth,
+          OMICSBASE_ADDONS_DISABLED: c.addonsDisabled,
         },
         script,
       });
