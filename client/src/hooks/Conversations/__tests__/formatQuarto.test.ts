@@ -74,6 +74,18 @@ describe('formatQuarto', () => {
       expect(result?.cellId).toBe('cell_auto1');
     });
 
+    it('extracts the language the cell was written in', () => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'import scanpy as sc', language: 'python' }),
+        },
+      } as unknown as TMessageContentParts;
+
+      expect(parseRCellToolCall(part)?.language).toBe('python');
+    });
+
     it('ignores non-R tool calls', () => {
       const part = {
         type: ContentTypes.TOOL_CALL,
@@ -99,6 +111,12 @@ describe('formatQuarto', () => {
       expect(chunk).toContain('#| echo: true');
       expect(chunk).toContain('library(mia)\ntse');
       expect(chunk).toContain('```');
+    });
+
+    it("runs a cell with its language's engine", () => {
+      const chunk = formatQuartoChunk({ code: 'import scanpy as sc', language: 'python' }, 0);
+      expect(chunk.startsWith('```{python}\n#| label: cell-1')).toBe(true);
+      expect(chunk).not.toContain('```{r}');
     });
   });
 
