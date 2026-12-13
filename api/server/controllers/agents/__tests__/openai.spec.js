@@ -289,6 +289,7 @@ jest.mock('@librechat/api', () => ({
     .fn()
     .mockReturnValue({ request: { model: 'agent-123', messages: [], stream: false } }),
   assertAgentModelAllowed: jest.fn().mockResolvedValue(undefined),
+  refuseRun: jest.fn().mockResolvedValue(false),
   initializeAgent: jest.fn().mockResolvedValue({
     id: 'agent-123',
     model: 'gpt-4',
@@ -2036,6 +2037,24 @@ describe('OpenAIChatCompletionController', () => {
       await OpenAIChatCompletionController(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
       expect(createErrorResponse.mock.calls.at(-1)[1]).toBe('server_error');
+    });
+  });
+
+  describe('add-on run admission', () => {
+    it("passes the agent's model and the conversation, and a refusal starts no run", async () => {
+      const api = require('@librechat/api');
+      const { getAgent } = require('~/models');
+      getAgent.mockResolvedValueOnce({ id: 'agent-123', provider: 'openAI', model: 'gpt-4o' });
+      api.refuseRun.mockResolvedValueOnce(true);
+
+      await OpenAIChatCompletionController(req, res);
+
+      expect(api.refuseRun).toHaveBeenCalledWith(req, res, {
+        conversationId: expect.any(String),
+        model: 'gpt-4o',
+        endpoint: 'agents',
+      });
+      expect(api.initializeAgent).not.toHaveBeenCalled();
     });
   });
 

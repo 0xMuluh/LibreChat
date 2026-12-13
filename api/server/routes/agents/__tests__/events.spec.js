@@ -25,7 +25,6 @@ jest.mock('@librechat/api', () => ({
   }),
   createAgentTriggerIngressHandlers: mockCreateAgentTriggerIngressHandlers,
   createMessageFilterPii: () => (_req, _res, next) => next(),
-  admitRun: jest.requireActual('@librechat/api').admitRun,
 }));
 
 jest.mock('~/models', () => ({

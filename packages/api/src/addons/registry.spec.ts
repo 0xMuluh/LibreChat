@@ -12,7 +12,6 @@ import {
   hasWriteGuards,
   guardConversationWrite,
   refuseRun,
-  admitRun,
 } from './registry';
 
 const request = (body: Record<string, unknown> = {}) =>
@@ -187,28 +186,23 @@ describe('write guard', () => {
 });
 
 describe('spend admission', () => {
-  test('as middleware, answers 402 or calls next', async () => {
-    hooks.runAdmissions.push({
-      name: 'budgets',
-      fn: ({ conversationId }) =>
-        conversationId === 'over'
-          ? { allowed: false, reason: 'Group budget spent' }
-          : { allowed: true },
-    });
-    const run = async (conversationId: string) => {
-      const next = jest.fn();
-      const res = response();
-      admitRun(request({ conversationId }), res, next);
-      await settle();
-      return { next, res };
-    };
+  test('takes the run fields from the caller when its body has another shape', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.runAdmissions.push({ name: 'budgets', fn });
+    const req = request({ model: 'agent-1', conversation_id: 'c1' });
+    const res = response();
 
-    const within = await run('within');
-    expect(within.next).toHaveBeenCalledWith();
-    const over = await run('over');
-    expect(over.next).not.toHaveBeenCalled();
-    expect(over.res.status).toHaveBeenCalledWith(402);
-    expect(over.res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
+    expect(
+      await refuseRun(req, res, { conversationId: 'c1', model: 'gpt-4o', endpoint: 'agents' }),
+    ).toBe(false);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'c1',
+      model: 'gpt-4o',
+      endpoint: 'agents',
+    });
+    expect(res.status).not.toHaveBeenCalled();
   });
 
   test('passes the run to the admission and answers 402 with its reason', async () => {

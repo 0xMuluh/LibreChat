@@ -25,7 +25,6 @@ const {
   createAgentTriggerIngressHandlers,
   createMessageFilterPii,
   admitChatCompletionOutputProtection,
-  admitRun,
 } = require('@librechat/api');
 const {
   OpenAIChatCompletionController,
@@ -133,7 +132,6 @@ router.post(
   '/chat/completions',
   admitChatCompletionOutputProtection,
   checkAgentPermission,
-  admitRun,
   OpenAIChatCompletionController,
 );
 

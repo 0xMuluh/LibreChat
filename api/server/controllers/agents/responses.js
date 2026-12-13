@@ -114,6 +114,8 @@ const {
   getModelEndUsage,
   hasEntityEmbeddings,
   createGeneratedFileQueue,
+  refuseConversationWrite,
+  refuseRun,
 } = require('@librechat/api');
 const {
   createResponsesToolEndCallback,
@@ -540,6 +542,9 @@ const executeResponse = async (envelope, { req, res }) => {
             project.reason === 'server_error' ? 'server_error' : 'not_found',
           );
         }
+        if (await refuseConversationWrite(req, res, conversationId, 'message.create')) {
+          return;
+        }
         req.resolvedConversation = project.conversation;
         req.chatProjectContext = project.context;
       }
@@ -557,6 +562,15 @@ const executeResponse = async (envelope, { req, res }) => {
 
       const getEndpointModels = (endpoint) => getEndpointModelsConfig(req, endpoint);
       await assertAgentModelAllowed({ agent, getEndpointModels });
+      if (
+        await refuseRun(req, res, {
+          conversationId,
+          model: agent.model,
+          endpoint: EModelEndpoint.agents,
+        })
+      ) {
+        return;
+      }
       req.turnStartedAt = envelope.receivedAt;
       const { decision: codeEnvironmentDecision, conversation: admittedConversation } =
         await resolveAdmittedCodeEnvironmentDecision({

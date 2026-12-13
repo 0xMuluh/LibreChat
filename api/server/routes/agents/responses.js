@@ -21,11 +21,7 @@
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
-const {
-  createStoredToolContinuation,
-  admitResponsesOutputProtection,
-  admitRun,
-} = require('@librechat/api');
+const { createStoredToolContinuation, admitResponsesOutputProtection } = require('@librechat/api');
 const db = require('~/models');
 const {
   createResponse,
@@ -106,7 +102,6 @@ router.post(
   '/',
   admitResponsesOutputProtection,
   checkAgentPermission,
-  admitRun,
   continueTools,
   background.create,
 );

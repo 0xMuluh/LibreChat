@@ -91,6 +91,7 @@ const {
   getModelEndUsage,
   hasEntityEmbeddings,
   createGeneratedFileQueue,
+  refuseRun,
 } = require('@librechat/api');
 const {
   buildSummarizationHandlers,
@@ -434,6 +435,15 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
 
       const getEndpointModels = (endpoint) => getEndpointModelsConfig(req, endpoint);
       await assertAgentModelAllowed({ agent, getEndpointModels });
+      if (
+        await refuseRun(req, res, {
+          conversationId,
+          model: agent.model,
+          endpoint: EModelEndpoint.agents,
+        })
+      ) {
+        return;
+      }
       req.turnStartedAt = envelope.receivedAt;
       const { decision: codeEnvironmentDecision, conversation: admittedConversation } =
         await resolveAdmittedCodeEnvironmentDecision({

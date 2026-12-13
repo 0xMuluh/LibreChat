@@ -181,18 +181,23 @@ export function guardConversationWrite(
   };
 }
 
+type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;
+
 /**
  * Answers 402 and returns true when an add-on refuses to start this run. An admission that
- * throws is logged and skipped.
+ * throws is logged and skipped. The run's fields default to those of a chat request body;
+ * callers whose body has another shape pass them.
  */
-export async function refuseRun(req: ServerRequest, res: Response): Promise<boolean> {
-  const run = {
-    req,
-    userId: req.user?.id ?? '',
+export async function refuseRun(
+  req: ServerRequest,
+  res: Response,
+  fields: RunFields = {
     conversationId: req.body?.conversationId,
     model: req.body?.model,
     endpoint: req.body?.endpoint,
-  };
+  },
+): Promise<boolean> {
+  const run = { req, userId: req.user?.id ?? '', ...fields };
   for (const { name, fn } of hooks.runAdmissions) {
     const decision = await call(name, 'spend.beforeRun', () => fn(run));
     if (decision?.allowed === false) {
@@ -202,8 +207,3 @@ export async function refuseRun(req: ServerRequest, res: Response): Promise<bool
   }
   return false;
 }
-
-/** {@link refuseRun} as route middleware. */
-export const admitRun: RequestHandler = (req, res, next) => {
-  refuseRun(req as ServerRequest, res).then((refused) => refused || next(), next);
-};
