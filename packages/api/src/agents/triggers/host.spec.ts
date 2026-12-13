@@ -463,6 +463,26 @@ describe('createAgentTriggerExecutionHost fire adapter', () => {
     });
   });
 
+  it('fails a run an add-on refuses at admission for good, with its reason', async () => {
+    expect.hasAssertions();
+    const fetcher = fetchMock(async () =>
+      response({ error: 'The group budget is spent' }, { status: 402 }),
+    );
+    const host = createAgentTriggerExecutionHost(deps(fetcher));
+
+    await host.dispatch(createFireEnvelope()).catch((error: unknown) => {
+      expectExecutionError(error, {
+        mode: 'fire',
+        certainty: 'definite',
+        retryable: false,
+        code: 'FIRE_REJECTED',
+        status: 402,
+      });
+      expect((error as Error).message).toContain('The group budget is spent');
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('retries an expired delivery token so the next attempt can remint it', async () => {
     expect.hasAssertions();
     const fetcher = fetchMock(async () => response({ code: 'UNAUTHORIZED' }, { status: 401 }));
