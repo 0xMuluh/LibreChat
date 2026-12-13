@@ -134,6 +134,7 @@ describe('note routes: creating a cell', () => {
     });
     expect(mockNoteCells.findOrCreateCell).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'convo-b', messageId: 'msg-of-a' }),
+      expect.any(Function),
     );
   });
 
@@ -207,11 +208,32 @@ describe('note routes: an add-on write guard', () => {
 
   it('refuses a new cell in a note the guard refuses', async () => {
     guard.mockReturnValue({ allowed: false, reason: 'The note is signed off' });
+    const created = jest.fn();
+    mockNoteCells.findOrCreateCell.mockImplementationOnce(async (_input, canCreate) =>
+      (await canCreate()) ? created() : null,
+    );
 
-    await request(app).post('/api/notes/convo-b/cells').send({ content: 'x' }).expect(423);
+    const res = await request(app).post('/api/notes/convo-b/cells').send({ content: 'x' });
 
-    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'note.revise' }));
-    expect(mockNoteCells.findOrCreateCell).not.toHaveBeenCalled();
+    expect(res.status).toBe(423);
+    expect(res.body).toEqual({ error: 'The note is signed off' });
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'convo-b', kind: 'note.revise' }),
+    );
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it("still returns a refused note's existing cell without asking the guard", async () => {
+    guard.mockReturnValue({ allowed: false, reason: 'The note is signed off' });
+    mockNoteCells.findOrCreateCell.mockResolvedValueOnce(storedCell());
+
+    const res = await request(app)
+      .post('/api/notes/convo-b/cells')
+      .send({ messageId: 'm1', blockKey: 'tool-call_1' })
+      .expect(201);
+
+    expect(res.body.id).toBe('c1');
+    expect(guard).not.toHaveBeenCalled();
   });
 
   it('refuses a run when the guard throws', async () => {

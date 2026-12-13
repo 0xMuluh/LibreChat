@@ -61,13 +61,13 @@ afterEach(async () => {
 });
 
 test('preserves cell identity, revisions, durable results and console artifact access', async () => {
-  const cell = await service.findOrCreateCell({
+  const cell = (await service.findOrCreateCell({
     conversationId: 'chat',
     userId: 'alice',
     messageId: 'msg',
     blockKey: 'block',
     content: 'print(42)',
-  });
+  }))!;
   const same = await service.findOrCreateCell({
     conversationId: 'chat',
     userId: 'alice',
@@ -75,7 +75,7 @@ test('preserves cell identity, revisions, durable results and console artifact a
     blockKey: 'block',
     content: 'ignored',
   });
-  expect(same.id).toBe(cell.id);
+  expect(same?.id).toBe(cell.id);
   const revision = await service.appendRevision({
     conversationId: 'chat',
     userId: 'alice',
@@ -562,14 +562,15 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
     fetchArtifactFromEngine: artifact,
     signalCancel: cancel,
   });
-  const create = (conversationId: string, messageId: string) =>
-    guarded.findOrCreateCell({
-      conversationId,
-      userId: 'alice',
-      messageId,
-      blockKey: 'tool-call_1',
-      content: 'x',
-    });
+  const input = (conversationId: string, messageId: string) => ({
+    conversationId,
+    userId: 'alice',
+    messageId,
+    blockKey: 'tool-call_1',
+    content: 'x',
+  });
+  const create = async (conversationId: string, messageId: string) =>
+    (await guarded.findOrCreateCell(input(conversationId, messageId)))!;
 
   it("refuses a cell for another note's message and creates nothing", async () => {
     await expect(create('note-b', 'msg-a')).rejects.toMatchObject({
@@ -599,6 +600,21 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
 
     expect(same.id).toBe(cell.id);
     expect(getMessageConversation).not.toHaveBeenCalled();
+  });
+
+  it('creates a missing cell only when canCreate agrees, and finds one without asking', async () => {
+    const refuse = jest.fn(async () => false);
+
+    expect(await guarded.findOrCreateCell(input('note-a', 'msg-a'), refuse)).toBeNull();
+    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(await models.NoteCell.countDocuments({})).toBe(0);
+
+    const cell = await create('note-a', 'msg-a');
+    refuse.mockClear();
+
+    const found = await guarded.findOrCreateCell(input('note-a', 'msg-a'), refuse);
+    expect(found?.id).toBe(cell.id);
+    expect(refuse).not.toHaveBeenCalled();
   });
 });
 

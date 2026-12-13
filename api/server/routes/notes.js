@@ -1,6 +1,6 @@
 const express = require('express');
 const { pipeline } = require('stream');
-const { NoteError, guardConversationWrite } = require('@librechat/api');
+const { NoteError, guardConversationWrite, refuseConversationWrite } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
@@ -213,20 +213,26 @@ authed.get(
   }),
 );
 
+/** Finds a card's cell; an add-on is asked only when the cell would be added to the note. */
 authed.post(
   '/cells',
-  guardNoteWrite('note.revise'),
   asyncHandler(async (req, res) => {
     const { content, messageId, blockKey, cellId } = req.body || {};
-    const cell = await noteCells.findOrCreateCell({
-      conversationId: req.noteConversationId,
-      userId: req.noteUserId,
-      cellId,
-      messageId: messageId || null,
-      blockKey: blockKey || null,
-      content: content || '',
-    });
-    res.status(201).json(cell);
+    const cell = await noteCells.findOrCreateCell(
+      {
+        conversationId: req.noteConversationId,
+        userId: req.noteUserId,
+        cellId,
+        messageId: messageId || null,
+        blockKey: blockKey || null,
+        content: content || '',
+      },
+      async () =>
+        !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
+    );
+    if (cell) {
+      res.status(201).json(cell);
+    }
   }),
 );
 

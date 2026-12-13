@@ -11,7 +11,11 @@ import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './s
 import type { SerializedCell, SerializedRevision } from './serialization';
 export interface CellStore {
   createCell(input: CellInput): Promise<SerializedCell>;
-  findOrCreateCell(input: CellInput): Promise<SerializedCell>;
+  /** Finds the cell, or creates it unless `canCreate` says no, which returns null. */
+  findOrCreateCell(
+    input: CellInput,
+    canCreate?: () => Promise<boolean>,
+  ): Promise<SerializedCell | null>;
   /** All of the note's cells, or only `onlyCellIds` when given. */
   listCells(
     conversationId: string,
@@ -71,14 +75,17 @@ export function createCellStore(
     return serializeCell(cell, revision);
   }
 
-  async function findOrCreateCell({
-    conversationId,
-    userId,
-    cellId = null,
-    messageId = null,
-    blockKey = null,
-    content = '',
-  }: CellInput) {
+  async function findOrCreateCell(
+    {
+      conversationId,
+      userId,
+      cellId = null,
+      messageId = null,
+      blockKey = null,
+      content = '',
+    }: CellInput,
+    canCreate?: () => Promise<boolean>,
+  ) {
     if (cellId && isValidObjectId(cellId)) {
       const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
       if (cell) {
@@ -113,6 +120,9 @@ export function createCellStore(
       }
     }
 
+    if (canCreate && !(await canCreate())) {
+      return null;
+    }
     return createCell({ conversationId, userId, content, messageId, blockKey });
   }
 
