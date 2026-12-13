@@ -82,6 +82,7 @@ const {
   configureMessageFilterRegexValidator,
   configureFileConfigRegexEngine,
   configureAgentEventRuntime,
+  setNotesConfig,
   createAgentEventTerminalHandler,
   createScheduleWriteGate,
   startCodeEnvironmentLifecycleReconciler,
@@ -362,6 +363,8 @@ const startServer = async () => {
     interruptGraceMs: appConfig?.endpoints?.agents?.backgroundTasks?.shutdownInterruptGraceMs,
   });
   configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
+  /** Before requests arrive: note cells and the MCP servers read `notes` from librechat.yaml. */
+  setNotesConfig(appConfig.notes);
   warnOnUnreachableDeliveryPaths(appConfig);
   initializeFileStorage(appConfig);
   const projectRoot = path.resolve(__dirname, '../..');

@@ -29,7 +29,6 @@ jest.mock('@librechat/api', () => ({
   createMCPAppBindingCodec: jest.fn(() => ({ create: jest.fn(), verify: jest.fn() })),
   createMCPPolicyResolver: jest.fn(() => jest.fn()),
   reportStoredMCPTombstones: jest.fn().mockResolvedValue(undefined),
-  setNotesConfig: jest.fn(),
   get getDeploymentPluginMcpServers() {
     return mockGetDeploymentPluginMcpServers;
   },

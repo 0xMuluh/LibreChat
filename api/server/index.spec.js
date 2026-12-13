@@ -210,6 +210,23 @@ describe('Startup readiness wiring', () => {
     }
   });
 
+  it('sets the notes config from the startup app config before either server entry listens', () => {
+    const experimental = fs.readFileSync(path.join(__dirname, 'experimental.js'), 'utf8');
+
+    for (const [name, contents] of [
+      ['index.js', source],
+      ['experimental.js', experimental],
+    ]) {
+      const appConfigIndex = contents.indexOf('const appConfig = await getAppConfig(');
+      const notesIndex = contents.indexOf('setNotesConfig(appConfig.notes);');
+      const listenIndex = contents.indexOf('const server = app.listen');
+
+      expect([name, appConfigIndex > -1]).toEqual([name, true]);
+      expect([name, notesIndex > appConfigIndex]).toEqual([name, true]);
+      expect([name, listenIndex > notesIndex]).toEqual([name, true]);
+    }
+  });
+
   it('delegates readiness settings to the TypeScript helper in both server entries', () => {
     const experimental = fs.readFileSync(path.join(__dirname, 'experimental.js'), 'utf8');
 
