@@ -74,6 +74,7 @@ const handlers = createAdminUsersHandlers({
   prepareAgentTriggerUserPurge,
   cancelAgentTriggerUserPurge,
   purgeAgentTriggerDeliveriesForUser,
+  listConversationsToDelete: db.listConversationsToDelete,
   revokeUserCodeEnvironmentWorkers: async (userId) =>
     revokeUserCodeEnvironmentWorkers({
       mongoose,

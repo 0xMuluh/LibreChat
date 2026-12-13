@@ -7,6 +7,7 @@ import type { ServerRequest } from '~/types/http';
 import type { AdminUsersDeps } from './users';
 import { createAdminUsersHandlers } from './users';
 import { eraseUserData } from '~/user/erasure';
+import { hooks } from '~/addons/registry';
 
 jest.mock('~/user/erasure', () => ({
   ...jest.requireActual('~/user/erasure'),
@@ -72,6 +73,7 @@ function createDeps(overrides: Partial<AdminUsersDeps> = {}): AdminUsersDeps {
       .fn()
       .mockResolvedValue({ deletedCount: 1, message: 'User was deleted successfully.' }),
     deleteUserCodeEnvironments: jest.fn().mockResolvedValue(0),
+    listConversationsToDelete: jest.fn().mockResolvedValue([]),
     invalidateCodeEnvironmentConfigCache: jest.fn().mockResolvedValue(undefined),
     deleteConfig: jest.fn().mockResolvedValue(null),
     deleteAclEntries: jest.fn().mockResolvedValue(undefined),
@@ -405,6 +407,46 @@ describe('createAdminUsersHandlers', () => {
       expect(deps.purgeAgentTriggerDeliveriesForUser).toHaveBeenCalledWith(validUserId);
       expect(deps.cancelAgentTriggerUserPurge).not.toHaveBeenCalled();
       expect(deps.cancelAgentTriggerUserDeletion).not.toHaveBeenCalled();
+    });
+
+    it('answers 423 and erases nothing when an add-on refuses a conversation', async () => {
+      hooks.writeGuards.push({
+        name: 'signoff',
+        fn: ({ conversationId, kind }) =>
+          conversationId === 'signed' && kind === 'note.delete'
+            ? { allowed: false, reason: 'The note is signed off' }
+            : { allowed: true },
+      });
+      const deps = createDeps({
+        listConversationsToDelete: jest.fn().mockResolvedValue(['open', 'signed']),
+      });
+      const handlers = createAdminUsersHandlers(deps);
+      const { req, res, status, json } = createReqRes({ params: { id: validUserId } });
+
+      try {
+        await handlers.deleteUser(req, res);
+      } finally {
+        hooks.writeGuards.length = 0;
+      }
+
+      expect(deps.listConversationsToDelete).toHaveBeenCalledWith(validUserId, {});
+      expect(status).toHaveBeenCalledWith(423);
+      expect(json).toHaveBeenCalledWith({ error: 'The note is signed off' });
+      expect(deps.beginAgentTriggerUserDeletion).not.toHaveBeenCalled();
+      expect(deps.quiesceUserSchedules).not.toHaveBeenCalled();
+      expect(eraseUserData).not.toHaveBeenCalled();
+      expect(deps.deleteUserById).not.toHaveBeenCalled();
+    });
+
+    it('lists no conversations when no add-on guards writes', async () => {
+      const deps = createDeps();
+      const handlers = createAdminUsersHandlers(deps);
+      const { req, res, status } = createReqRes({ params: { id: validUserId } });
+
+      await handlers.deleteUser(req, res);
+
+      expect(status).toHaveBeenCalledWith(200);
+      expect(deps.listConversationsToDelete).not.toHaveBeenCalled();
     });
 
     it('returns fallback message when result.message is empty', async () => {

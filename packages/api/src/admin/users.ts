@@ -17,6 +17,7 @@ import type { UserGenerationControl } from '~/user/generations';
 import type { ServerRequest } from '~/types/http';
 import { eraseUserData, createUserDeletionAttempt } from '~/user/erasure';
 import { stopUserGenerations } from '~/user/generations';
+import { refuseConversationDelete } from '~/addons';
 import { invalidatingConfigStore } from './cascade';
 import { parsePagination } from './pagination';
 
@@ -113,6 +114,8 @@ export interface AdminUsersDeps {
    * cleanup must run as the target user, not the calling admin.
    */
   resolveErasure: (target: AdminErasureTarget) => Promise<AdminErasureContext>;
+  /** The conversations the erasure removes, which the add-on write guards are asked about. */
+  listConversationsToDelete: AllMethods['listConversationsToDelete'];
   /** Thin data-layer delete: removes the User document after the erasure cascade has run. */
   deleteUserById: AllMethods['deleteUserById'];
   deleteUserCodeEnvironments: (userId: string | Types.ObjectId) => Promise<number>;
@@ -152,6 +155,7 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
     purgeAgentTriggerDeliveriesForUser,
     revokeUserCodeEnvironmentWorkers,
     deleteUserCodeEnvironments,
+    listConversationsToDelete,
     deleteUserById,
     invalidateCodeEnvironmentConfigCache,
     deleteConfig,
@@ -267,6 +271,10 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
         if (adminCount <= 1) {
           return res.status(400).json({ error: 'Cannot delete the last admin user' });
         }
+      }
+
+      if (await refuseConversationDelete(req, res, () => listConversationsToDelete(id, {}))) {
+        return res;
       }
 
       triggerDeletionFence = new Date();
