@@ -54,7 +54,8 @@ function hasThreadIdInput(inputSchema?: Record<string, unknown>): boolean {
 
 /**
  * Bind these tools to the authenticated host conversation, never a model-selected thread. A
- * tool of a server in `notes.boundServers` is bound when its input schema has a `thread_id`.
+ * tool of a server in `notes.boundServers` is bound when its input schema has a `thread_id`,
+ * and whenever the model sends one, so an unreadable schema never lets the model pick a note.
  */
 export function bindNoteThread<T extends object>(
   server: string,
@@ -63,10 +64,19 @@ export function bindNoteThread<T extends object>(
   conversationId?: string | null,
   inputSchema?: Record<string, unknown>,
 ): T | (T & { thread_id: string }) | { thread_id: string } | undefined {
+  if (server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool)) {
+    return conversationId ? { ...args, thread_id: conversationId } : args;
+  }
   const bound =
-    (server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool)) ||
-    (isNoteBoundServer(server) && hasThreadIdInput(inputSchema));
-  return bound && conversationId ? { ...args, thread_id: conversationId } : args;
+    isNoteBoundServer(server) &&
+    (hasThreadIdInput(inputSchema) || (args != null && 'thread_id' in args));
+  if (!bound) {
+    return args;
+  }
+  if (!conversationId) {
+    throw new NoteError(`${tool} acts on a note, and this request belongs to none.`, 400);
+  }
+  return { ...args, thread_id: conversationId };
 }
 
 /** The agent's R cells run through OmicsBase rather than the engine's own tool. */

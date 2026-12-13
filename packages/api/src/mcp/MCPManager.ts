@@ -2272,7 +2272,8 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
-        // A tool of a server in `notes.boundServers` with a `thread_id` input gets this note's id.
+        // A tool of a server in `notes.boundServers` gets this note's id for any `thread_id` it
+        // takes or the model sends; without a note the call is refused.
         if (isNoteBoundServer(serverName)) {
           toolArguments = bindNoteThread(
             serverName,

@@ -8,7 +8,7 @@ const cellInput = {
 
 afterEach(() => setNotesConfig(undefined));
 
-test('an add-on server binds only the tools whose input has a thread_id', () => {
+test('an add-on server binds the tools whose input has a thread_id', () => {
   setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
   const input = { code: 'x = 1', thread_id: 'model-selected' };
   expect(isNoteBoundServer('scverse')).toBe(true);
@@ -16,13 +16,32 @@ test('an add-on server binds only the tools whose input has a thread_id', () => 
     code: 'x = 1',
     thread_id: 'host-chat',
   });
+  expect(bindNoteThread('scverse', 'run_python', { code: 'x' }, 'host-chat', cellInput)).toEqual({
+    code: 'x',
+    thread_id: 'host-chat',
+  });
   const noThread = { type: 'object', properties: { query: { type: 'string' } } };
   expect(bindNoteThread('scverse', 'search', { query: 'a' }, 'host-chat', noThread)).toEqual({
     query: 'a',
   });
-  expect(bindNoteThread('scverse', 'run_python', input, 'host-chat')).toBe(input);
-  expect(bindNoteThread('scverse', 'run_python', input, null, cellInput)).toBe(input);
   expect(bindNoteThread('another', 'run_python', input, 'host-chat', cellInput)).toBe(input);
+});
+
+test('an add-on server never gets a thread the model chose, even when its schema is unread', () => {
+  setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+  const input = { code: 'x = 1', thread_id: 'model-selected' };
+  expect(bindNoteThread('scverse', 'run_python', input, 'host-chat')).toEqual({
+    code: 'x = 1',
+    thread_id: 'host-chat',
+  });
+  expect(bindNoteThread('scverse', 'run_python', { code: 'x = 1' }, 'host-chat')).toEqual({
+    code: 'x = 1',
+  });
+  expect(() => bindNoteThread('scverse', 'run_python', input, '', cellInput)).toThrow(
+    'run_python acts on a note, and this request belongs to none.',
+  );
+  expect(() => bindNoteThread('scverse', 'run_python', { code: 'x' }, null, cellInput)).toThrow();
+  expect(bindNoteThread('scverse', 'search', { query: 'a' }, null)).toEqual({ query: 'a' });
 });
 
 test('no server is bound beyond the note tools by default', () => {
