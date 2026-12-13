@@ -309,6 +309,25 @@ describe('spend admission', () => {
     expect(res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
   });
 
+  test('a field the caller passes replaces only that chat default', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.runAdmissions.push({ name: 'budgets', fn });
+    const req = request({
+      conversationId: 'new',
+      endpoint: 'agents',
+      endpointOption: { agent: Promise.resolve({ id: 'agent_1', model: 'gpt-4o' }) },
+    });
+
+    expect(await refuseRun(req, response(), { conversationId: 'made-for-the-run' })).toBe(false);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'made-for-the-run',
+      model: 'gpt-4o',
+      endpoint: 'agents',
+    });
+  });
+
   test('an admission that throws is logged and skipped', async () => {
     hooks.runAdmissions.push({
       name: 'budgets',

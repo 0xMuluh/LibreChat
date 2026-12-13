@@ -1,3 +1,5 @@
+import { v5 as uuidv5 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { logger, tenantStorage } from '@librechat/data-schemas';
 import { Constants, EModelEndpoint } from 'librechat-data-provider';
 import {
@@ -23,6 +25,7 @@ import {
 } from './detachedAction';
 import { MANUAL_SUBSCRIPTION_EVENT, SUBSCRIPTION_SOURCE } from '~/agents/authority/context';
 import { fixedDispatchAnchor, fixedDispatchDigest } from '../../schedules/dispatch';
+import { isScheduleFireRequest } from '../../schedules/trigger';
 import { FIXED_SCHEDULE_DISPATCH_PATH } from '../../crypto/jwt';
 import { readRunTrigger } from '~/agents/authority/trigger';
 import { SESSION_START_SOURCE } from '../sessions/origin';
@@ -44,6 +47,39 @@ export function getTrustedNewConversationId(input: {
 }): string | null {
   if (!input.isScheduledFire && !input.isAgentTrigger) return null;
   return typeof input.newConversationId === 'string' ? input.newConversationId : null;
+}
+
+/** New-chat retries do not carry a conversation id, so derive the id from their stable
+ * per-submission id. This keeps both the dedupe key and the Redis hash slot identical across a
+ * lost-response retry. */
+const NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE = 'd7f2518c-94b8-4fe8-97ad-2d4bdb2c9f43';
+
+type ChatRunRequest = Parameters<typeof isScheduleFireRequest>[0] & {
+  user?: { id?: string };
+  _runConversationId?: string;
+};
+
+/**
+ * The conversation a chat run writes to: the requested one, else the id of the new conversation,
+ * made once per request so run admission and the run use the same id. That is the id a schedule
+ * or trigger reserved, else one derived from the client request id, else a random one.
+ */
+export function getRunConversationId(req: ChatRunRequest): string {
+  const requested = req.body?.conversationId;
+  if (requested && requested !== Constants.NEW_CONVO) {
+    return requested as string;
+  }
+  const clientRequestId = req.body?.clientRequestId;
+  req._runConversationId ??=
+    getTrustedNewConversationId({
+      isScheduledFire: isScheduleFireRequest(req),
+      isAgentTrigger: req._isAgentTrigger === true,
+      newConversationId: req.body?.newConversationId as string | undefined,
+    }) ??
+    (typeof clientRequestId === 'string' && clientRequestId.length > 0
+      ? uuidv5(`${req.user?.id}:${clientRequestId}`, NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE)
+      : randomUUID());
+  return req._runConversationId;
 }
 
 const PRE_CONNECT_ERROR_CODES = new Set([

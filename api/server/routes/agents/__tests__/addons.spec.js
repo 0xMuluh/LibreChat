@@ -140,4 +140,26 @@ describe('add-on run admission', () => {
     expect(admission).toHaveBeenCalledTimes(1);
     expect(mockAgentController).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['without a client request id', { conversationId: 'new' }],
+    ['with a client request id', { clientRequestId: 'submit-1' }],
+  ])('asks about a new chat %s with the id its run then uses', async (_case, body) => {
+    const { getRunConversationId } = require('@librechat/api');
+    let runConversationId;
+    mockAgentController.mockImplementationOnce((req, res) => {
+      runConversationId = getRunConversationId(req);
+      res.sendStatus(202);
+    });
+
+    await request(app)
+      .post('/api/agents/chat')
+      .send({ ...body, text: 'Hello' })
+      .expect(202);
+
+    const [[{ conversationId }]] = admission.mock.calls;
+    expect(conversationId).toEqual(expect.any(String));
+    expect(conversationId).not.toBe('new');
+    expect(runConversationId).toBe(conversationId);
+  });
 });

@@ -219,13 +219,13 @@ type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 
 /**
  * Answers 402 and returns true when an add-on refuses to start this run. An admission that
  * throws is logged and skipped. The run's fields default to those of a chat request, whose
- * model is that of the agent `buildEndpointOption` loaded; callers whose body has another
- * shape pass them.
+ * model is that of the agent `buildEndpointOption` loaded; callers pass the fields their
+ * request differs in.
  */
 export async function refuseRun(
   req: ServerRequest,
   res: Response,
-  fields?: RunFields,
+  fields?: Partial<RunFields>,
 ): Promise<boolean> {
   if (hooks.runAdmissions.length === 0) {
     return false;
@@ -233,11 +233,10 @@ export async function refuseRun(
   const run = {
     req,
     userId: req.user?.id ?? '',
-    ...(fields ?? {
-      conversationId: req.body?.conversationId,
-      model: (await req.body?.endpointOption?.agent)?.model,
-      endpoint: req.body?.endpoint,
-    }),
+    conversationId: req.body?.conversationId,
+    model: (await req.body?.endpointOption?.agent)?.model,
+    endpoint: req.body?.endpoint,
+    ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
     const decision = await call(name, 'spend.beforeRun', () => fn(run));

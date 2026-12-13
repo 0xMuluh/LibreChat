@@ -34,6 +34,7 @@ jest.mock('@librechat/api', () => ({
   },
   getSafeErrorMetadata: mockGetSafeErrorMetadata,
   refuseRun: jest.requireActual('@librechat/api').refuseRun,
+  getRunConversationId: jest.requireActual('@librechat/api').getRunConversationId,
   guardConversationWrite: jest.requireActual('@librechat/api').guardConversationWrite,
 }));
 

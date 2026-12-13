@@ -5,7 +5,6 @@ const {
   withGenerationWrites,
   captureGenerationWrites,
 } = require('@librechat/data-schemas');
-const { v5: uuidv5 } = require('uuid');
 const {
   Constants,
   EModelEndpoint,
@@ -23,7 +22,7 @@ const {
   resolveTitleTiming,
   completedOutcome,
   GenerationJobManager,
-  getTrustedNewConversationId,
+  getRunConversationId,
   buildGenerationStartedResponse,
   checkHandoffRequest,
   beginOrdinaryTurn,
@@ -698,10 +697,6 @@ const JOB_RECORD_WAIT_DELAY_MS = 60;
 // already completed and was cleaned up (attach and let the client refetch).
 const IDEMPOTENCY_STARTUP_GRACE_MS = 5000;
 const CLIENT_REQUEST_ID_PATTERN = /^[A-Za-z0-9:_-]{1,128}$/;
-/** New-chat retries do not carry a conversation id, so derive the stream id
- * from their stable per-submission id. This keeps both the dedupe key and the
- * Redis hash slot identical across a lost-response retry. */
-const NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE = 'd7f2518c-94b8-4fe8-97ad-2d4bdb2c9f43';
 
 function isValidGenerationClaim(value, streamId, conversationId, requireStarted = false) {
   return (
@@ -1096,19 +1091,8 @@ async function continueRequest({
   recoveredSteerPayload,
 }) {
   const submittedParent = parentMessageId;
-  const scheduledNewConversationId = getTrustedNewConversationId({
-    isScheduledFire,
-    isAgentTrigger: req._isAgentTrigger === true,
-    newConversationId: req.body?.newConversationId,
-  });
-  let conversationId = reqConversationId;
-  if (isNewConvo) {
-    conversationId =
-      scheduledNewConversationId ??
-      (typeof clientRequestId === 'string' && clientRequestId.length > 0
-        ? uuidv5(`${userId}:${clientRequestId}`, NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE)
-        : crypto.randomUUID());
-  }
+  /** The same id run admission was asked with. */
+  const conversationId = isNewConvo ? getRunConversationId(req) : reqConversationId;
   const conversationAnchorPromise = resolveConversationCreatedAt({
     userId,
     conversationId,
