@@ -368,6 +368,10 @@ const deleteUserController = async (req, res) => {
   const deletionAttempt = createUserDeletionAttempt();
 
   try {
+    /** Asked before the 2FA check, which uses up a backup code, so a refusal changes nothing. */
+    if (await refuseConversationDelete(req, res, () => db.listConversationsToDelete(user.id, {}))) {
+      return;
+    }
     const existingUser = await db.getUserById(
       user.id,
       '+totpSecret +backupCodes _id twoFactorEnabled',
@@ -382,10 +386,6 @@ const deleteUserController = async (req, res) => {
           'TOTP token or backup code is required to delete account with 2FA enabled';
         return res.status(result.status ?? 400).json({ message: msg });
       }
-    }
-
-    if (await refuseConversationDelete(req, res, () => db.listConversationsToDelete(user.id, {}))) {
-      return;
     }
 
     // Block new trigger admissions across replicas while preserving the user

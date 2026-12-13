@@ -306,6 +306,29 @@ describe('deleteUserController - add-on write guard', () => {
     expect(mockDeleteConvos).not.toHaveBeenCalled();
     expect(mockDeleteUserById).not.toHaveBeenCalled();
   });
+
+  it('is asked before 2FA, so a refusal uses up no backup code', async () => {
+    const req = { user: { id: USER_ID, _id: USER_ID }, body: { backupCode: 'code-1' } };
+    const res = createRes();
+    mockGetUserById.mockResolvedValue({
+      _id: USER_ID,
+      twoFactorEnabled: true,
+      totpSecret: 'enc-secret',
+      backupCodes: [],
+    });
+    mockVerifyOTPOrBackupCode.mockResolvedValue({ verified: true });
+    mockRefuseConversationDelete.mockImplementation(async (_req, response) => {
+      response.status(423).json({ error: 'signed off' });
+      return true;
+    });
+
+    await deleteUserController(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(423);
+    expect(mockVerifyOTPOrBackupCode).not.toHaveBeenCalled();
+    expect(mockBeginAgentTriggerUserDeletion).not.toHaveBeenCalled();
+    expect(mockDeleteUserById).not.toHaveBeenCalled();
+  });
 });
 
 describe('deleteUserController - 2FA enforcement', () => {
