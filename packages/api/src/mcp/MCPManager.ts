@@ -1810,12 +1810,15 @@ Please follow these instructions when using tools from the respective MCP server
     /** Image MIME types the request's endpoint accepts as input; see `resolveMCPImageInputMimeTypes`. */
     imageInputMimeTypes?: readonly string[];
   }): Promise<t.FormattedToolResponse> {
-    toolArguments = bindNoteThread(
-      serverName,
-      toolName,
-      toolArguments,
-      requestBody?.conversationId,
-    );
+    // A server in `notes.boundServers` is bound below, once its tool schema has been read.
+    if (!isNoteBoundServer(serverName)) {
+      toolArguments = bindNoteThread(
+        serverName,
+        toolName,
+        toolArguments,
+        requestBody?.conversationId,
+      );
+    }
     if (this.agentCellRunner && isAgentCellTool(serverName, toolName)) {
       const text = await this.agentCellRunner({
         conversationId: requestBody?.conversationId ?? '',

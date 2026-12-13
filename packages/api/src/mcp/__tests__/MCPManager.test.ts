@@ -1388,11 +1388,16 @@ describe('MCPManager', () => {
     );
 
     it.each([
-      ['an unread schema', { conversationId: 'current-chat' }, false],
-      ['no note', {}, true],
+      [
+        'an unread schema',
+        { conversationId: 'current-chat' },
+        false,
+        'run_python is refused: its input schema could not be read.',
+      ],
+      ['no note', {}, true, 'run_python acts on a note, and this request belongs to none.'],
     ])(
       'refuses a call to a note-bound server tool with %s',
-      async (_case, requestBody, complete) => {
+      async (_case, requestBody, complete, message) => {
         setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
         try {
           const manager = new MCPManager();
@@ -1422,7 +1427,8 @@ describe('MCPManager', () => {
               provider: 'openai',
               flowManager: mockFlowManager,
             }),
-          ).rejects.toThrow('run_python');
+          ).rejects.toThrow(message);
+          expect(connection.fetchOrderedToolsSnapshot).toHaveBeenCalled();
           expect(connection.client.request).not.toHaveBeenCalled();
         } finally {
           setNotesConfig(undefined);
