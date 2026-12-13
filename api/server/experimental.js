@@ -27,6 +27,7 @@ const {
   isEnabled,
   issueCsp,
   apiNotFound,
+  loadAddons,
   applyCspNonce,
   createCspPolicy,
   shellCacheHeaders,
@@ -810,6 +811,16 @@ if (cluster.isMaster) {
     app.use('/api/mcp', routes.mcp);
 
     app.use('/api', routes.openapi);
+
+    /** OmicsBase add-ons named in OMICSBASE_ADDONS, mounted ahead of the API 404. */
+    await loadAddons({
+      app,
+      getAppConfig,
+      models: mongoose.models,
+      recordAuditEntry,
+      requireJwtAuth,
+      load: require,
+    });
 
     /** 404 for unmatched API routes */
     app.use('/api', apiNotFound);

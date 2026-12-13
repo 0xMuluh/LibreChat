@@ -24,6 +24,7 @@ const {
   isEnabled,
   issueCsp,
   apiNotFound,
+  loadAddons,
   createMetrics,
   createProductTrackingMiddleware,
   applyCspNonce,
@@ -141,6 +142,7 @@ const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
+const requireJwtAuth = require('./middleware/requireJwtAuth');
 const initializeMCPs = require('./services/initializeMCPs');
 const noteCells = require('./services/NoteCells/service');
 const { checkEngineHealth, ENGINE_HOST } = require('./services/NoteCells/engineClient');
@@ -650,6 +652,16 @@ const startServer = async () => {
   app.use('/metrics', metricsRouter);
 
   app.use('/api', routes.openapi);
+
+  /** OmicsBase add-ons named in OMICSBASE_ADDONS, mounted ahead of the API 404. */
+  await loadAddons({
+    app,
+    getAppConfig,
+    models: mongoose.models,
+    recordAuditEntry,
+    requireJwtAuth,
+    load: require,
+  });
 
   /** 404 for unmatched API routes */
   app.use('/api', apiNotFound);
