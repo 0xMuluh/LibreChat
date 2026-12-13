@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { createNoteService, emitNoteEvent } = require('@librechat/api');
+const { createNoteService, emitNoteEvent, checkConversationWrite } = require('@librechat/api');
 const { getSharedLinkSource, getMessages } = require('~/models');
 const models = require('./models');
 const {
@@ -32,4 +32,5 @@ module.exports = createNoteService({
   engineUnreachableError,
   bridgeConversationFiles,
   onEvent: emitNoteEvent,
+  checkWrite: checkConversationWrite,
 });

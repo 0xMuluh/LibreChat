@@ -7,6 +7,7 @@ import {
   notifyTransaction,
   notifyAuditEntry,
   runAfterSignIn,
+  checkConversationWrite,
   refuseConversationWrite,
   refuseConversationDelete,
   guardConversationWrite,
@@ -82,6 +83,17 @@ describe('write guard', () => {
     expect(await refuseConversationWrite(request(), res, 'c1', 'message.delete')).toBe(true);
     expect(res.status).toHaveBeenCalledWith(423);
     expect(res.json).toHaveBeenCalledWith({ error: 'The note is signed off' });
+  });
+
+  test("the agent's own cell writes are asked without a request and get the reason", async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'The note is signed off' }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const write = { userId: 'alice', conversationId: 'c1', kind: 'note.revise' as const };
+
+    expect(await checkConversationWrite(write)).toBe('The note is signed off');
+    expect(fn).toHaveBeenCalledWith(write);
+    hooks.writeGuards.length = 0;
+    expect(await checkConversationWrite(write)).toBeNull();
   });
 
   test('a guard that throws refuses, and is logged under its name', async () => {

@@ -179,6 +179,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
       engine: runner,
       cancelExecution: executions.cancelExecution,
       track: worker.trackExecution,
+      checkWrite: deps.checkWrite,
     }),
     readAgentCell: createAgentCellReader(deps.models),
     assertConversationAccess,

@@ -11,7 +11,7 @@ import type {
   Status,
   NoteEngineResult,
 } from './contracts';
-import type { NoteEventListener } from './serviceTypes';
+import type { NoteDependencies, NoteEventListener } from './serviceTypes';
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { multipleTestingNote } from './multipleTesting';
@@ -372,6 +372,7 @@ export function createAgentCellRunner(deps: {
   ) => Promise<unknown>;
   /** Registers the run as followed by this server, so the restart check leaves it alone. */
   track?: (executionId: string, job: Promise<unknown>) => void;
+  checkWrite?: NoteDependencies['checkWrite'];
 }): AgentCellRunner {
   async function runSavedCell(
     ids: AgentCellIds,
@@ -460,6 +461,13 @@ export function createAgentCellRunner(deps: {
         throw new Error('the note was not found');
       }
       user = found;
+      // The agent saves code into the note and runs it, so both writes are asked about.
+      for (const kind of ['note.revise', 'note.execute'] as const) {
+        const refusal = await deps.checkWrite?.({ userId: user, conversationId, kind });
+        if (refusal) {
+          throw new Error(refusal);
+        }
+      }
       ids = await deps.lifecycle.start(
         conversationId,
         user,

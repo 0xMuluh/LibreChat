@@ -5,6 +5,7 @@ export {
   notifyTransaction,
   notifyAuditEntry,
   runAfterSignIn,
+  checkConversationWrite,
   refuseConversationWrite,
   refuseConversationDelete,
   guardBulkConversationWrite,

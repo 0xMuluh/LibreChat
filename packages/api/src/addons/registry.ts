@@ -21,7 +21,8 @@ export type ConversationWriteKind =
   | 'note.delete';
 
 export type ConversationWriteGuard = (write: {
-  req: ServerRequest;
+  /** Absent for the agent's own cell writes, which reach the note service without a request. */
+  req?: ServerRequest;
   userId: string;
   conversationId: string;
   kind: ConversationWriteKind;
@@ -98,10 +99,10 @@ export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Prom
 }
 
 /**
- * Asks the add-ons' write guards in order; the first refusal wins. A guard that throws or
- * answers anything but `{ allowed: true }` refuses, so the guard fails closed.
+ * Asks the add-ons' write guards in order and returns the first refusal's reason, else null. A
+ * guard that throws or answers anything but `{ allowed: true }` refuses, so the guard fails closed.
  */
-async function checkConversationWrite(
+export async function checkConversationWrite(
   write: Parameters<ConversationWriteGuard>[0],
 ): Promise<string | null> {
   for (const { name, fn } of hooks.writeGuards) {

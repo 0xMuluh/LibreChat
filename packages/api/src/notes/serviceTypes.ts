@@ -103,6 +103,12 @@ export interface NoteDependencies {
   signalCancel: (conversationId: string, executionId: string) => Promise<void>;
   /** Told of each change to a note: cells created, revised and run, runs finished, files read. */
   onEvent?: NoteEventListener;
+  /** Asks whether the agent may write to the note; a reason refuses the write. */
+  checkWrite?: (write: {
+    userId: string;
+    conversationId: string;
+    kind: 'note.revise' | 'note.execute';
+  }) => Promise<string | null>;
 }
 export interface CellInput {
   conversationId: string;
