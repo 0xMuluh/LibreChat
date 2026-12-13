@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Router } from 'express';
 import { logger, registerExtensionCapability } from '@librechat/data-schemas';
 import type { Express, RequestHandler } from 'express';
@@ -15,6 +16,7 @@ export interface AddonCore {
   app: Express;
   getAppConfig: (options?: GetAppConfigOptions) => Promise<AppConfig | undefined>;
   models: typeof import('mongoose').models;
+  mongoose: typeof import('mongoose');
   recordAuditEntry: (input: RecordAuditEntryInput) => Promise<unknown>;
   requireJwtAuth: RequestHandler;
   /** Resolves an add-on's specifier; the server passes its own `require`. */
@@ -50,6 +52,7 @@ export function createAddonContext(name: string, core: AddonCore) {
     logger,
     getAppConfig: core.getAppConfig,
     models: core.models,
+    mongoose: core.mongoose,
     notes: { onEvent: hook('noteEvents') },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: { beforeRun: hook('runAdmissions'), afterTransaction: hook('transactionListeners') },
@@ -84,30 +87,54 @@ export function createAddonContext(name: string, core: AddonCore) {
 
 export type AddonContext = ReturnType<typeof createAddonContext>['ctx'];
 
+type Addon = { name?: unknown; register: (ctx: AddonContext) => unknown };
+
+const ADDON_NAME = /^[a-z0-9-]{1,32}$/;
+
+/** The add-on's exported `name`, else the last path segment of its specifier without extension. */
+function addonName(specifier: string, addon: Addon): string {
+  const name =
+    typeof addon.name === 'string' ? addon.name : path.basename(specifier, path.extname(specifier));
+  if (!ADDON_NAME.test(name)) {
+    throw new Error(
+      `"${name}" is not a valid add-on name (lowercase letters, digits and hyphens, at most 32)`,
+    );
+  }
+  return name;
+}
+
 /**
  * Loads the add-ons named in `OMICSBASE_ADDONS`, a comma list of module specifiers, each
- * exporting `register(ctx)`. An add-on that fails to load is logged and left out; the server
- * starts without it. `OMICSBASE_ADDONS_DISABLED=1` loads none.
+ * exporting `register(ctx)`. An add-on that fails to load, or whose name is already taken, is
+ * logged and left out; the server starts without it. `OMICSBASE_ADDONS_DISABLED=1` loads none.
  */
 export async function loadAddons(core: AddonCore): Promise<void> {
   if (process.env.OMICSBASE_ADDONS_DISABLED === '1') {
     return;
   }
-  const names = (process.env.OMICSBASE_ADDONS ?? '')
+  const specifiers = (process.env.OMICSBASE_ADDONS ?? '')
     .split(',')
-    .map((name) => name.trim())
+    .map((specifier) => specifier.trim())
     .filter(Boolean);
-  for (const name of names) {
-    const { ctx, commit } = createAddonContext(name, core);
+  const loaded = new Set<string>();
+  for (const specifier of specifiers) {
     try {
-      const addon = core.load(name) as { register: (ctx: AddonContext) => unknown };
+      const addon = core.load(specifier) as Addon;
+      const name = addonName(specifier, addon);
+      if (loaded.has(name)) {
+        throw new Error(`an add-on named ${name} is already loaded`);
+      }
+      const { ctx, commit } = createAddonContext(name, core);
       await addon.register(ctx);
       core.app.use(`/api/addons/${name}`, core.requireJwtAuth, ctx.router);
+      loaded.add(name);
+      commit();
+      logger.info(`[addons] Loaded ${name}`);
     } catch (error) {
-      logger.error(`[addons] ${name} could not be loaded; the server starts without it`, error);
-      continue;
+      logger.error(
+        `[addons] ${specifier} could not be loaded; the server starts without it`,
+        error,
+      );
     }
-    commit();
-    logger.info(`[addons] Loaded ${name}`);
   }
 }

@@ -817,6 +817,7 @@ if (cluster.isMaster) {
       app,
       getAppConfig,
       models: mongoose.models,
+      mongoose,
       recordAuditEntry,
       requireJwtAuth,
       load: require,

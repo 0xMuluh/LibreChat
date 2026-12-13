@@ -658,6 +658,7 @@ const startServer = async () => {
     app,
     getAppConfig,
     models: mongoose.models,
+    mongoose,
     recordAuditEntry,
     requireJwtAuth,
     load: require,

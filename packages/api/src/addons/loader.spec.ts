@@ -19,6 +19,7 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
     app,
     getAppConfig: jest.fn(),
     models: {},
+    mongoose: {},
     recordAuditEntry: jest.fn(async () => null),
     requireJwtAuth,
     load: jest.fn((name: string) => {
@@ -126,6 +127,62 @@ test('a failing add-on does not stop startup, and what it registered is dropped'
   );
 });
 
+test('the name is the exported name, else the last path segment without extension', async () => {
+  process.env.OMICSBASE_ADDONS = '@omicsbase/enterprise-librechat,/opt/addons/signoff.js';
+  const names: string[] = [];
+  const register = (ctx: AddonContext) => void names.push(ctx.name);
+  const server = core({
+    '@omicsbase/enterprise-librechat': { name: 'enterprise', register },
+    '/opt/addons/signoff.js': { register },
+  });
+
+  await loadAddons(server);
+
+  expect(names).toEqual(['enterprise', 'signoff']);
+  expect(server.app.use).toHaveBeenCalledWith(
+    '/api/addons/enterprise',
+    requireJwtAuth,
+    expect.any(Function),
+  );
+  expect(server.app.use).toHaveBeenCalledWith(
+    '/api/addons/signoff',
+    requireJwtAuth,
+    expect.any(Function),
+  );
+});
+
+test('an add-on with an invalid name is not loaded', async () => {
+  process.env.OMICSBASE_ADDONS = 'Sign_Off,exported';
+  const register = jest.fn();
+  const server = core({ Sign_Off: { register }, exported: { name: 'x'.repeat(33), register } });
+
+  await loadAddons(server);
+
+  expect(register).not.toHaveBeenCalled();
+  expect(server.app.use).not.toHaveBeenCalled();
+  expect(logger.error).toHaveBeenCalledTimes(2);
+});
+
+test('a second add-on with the same name is not loaded and an error is logged', async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff,./other/signoff.js';
+  const first = jest.fn((ctx: AddonContext) => {
+    ctx.guards.beforeConversationWrite(() => ({ allowed: true }));
+  });
+  const second = jest.fn();
+  const server = core({ signoff: { register: first }, './other/signoff.js': { register: second } });
+
+  await loadAddons(server);
+
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).not.toHaveBeenCalled();
+  expect(hooks.writeGuards).toHaveLength(1);
+  expect(server.app.use).toHaveBeenCalledTimes(1);
+  expect(logger.error).toHaveBeenCalledWith(
+    expect.stringContaining('./other/signoff.js'),
+    expect.objectContaining({ message: expect.stringContaining('already loaded') }),
+  );
+});
+
 test('the context registers every hook kind under the add-on name', async () => {
   process.env.OMICSBASE_ADDONS = 'enterprise';
   const fn = jest.fn();
@@ -140,6 +197,7 @@ test('the context registers every hook kind under the add-on name', async () => 
         ctx.auth.afterSignIn(fn);
         capability = ctx.capabilities.register('signoff');
         expect(ctx.models).toBe(server.models);
+        expect(ctx.mongoose).toBe(server.mongoose);
         expect(ctx.getAppConfig).toBe(server.getAppConfig);
         expect(ctx.app).toBe(server.app);
         expect(ctx.logger).toBe(logger);
