@@ -1,4 +1,5 @@
 import type { TNotesConfig } from 'librechat-data-provider';
+import { NoteError } from './errors';
 
 /** The MCP server that runs notes. */
 export const NOTES_MCP_SERVER = 'notethreads';
@@ -23,6 +24,22 @@ export function setNotesConfig(config: TNotesConfig | undefined): void {
 /** Whether a server is listed in `notes.boundServers`. */
 export function isNoteBoundServer(server: string): boolean {
   return notesConfig.boundServers.includes(server);
+}
+
+/**
+ * The language a cell names, one of `notes.languages`. While notes run only R the value is
+ * ignored, as before the setting existed; a blank value names no language.
+ */
+export function cellLanguage(language: unknown): string | undefined {
+  const { languages } = notesConfig;
+  const name = language == null ? '' : String(language).trim();
+  if (!name || languages.every((listed) => listed === 'r')) {
+    return undefined;
+  }
+  if (!languages.includes(name)) {
+    throw new NoteError(`Unknown cell language: ${name}. Notes run ${languages.join(', ')}.`, 400);
+  }
+  return name;
 }
 
 function hasThreadIdInput(inputSchema?: Record<string, unknown>): boolean {

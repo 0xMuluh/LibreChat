@@ -10,6 +10,7 @@ import {
 import { createEngineRunner, CANCELLED_MESSAGE, INTERRUPTED_MESSAGE } from './runner';
 import models from '../../../../api/server/services/NoteCells/models';
 import { createEventStore } from './events';
+import { setNotesConfig } from './mcp';
 const lifecycle = createNoteAgentLifecycle(models);
 let mongo: MongoMemoryServer;
 
@@ -339,7 +340,10 @@ describe('agent cells run through OmicsBase', () => {
   });
   const engineReturns = (result: NoteEngineResult) =>
     status.mockResolvedValue({ phase: 'done', done: true, result });
-  afterEach(() => jest.clearAllMocks());
+  afterEach(() => {
+    jest.clearAllMocks();
+    setNotesConfig(undefined);
+  });
 
   test('saves the cell, runs it on the engine under its execution and saves the result', async () => {
     engineReturns({
@@ -414,17 +418,41 @@ describe('agent cells run through OmicsBase', () => {
     expect(text).toContain('several p-values from wilcox.test() and none is adjusted');
   });
 
-  test('saves and runs the cell in the language the agent chose, R when it names none', async () => {
+  test('saves and runs the cell in the language the agent chose; a rerun keeps it', async () => {
+    setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
     engineReturns({ success: true, markdown: '42' });
-    await run({ conversationId: 'note', code: 'print(42)', language: 'python' });
+    const text = await run({ conversationId: 'note', code: 'print(42)', language: 'python' });
     const revision = await models.NoteCellRevision.findOne({ conversationId: 'note' });
     expect(revision.language).toBe('python');
+    expect(text).toContain('language=python status=completed -->');
     expect(start).toHaveBeenLastCalledWith(
       expect.objectContaining({ code: 'print(42)', language: 'python', userId: 'alice' }),
     );
     await run({ conversationId: 'note', code: 'print(1)', cellId: String(revision.cellId) });
     const rerun = await models.NoteCellRevision.findOne({ conversationId: 'note', revision: 2 });
-    expect(rerun.language).toBe('r');
+    expect(rerun.language).toBe('python');
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'python' }));
+    await run({ conversationId: 'note', code: 'x <- 1', language: '' });
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'r' }));
+  });
+
+  test('refuses a language outside notes.languages without saving the cell', async () => {
+    setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+    const text = await run({ conversationId: 'note', code: 'x', language: 'julia' });
+    expect(text).toBe(
+      'Could not save the code cell; R was not executed: Unknown cell language: julia. ' +
+        'Notes run r, python.',
+    );
+    expect(await models.NoteCellRevision.countDocuments({})).toBe(0);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  test('runs R as before when only R is configured, whatever language the agent names', async () => {
+    engineReturns({ success: true, markdown: '42' });
+    const text = await run({ conversationId: 'note', code: 'print(42)', language: 'R' });
+    expect(text).not.toContain('language=');
+    const revision = await models.NoteCellRevision.findOne({ conversationId: 'note' });
+    expect(revision.language).toBe('r');
     expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'r' }));
   });
 

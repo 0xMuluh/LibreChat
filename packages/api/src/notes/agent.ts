@@ -15,6 +15,7 @@ import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { multipleTestingNote } from './multipleTesting';
 import { createEventStore } from './events';
+import { cellLanguage } from './mcp';
 export type { NoteEngineResult } from './contracts';
 
 function decodePath(path: string | null): string | null {
@@ -138,6 +139,8 @@ interface AgentCellIds {
   cellId: string;
   revisionId: string;
   executionId: string;
+  /** The language the revision was saved in. */
+  language: string;
 }
 interface AgentLifecycle {
   start(
@@ -150,7 +153,7 @@ interface AgentLifecycle {
     blockKey?: string,
     /** The agent's account of the analysis choices in the code. */
     choices?: string,
-    /** The code's language; R when not given. */
+    /** The code's language; the cell's current one, or R for a new cell, when not given. */
     language?: string,
   ): Promise<AgentCellIds>;
   finish(
@@ -179,6 +182,9 @@ export function createNoteAgentLifecycle(models: {
       choices?: string,
       language?: string,
     ): Promise<AgentCellIds> {
+      // Checked before anything is saved: a language outside notes.languages saves no cell.
+      const requestedLanguage = cellLanguage(language);
+      let previousLanguage: string | undefined;
       let cellId: Types.ObjectId;
       let revisionNumber = 1;
       let attemptNumber = 1;
@@ -196,6 +202,7 @@ export function createNoteAgentLifecycle(models: {
           if (lastRevision && typeof lastRevision.revision === 'number') {
             revisionNumber = lastRevision.revision + 1;
           }
+          previousLanguage = lastRevision?.language;
           const lastExecution = await models.NoteCellExecution.findOne({ cellId }).sort({
             attempt: -1,
           });
@@ -209,6 +216,7 @@ export function createNoteAgentLifecycle(models: {
         cellId = new Types.ObjectId();
       }
 
+      const savedLanguage = requestedLanguage || previousLanguage || 'r';
       const revisionId = new Types.ObjectId();
       const executionId = new Types.ObjectId();
       const savedChoices = choices?.trim() || null;
@@ -218,7 +226,7 @@ export function createNoteAgentLifecycle(models: {
         conversationId,
         user,
         revision: revisionNumber,
-        language,
+        language: savedLanguage,
         content,
         choices: savedChoices,
       });
@@ -252,6 +260,7 @@ export function createNoteAgentLifecycle(models: {
         cellId: String(cellId),
         revisionId: String(revisionId),
         executionId: String(executionId),
+        language: savedLanguage,
       };
     },
     async finish(
@@ -323,7 +332,7 @@ export type AgentCellRunner = (input: {
   code: string;
   /** The agent's account of the analysis choices in the code, shown by the cell's Explain. */
   choices?: string;
-  /** One of `notes.languages`; R when not given. */
+  /** One of `notes.languages`; the cell's current one, or R for a new cell, when not given. */
   language?: string;
   cellId?: string;
   /** Id of the agent's tool call; the page keys the cell's card on it. */
@@ -358,7 +367,6 @@ export function createAgentCellRunner(deps: {
     user: string,
     conversationId: string,
     code: string,
-    language: string,
     signal?: AbortSignal,
   ): Promise<string> {
     // Stop takes the same path as the cell's Cancel button; the engine then answers "cancelled".
@@ -387,7 +395,7 @@ export function createAgentCellRunner(deps: {
         executionId: ids.executionId,
         conversationId,
         code,
-        language,
+        language: ids.language,
         userId: user,
         timeoutSeconds: AGENT_CELL_TIMEOUT_SECONDS,
       });
@@ -420,8 +428,10 @@ export function createAgentCellRunner(deps: {
       status === 'completed'
         ? multipleTestingNote(code, `${result.markdown ?? ''}\n${result.stdout ?? ''}`)
         : '';
+    // The saved language, for the Quarto export; an R cell's text stays as before.
+    const language = ids.language === 'r' ? '' : ` language=${ids.language}`;
     return (
-      `<!-- noteCell cellId=${ids.cellId} executionId=${ids.executionId} status=${status} -->\n` +
+      `<!-- noteCell cellId=${ids.cellId} executionId=${ids.executionId}${language} status=${status} -->\n` +
       `[cell_id: "${ids.cellId}"]\n${labelEngineFiles(result.markdown ?? '')}` +
       `${savedFilesLine(result)}${warning}${check}`
     );
@@ -431,7 +441,7 @@ export function createAgentCellRunner(deps: {
     conversationId,
     code,
     choices,
-    language = 'r',
+    language,
     cellId,
     toolCallId,
     signal,
@@ -457,7 +467,7 @@ export function createAgentCellRunner(deps: {
     } catch (error) {
       return `Could not save the code cell; R was not executed: ${(error as Error).message}`;
     }
-    const job = runSavedCell(ids, user, conversationId, code, language, signal);
+    const job = runSavedCell(ids, user, conversationId, code, signal);
     deps.track?.(ids.executionId, job);
     return job;
   };

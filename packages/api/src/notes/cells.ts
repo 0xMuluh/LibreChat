@@ -1,5 +1,6 @@
 import { isValidObjectId } from 'mongoose';
 import { NoteError } from './errors';
+import { cellLanguage } from './mcp';
 import {
   serializeCell,
   serializeRevision,
@@ -41,6 +42,7 @@ export function createCellStore(
     position = 0,
     language,
   }: CellInput) {
+    const savedLanguage = cellLanguage(language) || 'r';
     const cell = await NoteCell.create({
       conversationId,
       user: userId,
@@ -55,7 +57,7 @@ export function createCellStore(
       conversationId,
       user: userId,
       revision: 1,
-      language: language || 'r',
+      language: savedLanguage,
       content: content || '',
     });
 
@@ -188,6 +190,7 @@ export function createCellStore(
     content,
     language,
   }: RevisionInput) {
+    const requestedLanguage = cellLanguage(language);
     const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
     if (!cell) {
       throw new NoteError('Cell not found', 404);
@@ -200,7 +203,7 @@ export function createCellStore(
       user: userId,
       revision: nextRev,
       // A revision that names no language keeps the cell's.
-      language: language || last?.language || 'r',
+      language: requestedLanguage || last?.language || 'r',
       content: content ?? '',
     });
     cell.latestRevisionId = revision._id;
