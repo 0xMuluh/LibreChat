@@ -274,7 +274,10 @@ describe('createRoihuClient', () => {
       name: 'omicsbase-reports-prepare',
       account: 'project_2010578',
       memoryPerNode: 65536,
-      env: { REPORTS_IMAGES: '/scratch/project_2010578/omicsbase-reports/images' },
+      env: {
+        REPORTS_IMAGES: '/scratch/project_2010578/omicsbase-reports/images',
+        OMICSBASE_REPORTS_IMAGE: 'ghcr.io/0xmuluh/omicsbase-reports',
+      },
     });
     expect(session.body).toMatchObject({
       partition: 'interactive',
@@ -641,5 +644,16 @@ describe('createRoihuClient', () => {
     expect((await w.client.pair('u1')).image).toBe(
       'registry.example.org/enterprise/reports:v1.41.0-roihu1',
     );
+  });
+
+  it('has the Roihu prepare job pull the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {
+    const image = 'registry.example.org/enterprise/reports';
+    const w = fakeWorld({ config: { ...config, image } });
+    await w.client.launch('u1', R1, goodInput);
+    const [prep] = Object.values(w.jobs);
+    expect(prep.body).toMatchObject({
+      name: 'omicsbase-reports-prepare',
+      env: { REPORTS_TAG: 'v1.41.0-roihu1', OMICSBASE_REPORTS_IMAGE: image },
+    });
   });
 });

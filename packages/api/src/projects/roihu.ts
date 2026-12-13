@@ -655,7 +655,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
           cpusPerTask: 8,
           memoryPerNode: 64 * 1024,
           timeLimit: 60,
-          env: { REPORTS_TAG: c.imageTag, REPORTS_IMAGES: images },
+          env: {
+            REPORTS_TAG: c.imageTag,
+            REPORTS_IMAGES: images,
+            OMICSBASE_REPORTS_IMAGE: c.image,
+          },
           script: readScript(c.scriptsDir, 'pull_image.sbatch'),
         });
       }
