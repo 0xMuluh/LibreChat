@@ -876,12 +876,12 @@ router.post(
   },
 );
 
-/** The body's conversation when the requester owns it, so a write guard is asked about no other. */
-const ownConversation = async (req) =>
-  typeof req.body?.conversationId === 'string' &&
-  (await db.getConvoOwnership(req.user.id, req.body.conversationId))
-    ? [req.body.conversationId]
-    : [];
+/** Asks the fork guard only about a conversation the requester owns. */
+const guardOwnFork = guardConversationWrite(
+  'convo.fork',
+  (req) => req.body?.conversationId,
+  (req, conversationId) => db.getConvoOwnership(req.user.id, conversationId),
+);
 
 /**
  * POST /fork
@@ -896,7 +896,7 @@ router.post(
   forkIpLimiter,
   forkUserLimiter,
   configMiddleware,
-  guardBulkConversationWrite('convo.fork', ownConversation),
+  guardOwnFork,
   async (req, res) => {
     try {
       /** @type {TForkConvoRequest} */
@@ -938,7 +938,7 @@ router.post(
   forkUserLimiter,
   configMiddleware,
   filterConversationTitle,
-  guardBulkConversationWrite('convo.fork', ownConversation),
+  guardOwnFork,
   async (req, res) => {
     const { conversationId, title } = req.body;
 

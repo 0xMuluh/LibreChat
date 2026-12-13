@@ -286,8 +286,12 @@ module.exports = {
       }
       next();
     }),
-    guardConversationWrite: jest.fn((kind, getConversationId) => async (req, res, next) => {
-      if (!(await refuseConversationWrite(req, res, getConversationId(req), kind))) {
+    guardConversationWrite: jest.fn((kind, getConversationId, owns) => async (req, res, next) => {
+      const conversationId = getConversationId(req);
+      if (owns && writeGuardLoaded() && !(await owns(req, conversationId))) {
+        return next();
+      }
+      if (!(await refuseConversationWrite(req, res, conversationId, kind))) {
         next();
       }
     }),

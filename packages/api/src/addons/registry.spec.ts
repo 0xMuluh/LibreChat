@@ -176,6 +176,34 @@ describe('write guard', () => {
     expect(fn).not.toHaveBeenCalled();
   });
 
+  test('as middleware, asks only about a conversation the requester owns', async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'signed off' }));
+    const owns = jest.fn(
+      async (_req: ServerRequest, conversationId: string) => conversationId === 'mine',
+    );
+    const guard = guardConversationWrite('convo.fork', (req) => req.body?.conversationId, owns);
+    const run = async (conversationId: string) => {
+      const next = jest.fn();
+      const res = response();
+      guard(request({ conversationId }), res, next);
+      await settle();
+      return { next, res };
+    };
+
+    expect((await run('mine')).next).toHaveBeenCalledWith();
+    expect(owns).not.toHaveBeenCalled();
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const foreign = await run('theirs');
+    const mine = await run('mine');
+
+    expect(foreign.next).toHaveBeenCalledWith();
+    expect(foreign.res.status).not.toHaveBeenCalled();
+    expect(mine.next).not.toHaveBeenCalled();
+    expect(mine.res.status).toHaveBeenCalledWith(423);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'mine' }));
+  });
+
   test('a bulk write lists nothing without a guard', async () => {
     const list = jest.fn(async () => ['a']);
     const next = jest.fn();

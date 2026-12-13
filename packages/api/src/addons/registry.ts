@@ -192,11 +192,14 @@ export function guardBulkConversationWrite(
 
 /**
  * {@link refuseConversationWrite} as route middleware. A request with no existing conversation
- * (no id, or a new chat) has nothing to guard and goes on.
+ * (no id, or a new chat) has nothing to guard and goes on. A route that checks access only after
+ * this passes `owns`, asked only when an add-on guards writes, so a conversation the requester
+ * does not own goes on unasked to the core's own answer.
  */
 export function guardConversationWrite(
   kind: ConversationWriteKind,
   getConversationId: (req: ServerRequest) => string | undefined,
+  owns?: (req: ServerRequest, conversationId: string) => Promise<unknown>,
 ): RequestHandler {
   return (req, res, next) => {
     const request = req as ServerRequest;
@@ -205,10 +208,9 @@ export function guardConversationWrite(
       next();
       return;
     }
-    refuseConversationWrite(request, res, conversationId, kind).then(
-      (refused) => refused || next(),
-      next,
-    );
+    refuseEachConversationWrite(request, res, [kind], async () =>
+      !owns || (await owns(request, conversationId)) ? [conversationId] : [],
+    ).then((refused) => refused || next(), next);
   };
 }
 

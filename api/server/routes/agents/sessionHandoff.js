@@ -77,7 +77,11 @@ module.exports = function sessionHandoff(readiness) {
     '/proposals',
     forkIpLimiter,
     forkUserLimiter,
-    guardConversationWrite('convo.fork', (req) => req.body?.conversationId),
+    guardConversationWrite(
+      'convo.fork',
+      (req) => req.body?.conversationId,
+      (req, conversationId) => db.getConvoOwnership(req.user.id, conversationId),
+    ),
     handlers.propose,
   );
   router.post(
