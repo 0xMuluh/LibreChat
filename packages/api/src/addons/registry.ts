@@ -1,0 +1,175 @@
+import { logger } from '@librechat/data-schemas';
+import type { AuditLog, ITransaction } from '@librechat/data-schemas';
+import type { RequestHandler, Response } from 'express';
+import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
+import type { ServerRequest } from '~/types/http';
+
+export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
+
+/** The writes an add-on's write guard is asked about. */
+export type ConversationWriteKind =
+  | 'message.create'
+  | 'message.edit'
+  | 'message.delete'
+  | 'message.branch'
+  | 'convo.delete'
+  | 'convo.fork'
+  | 'convo.archive'
+  | 'note.revise'
+  | 'note.execute'
+  | 'note.delete';
+
+export type ConversationWriteGuard = (write: {
+  req: ServerRequest;
+  userId: string;
+  conversationId: string;
+  kind: ConversationWriteKind;
+}) => AddonDecision | Promise<AddonDecision>;
+
+export type RunAdmission = (run: {
+  req: ServerRequest;
+  userId: string;
+  conversationId?: string;
+  model?: string;
+  endpoint?: string;
+}) => AddonDecision | Promise<AddonDecision>;
+
+export type SignInHandler = (signIn: {
+  user: unknown;
+  provider: 'saml' | 'openid';
+  profile: unknown;
+}) => unknown;
+
+export type NoteEventHandler = <E extends keyof NoteEventPayloads>(
+  event: E,
+  payload: NoteEventPayloads[E],
+) => unknown;
+
+type Hook<F> = { name: string; fn: F };
+
+/** What the loaded add-ons registered, each under its add-on's name. */
+export const hooks = {
+  noteEvents: [] as Hook<NoteEventHandler>[],
+  writeGuards: [] as Hook<ConversationWriteGuard>[],
+  runAdmissions: [] as Hook<RunAdmission>[],
+  transactionListeners: [] as Hook<(transaction: ITransaction) => unknown>[],
+  auditSinks: [] as Hook<(entry: AuditLog) => unknown>[],
+  signInHandlers: [] as Hook<SignInHandler>[],
+};
+
+const WRITE_REFUSED = 'This conversation cannot be changed';
+const WRITE_UNCHECKED = 'This change could not be checked, so it was not made';
+const RUN_REFUSED = 'This run is over the spending limit';
+
+/** Runs one add-on's handler; its error is logged under the add-on's name and goes no further. */
+async function call<T>(name: string, hook: string, run: () => T): Promise<Awaited<T> | undefined> {
+  try {
+    return await run();
+  } catch (error) {
+    logger.error(`[addons] ${name}: ${hook} failed`, error);
+    return undefined;
+  }
+}
+
+export const emitNoteEvent: NoteEventListener = (event, payload) => {
+  for (const { name, fn } of hooks.noteEvents) {
+    void call(name, `notes.onEvent(${event})`, () => fn(event, payload));
+  }
+};
+
+export function notifyTransaction(transaction: ITransaction): void {
+  for (const { name, fn } of hooks.transactionListeners) {
+    void call(name, 'spend.afterTransaction', () => fn(transaction));
+  }
+}
+
+export function notifyAuditEntry(entry: AuditLog): void {
+  for (const { name, fn } of hooks.auditSinks) {
+    void call(name, 'audit sink', () => fn(entry));
+  }
+}
+
+/** Runs the add-ons' sign-in handlers in order, so group mapping is done before the session. */
+export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Promise<void> {
+  for (const { name, fn } of hooks.signInHandlers) {
+    await call(name, 'auth.afterSignIn', () => fn(signIn));
+  }
+}
+
+/**
+ * Asks the add-ons' write guards in order; the first refusal wins. A guard that throws or
+ * answers anything but `{ allowed: true }` refuses, so the guard fails closed.
+ */
+async function checkConversationWrite(
+  write: Parameters<ConversationWriteGuard>[0],
+): Promise<string | null> {
+  for (const { name, fn } of hooks.writeGuards) {
+    let decision: AddonDecision;
+    try {
+      decision = await fn(write);
+    } catch (error) {
+      logger.error(`[addons] ${name}: write guard failed; the ${write.kind} is refused`, error);
+      return WRITE_UNCHECKED;
+    }
+    if (decision?.allowed !== true) {
+      return decision?.reason || WRITE_REFUSED;
+    }
+  }
+  return null;
+}
+
+/** Answers 423 and returns true when an add-on refuses this write to the conversation. */
+export async function refuseConversationWrite(
+  req: ServerRequest,
+  res: Response,
+  conversationId: string,
+  kind: ConversationWriteKind,
+): Promise<boolean> {
+  const reason = await checkConversationWrite({
+    req,
+    userId: req.user?.id ?? '',
+    conversationId,
+    kind,
+  });
+  if (reason == null) {
+    return false;
+  }
+  res.status(423).json({ error: reason });
+  return true;
+}
+
+/** {@link refuseConversationWrite} as route middleware. */
+export function guardConversationWrite(
+  kind: ConversationWriteKind,
+  getConversationId: (req: ServerRequest) => string,
+): RequestHandler {
+  return (req, res, next) => {
+    const request = req as ServerRequest;
+    refuseConversationWrite(request, res, getConversationId(request), kind).then(
+      (refused) => refused || next(),
+      next,
+    );
+  };
+}
+
+/**
+ * Answers 402 and returns true when an add-on refuses to start this run. An admission that
+ * throws is logged and skipped.
+ */
+export async function refuseRun(req: ServerRequest, res: Response): Promise<boolean> {
+  const run = {
+    req,
+    userId: req.user?.id ?? '',
+    conversationId: req.body?.conversationId,
+    model: req.body?.model,
+    endpoint: req.body?.endpoint,
+  };
+  for (const { name, fn } of hooks.runAdmissions) {
+    const decision = await call(name, 'spend.beforeRun', () => fn(run));
+    if (decision?.allowed === false) {
+      res.status(402).json({ error: decision.reason || RUN_REFUSED });
+      return true;
+    }
+  }
+  return false;
+}

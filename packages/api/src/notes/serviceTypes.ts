@@ -7,10 +7,50 @@ import type {
   Event,
   Artifact,
   Phase,
+  Status,
   NoteEngineStatus,
   NoteEngineStartInput,
 } from './contracts';
 export type Identifier = string | Types.ObjectId;
+/** What the note service reports as a note changes, by event name. */
+export interface NoteEventPayloads {
+  'note.cell.created': { conversationId: string; userId: string; cellId: string; language: string };
+  'note.cell.revised': {
+    conversationId: string;
+    userId: string;
+    cellId: string;
+    revisionId: string;
+    language: string;
+  };
+  'note.cell.executed': {
+    conversationId: string;
+    userId: string;
+    cellId: string;
+    executionId: string;
+    language: string;
+  };
+  'note.execution.finished': {
+    conversationId: string;
+    userId: string;
+    cellId: string;
+    executionId: string;
+    status: Status;
+    /** The files the run wrote, relative to the note's folder. */
+    files: string[];
+  };
+  'note.artifact.read': {
+    conversationId: string;
+    userId: string;
+    cellId: string;
+    path: string;
+    /** True for a file the run wrote, which is sent as a download. */
+    download: boolean;
+  };
+}
+export type NoteEventListener = <E extends keyof NoteEventPayloads>(
+  event: E,
+  payload: NoteEventPayloads[E],
+) => void;
 export interface NoteModels {
   NoteCell: Model<Cell>;
   NoteCellRevision: Model<Revision>;
@@ -61,6 +101,8 @@ export interface NoteDependencies {
     lastModified?: string | null;
   }>;
   signalCancel: (conversationId: string, executionId: string) => Promise<void>;
+  /** Told of each change to a note: cells created, revised and run, runs finished, files read. */
+  onEvent?: NoteEventListener;
 }
 export interface CellInput {
   conversationId: string;
