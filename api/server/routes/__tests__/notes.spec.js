@@ -205,6 +205,15 @@ describe('note routes: an add-on write guard', () => {
     expect(mockNoteCells.appendRevision).not.toHaveBeenCalled();
   });
 
+  it('refuses a new cell in a note the guard refuses', async () => {
+    guard.mockReturnValue({ allowed: false, reason: 'The note is signed off' });
+
+    await request(app).post('/api/notes/convo-b/cells').send({ content: 'x' }).expect(423);
+
+    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'note.revise' }));
+    expect(mockNoteCells.findOrCreateCell).not.toHaveBeenCalled();
+  });
+
   it('refuses a run when the guard throws', async () => {
     guard.mockRejectedValue(new Error('review store down'));
 

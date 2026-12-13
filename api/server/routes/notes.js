@@ -215,6 +215,7 @@ authed.get(
 
 authed.post(
   '/cells',
+  guardNoteWrite('note.revise'),
   asyncHandler(async (req, res) => {
     const { content, messageId, blockKey, cellId } = req.body || {};
     const cell = await noteCells.findOrCreateCell({
