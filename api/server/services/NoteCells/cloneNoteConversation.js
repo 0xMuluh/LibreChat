@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
-const { cellRefsFilter } = require('@librechat/api');
+const { cellRefsFilter, emitNoteEvent } = require('@librechat/api');
 const models = require('./models');
 const { copyNoteFiles } = require('./engineClient');
 
@@ -122,6 +122,13 @@ async function cloneNoteConversation({
     return;
   }
 
+  const forked = () =>
+    emitNoteEvent('note.forked', {
+      sourceConversationId,
+      conversationId: targetConversationId,
+      userId: targetUserId,
+    });
+
   try {
     const scope = cellRefs ? cellRefsFilter(cellRefs) : {};
     const cells = scope
@@ -129,6 +136,7 @@ async function cloneNoteConversation({
       : [];
     if (!cells || cells.length === 0) {
       await cloneProjectDirectory(sourceConversationId, targetConversationId, includeData);
+      forked();
       return;
     }
 
@@ -260,6 +268,7 @@ async function cloneNoteConversation({
     logger.info(
       `[cloneNoteConversation] Cloned ${cells.length} NoteCells from ${sourceConversationId} to ${targetConversationId} for user ${targetUserId}`,
     );
+    forked();
   } catch (err) {
     logger.error('[cloneNoteConversation] Error cloning note conversation:', err);
   }

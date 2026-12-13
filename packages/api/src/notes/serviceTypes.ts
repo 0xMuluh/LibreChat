@@ -46,6 +46,10 @@ export interface NoteEventPayloads {
     /** True for a file the run wrote, which is sent as a download. */
     download: boolean;
   };
+  /** A conversation was copied into a new one, with its note. */
+  'note.forked': { sourceConversationId: string; conversationId: string; userId: string };
+  'note.share.created': { conversationId: string; userId: string; shareId: string };
+  'note.share.removed': { conversationId: string; userId: string; shareId: string };
 }
 export type NoteEventListener = <E extends keyof NoteEventPayloads>(
   event: E,

@@ -13,9 +13,14 @@ jest.mock('~/server/controllers/ModelController', () => ({
 jest.mock('~/server/services/NoteCells/engineClient', () => ({
   copyNoteFiles: jest.fn().mockResolvedValue({ copied: true }),
 }));
+jest.mock('@librechat/api', () => ({
+  ...jest.requireActual('@librechat/api'),
+  emitNoteEvent: jest.fn(),
+}));
 
 createModels(mongoose);
 const models = require('~/server/services/NoteCells/models');
+const { emitNoteEvent } = require('@librechat/api');
 const { copyNoteFiles } = require('~/server/services/NoteCells/engineClient');
 const { cloneNoteConversation } = require('~/server/services/NoteCells/cloneNoteConversation');
 const { forkSharedConversation } = require('./fork');
@@ -173,5 +178,29 @@ describe('forking a shared note copies only what the share shows', () => {
 
     expect(await copiedCells('owner-copy')).toHaveLength(4);
     expect(await copiedArtifacts('owner-copy')).toBe(4);
+  });
+
+  it('tells add-ons of each fork, of a note with cells and of one without', async () => {
+    await cloneNoteConversation({
+      sourceConversationId: conversationId,
+      targetConversationId: 'owner-copy',
+      targetUserId: owner,
+    });
+    await cloneNoteConversation({
+      sourceConversationId: 'no-cells',
+      targetConversationId: 'plain-copy',
+      targetUserId: viewer,
+    });
+
+    expect(emitNoteEvent.mock.calls).toEqual([
+      [
+        'note.forked',
+        { sourceConversationId: conversationId, conversationId: 'owner-copy', userId: owner },
+      ],
+      [
+        'note.forked',
+        { sourceConversationId: 'no-cells', conversationId: 'plain-copy', userId: viewer },
+      ],
+    ]);
   });
 });
