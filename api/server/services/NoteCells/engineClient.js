@@ -198,15 +198,16 @@ async function noteDataFileOwner(threadId, filename, fileId) {
 }
 
 /**
- * Upload a file into the note's data/ folder on the engine as the upload `fileId`. A copy
- * already there is kept; null when the name holds another upload's bytes.
+ * Upload a file into the note's data/ folder on the engine as the upload `fileId` of the user
+ * `userId`. A copy already there is kept; null when the name holds another upload's bytes.
  */
-async function uploadNoteDataFile(threadId, filename, sourcePath, fileId) {
+async function uploadNoteDataFile(threadId, filename, sourcePath, fileId, userId) {
   const response = await engineFetch(noteFileUrl(threadId, filename), {
     method: 'PUT',
     headers: {
       'X-Internal-Secret': INTERNAL_SECRET,
       'X-File-Id': fileId,
+      'X-User-Id': userId,
       'Content-Type': 'application/octet-stream',
     },
     body: fs.createReadStream(sourcePath),

@@ -167,13 +167,28 @@ describe('NoteCells engine client', () => {
     fs.writeFileSync(source, 'a,b');
     try {
       global.fetch.mockResolvedValueOnce(json(409, { success: false }));
-      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1')).toBeNull();
+      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1', 'u1')).toBeNull();
       expect(global.fetch.mock.calls[0][1].headers['X-File-Id']).toBe('f1');
       global.fetch.mockResolvedValueOnce(json(200, { success: true, bytes: 3 }));
-      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1')).toEqual({
+      expect(await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1', 'u1')).toEqual({
         success: true,
         bytes: 3,
       });
+    } finally {
+      fs.rmSync(source, { force: true });
+    }
+  });
+
+  it('names the uploading user on the upload', async () => {
+    const source = path.join(os.tmpdir(), `engine-client-user-${process.pid}.csv`);
+    fs.writeFileSync(source, 'a,b');
+    try {
+      global.fetch.mockResolvedValueOnce(json(200, { success: true, bytes: 3 }));
+      await uploadNoteDataFile('note-1', 'counts.csv', source, 'f1', 'user-1');
+      const [url, options] = global.fetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/api/projects/note-1/data/counts.csv`);
+      expect(options.method).toBe('PUT');
+      expect(options.headers['X-User-Id']).toBe('user-1');
     } finally {
       fs.rmSync(source, { force: true });
     }
