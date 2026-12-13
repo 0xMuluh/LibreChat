@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { resolveMCPAppsPolicy } = require('librechat-data-provider');
 const {
+  setNotesConfig,
   registerShutdownTask,
   setMCPToolsChangedHandler,
   getDeploymentPluginMcpServers,
@@ -93,6 +94,8 @@ function withPluginServers(configured) {
 async function initializeMCPs() {
   const appConfig = await getAppConfig({ baseOnly: true });
   const mcpServers = withPluginServers(appConfig.mcpConfig);
+  /** Before the servers are inspected: the cell tool's input depends on `notes.languages`. */
+  setNotesConfig(appConfig.notes);
 
   try {
     createMCPServersRegistry(

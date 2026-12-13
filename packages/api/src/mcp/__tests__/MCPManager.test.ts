@@ -45,6 +45,7 @@ import * as toolsChanged from '~/mcp/toolsChanged';
 import { FlowStateManager } from '~/flow/manager';
 import { MCPConnection } from '~/mcp/connection';
 import { MCPManager } from '~/mcp/MCPManager';
+import { setNotesConfig } from '~/notes/mcp';
 import * as graphUtils from '~/utils/graph';
 import { processMCPEnv } from '~/utils/env';
 
@@ -1326,6 +1327,82 @@ describe('MCPManager', () => {
         );
       },
     );
+
+    it.each([
+      ['run_python', { code: 'x = 1', thread_id: 'current-chat' }],
+      ['search', { code: 'x = 1', thread_id: 'model-supplied' }],
+    ])(
+      'binds a tool of a note-bound server only when its input has a thread_id: %s',
+      async (toolName, expectedArguments) => {
+        setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+        try {
+          const manager = new MCPManager();
+          const connection = createConnection();
+          Object.assign(connection, {
+            createdAt: 1,
+            toolListVersion: 0,
+            fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({
+              tools: [
+                {
+                  name: 'run_python',
+                  inputSchema: {
+                    type: 'object',
+                    properties: { code: { type: 'string' }, thread_id: { type: 'string' } },
+                  },
+                },
+                {
+                  name: 'search',
+                  inputSchema: { type: 'object', properties: { code: { type: 'string' } } },
+                },
+              ],
+              complete: true,
+            }),
+          });
+          jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+          await manager.callTool({
+            user: mockUser,
+            serverName: 'scverse',
+            serverConfig,
+            toolName,
+            toolArguments: { code: 'x = 1', thread_id: 'model-supplied' },
+            requestBody: { conversationId: 'current-chat' },
+            provider: 'openai',
+            flowManager: mockFlowManager,
+          });
+          expect(connection.client.request).toHaveBeenCalledWith(
+            expect.objectContaining({
+              params: { name: toolName, arguments: expectedArguments },
+            }),
+            expect.anything(),
+            expect.anything(),
+          );
+        } finally {
+          setNotesConfig(undefined);
+        }
+      },
+    );
+
+    it('hands the agent cell its language', async () => {
+      const agentCellRunner = jest.fn(async () => 'ran');
+      const manager = new MCPManager(undefined, undefined, undefined, agentCellRunner);
+      await manager.callTool({
+        user: mockUser,
+        serverName: 'notethreads',
+        serverConfig,
+        toolName: 'execute_r_cell',
+        toolArguments: { code: 'x = 1', language: 'python' },
+        requestBody: { conversationId: 'current-chat' },
+        provider: 'openai',
+        flowManager: mockFlowManager,
+      });
+      expect(agentCellRunner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: 'current-chat',
+          code: 'x = 1',
+          language: 'python',
+        }),
+      );
+    });
 
     it('updates activity when a cached connection is replaced during an in-flight call', async () => {
       const manager = new MCPManager();

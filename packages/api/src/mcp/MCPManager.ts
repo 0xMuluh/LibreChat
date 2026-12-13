@@ -70,7 +70,12 @@ import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } fro
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
 import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
-import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from '~/notes/mcp';
+import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNoteBoundServer,
+  isAgentCellReadTool,
+} from '~/notes/mcp';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { hasEmptyStringArg, omitEmptyOptionalToolArgs } from './arguments';
 import { formatToolContent, selectResolvedAppResource } from './parsers';
@@ -1815,6 +1820,7 @@ Please follow these instructions when using tools from the respective MCP server
         conversationId: requestBody?.conversationId ?? '',
         code: String(toolArguments?.code ?? ''),
         choices: toolArguments?.choices == null ? undefined : String(toolArguments.choices),
+        language: toolArguments?.language == null ? undefined : String(toolArguments.language),
         cellId: toolArguments?.cell_id == null ? undefined : String(toolArguments.cell_id),
         toolCallId,
         signal: options?.signal,
@@ -2266,6 +2272,23 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
+        // A tool of a server in `notes.boundServers` with a `thread_id` input gets this note's id.
+        if (isNoteBoundServer(serverName)) {
+          toolArguments = bindNoteThread(
+            serverName,
+            toolName,
+            toolArguments,
+            requestBody?.conversationId,
+            await this.getToolInputSchema(
+              connection,
+              serverName,
+              toolName,
+              userId,
+              ephemeralConnection,
+              options?.signal,
+            ),
+          );
+        }
         let effectiveArguments = toolArguments;
         if (declaredConfig.omitEmptyOptionalArgs === true && hasEmptyStringArg(toolArguments)) {
           const inputSchema = await this.getToolInputSchema(

@@ -14,6 +14,7 @@ import {
 } from '~/mcp/utils';
 import { isMCPDomainAllowed, extractMCPServerDomain } from '~/auth/domain';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from '~/mcp/zod';
+import { withCellLanguage } from '~/notes/mcp';
 import { isDirectOpenIDBearerRecoveryEnabled } from '~/mcp/openid';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
 import { MCPDomainNotAllowedError } from '~/mcp/errors';
@@ -242,8 +243,10 @@ export class MCPServerInspector {
           // `$`-prefixed keywords (e.g. a spec-compliant `$schema`), which
           // MongoDB rejects as field names and would otherwise crash storage
           // of this `parameters` blob during server registration.
-          parameters: normalizeJsonSchema(
-            resolveJsonSchemaRefs(tool.inputSchema as Record<string, unknown>),
+          parameters: withCellLanguage(
+            serverName,
+            tool.name,
+            normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema as Record<string, unknown>)),
           ) as JsonSchemaType,
         },
       };

@@ -88,6 +88,7 @@ const mockPolicyResolver = jest.fn();
 const mockCreateMCPPolicyResolver = jest.fn(() => mockPolicyResolver);
 const mockReportStoredMCPTombstones = jest.fn();
 const mockListConfigTombstones = jest.fn();
+const mockSetNotesConfig = jest.fn();
 
 jest.mock('~/models', () => ({
   get listConfigTombstones() {
@@ -97,6 +98,9 @@ jest.mock('~/models', () => ({
 
 jest.mock('@librechat/api', () => ({
   createMCPAppBindingCodec: jest.fn(() => mockAppBindingCodec),
+  get setNotesConfig() {
+    return mockSetNotesConfig;
+  },
   get createMCPPolicyResolver() {
     return mockCreateMCPPolicyResolver;
   },
@@ -358,6 +362,18 @@ describe('initializeMCPs', () => {
   });
 
   describe('MCPManager initialization', () => {
+    it('sets the notes config before the servers are inspected', async () => {
+      const notes = { languages: ['r', 'python'], boundServers: ['scverse'] };
+      mockGetAppConfig.mockResolvedValue({ mcpConfig: null, notes });
+
+      await initializeMCPs();
+
+      expect(mockSetNotesConfig).toHaveBeenCalledWith(notes);
+      expect(mockSetNotesConfig.mock.invocationCallOrder[0]).toBeLessThan(
+        mockCreateMCPManager.mock.invocationCallOrder[0],
+      );
+    });
+
     it('should ALWAYS initialize MCPManager even without configured servers', async () => {
       mockGetAppConfig.mockResolvedValue({
         mcpConfig: null, // No configured servers

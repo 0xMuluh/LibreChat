@@ -17,6 +17,7 @@ import type { MCPClientCapabilityProfile } from './capabilities';
 import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } from './utils';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
+import { withCellLanguage } from '~/notes/mcp';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
@@ -175,7 +176,11 @@ export function formatMCPServerTools(
         name,
         description: tool.description ?? '',
         parameters: tool.inputSchema
-          ? (normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)) as JsonSchemaType)
+          ? (withCellLanguage(
+              serverName,
+              tool.name,
+              normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)),
+            ) as JsonSchemaType)
           : ({ type: 'object', properties: {} } as JsonSchemaType),
       },
     };
