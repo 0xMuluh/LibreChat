@@ -885,6 +885,32 @@ describe('Chat Projects config', () => {
   });
 });
 
+describe('notes config', () => {
+  it('defaults to R cells and no bound servers', () => {
+    expect(configSchema.parse({ version: '1.2.1' }).notes).toEqual({
+      languages: ['r'],
+      boundServers: [],
+    });
+  });
+
+  it('takes the configured languages and bound servers', () => {
+    const configured = configSchema.parse({
+      version: '1.2.1',
+      notes: { languages: ['r', 'python'], boundServers: ['scverse'] },
+    });
+    expect(configured.notes).toEqual({ languages: ['r', 'python'], boundServers: ['scverse'] });
+  });
+
+  it('refuses an empty language list and unknown keys', () => {
+    expect(configSchema.safeParse({ version: '1.2.1', notes: { languages: [] } }).success).toBe(
+      false,
+    );
+    expect(configSchema.safeParse({ version: '1.2.1', notes: { language: 'r' } }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe('scheduled MCP preflight config', () => {
   it('bounds the separate readiness admission pool', () => {
     expect(
