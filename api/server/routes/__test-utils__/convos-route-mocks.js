@@ -342,6 +342,7 @@ module.exports = {
     archiveAllConvos: jest.fn(),
     listConversationsToDelete: jest.fn(),
     listConversationsToArchive: jest.fn(),
+    getConvoOwnership: jest.fn(),
     saveConvo: jest.fn(),
     getConvoRetention: jest.fn(),
     setConvoPinned: jest.fn(),

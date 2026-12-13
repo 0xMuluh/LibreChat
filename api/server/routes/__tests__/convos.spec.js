@@ -2452,14 +2452,18 @@ describe('Convos Routes', () => {
     const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
     const {
       archiveAllConvos,
+      getConvoOwnership,
       listConversationsToDelete,
       listConversationsToArchive,
     } = require('~/models');
 
     /** The user's conversations are 'open', 'signed' and 'parent', whose subagent thread is
-     * 'signed'. */
+     * 'signed'; 'foreign' is another user's. */
     beforeEach(() => {
       writeGuardLoaded.mockReturnValue(true);
+      getConvoOwnership.mockImplementation(async (_user, conversationId) =>
+        conversationId === 'foreign' ? null : { user: 'test-user-123' },
+      );
       listConversationsToDelete.mockImplementation(async (_user, filter) => {
         if (filter.conversationId === 'parent') {
           return ['parent', 'signed'];
@@ -2514,6 +2518,26 @@ describe('Convos Routes', () => {
         askedAbout('signed', 'convo.fork');
         expect(forkConversation).not.toHaveBeenCalled();
         expect(duplicateConversation).not.toHaveBeenCalled();
+      } finally {
+        refuseConversationWrite.mockImplementation(async () => false);
+      }
+    });
+
+    it("a fork or duplicate of another user's conversation never reaches the guard", async () => {
+      refuseConversationWrite.mockImplementation(refuse);
+      forkConversation.mockRejectedValueOnce(new Error('Conversation not found'));
+      duplicateConversation.mockRejectedValueOnce(new Error('Conversation not found'));
+      try {
+        const fork = await request(app)
+          .post('/api/convos/fork')
+          .send({ conversationId: 'foreign', messageId: 'm1' });
+        const duplicate = await request(app)
+          .post('/api/convos/duplicate')
+          .send({ conversationId: 'foreign' });
+
+        expect([fork.status, duplicate.status]).toEqual([500, 500]);
+        expect(getConvoOwnership).toHaveBeenCalledWith('test-user-123', 'foreign');
+        expect(refuseConversationWrite).not.toHaveBeenCalled();
       } finally {
         refuseConversationWrite.mockImplementation(async () => false);
       }

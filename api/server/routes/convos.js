@@ -57,7 +57,6 @@ const {
   GenerationJobManager,
   isStopConfirmed,
   withToolCallPreviews,
-  refuseConversationWrite,
   refuseConversationDelete,
   guardConversationWrite,
   guardBulkConversationWrite,
@@ -877,6 +876,13 @@ router.post(
   },
 );
 
+/** The body's conversation when the requester owns it, so a write guard is asked about no other. */
+const ownConversation = async (req) =>
+  typeof req.body?.conversationId === 'string' &&
+  (await db.getConvoOwnership(req.user.id, req.body.conversationId))
+    ? [req.body.conversationId]
+    : [];
+
 /**
  * POST /fork
  * This route handles forking a conversation based on the TForkConvoRequest and responds with TForkConvoResponse.
@@ -885,42 +891,46 @@ router.post(
  * @param {express.Response<TForkConvoResponse>} res - Express response object.
  * @returns {Promise<void>} - The response after forking the conversation.
  */
-router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (req, res) => {
-  try {
-    /** @type {TForkConvoRequest} */
-    const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
-      req.body;
-    if (await refuseConversationWrite(req, res, conversationId, 'convo.fork')) {
-      return;
-    }
-    const result = await forkConversation({
-      requestUserId: req.user.id,
-      originalConvoId: conversationId,
-      targetMessageId: messageId,
-      latestMessageId,
-      records: true,
-      splitAtTarget,
-      option,
-      excludeFiles: excludeFiles === true,
-      interfaceConfig: req.config?.interfaceConfig,
-      filters: req.config?.filters,
-      ...(req.config?.messageFilter?.pii == null
-        ? {}
-        : { legacyPii: req.config.messageFilter.pii }),
-    });
+router.post(
+  '/fork',
+  forkIpLimiter,
+  forkUserLimiter,
+  configMiddleware,
+  guardBulkConversationWrite('convo.fork', ownConversation),
+  async (req, res) => {
+    try {
+      /** @type {TForkConvoRequest} */
+      const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
+        req.body;
+      const result = await forkConversation({
+        requestUserId: req.user.id,
+        originalConvoId: conversationId,
+        targetMessageId: messageId,
+        latestMessageId,
+        records: true,
+        splitAtTarget,
+        option,
+        excludeFiles: excludeFiles === true,
+        interfaceConfig: req.config?.interfaceConfig,
+        filters: req.config?.filters,
+        ...(req.config?.messageFilter?.pii == null
+          ? {}
+          : { legacyPii: req.config.messageFilter.pii }),
+      });
 
-    res.json(withToolCallPreviews(req, result));
-  } catch (error) {
-    if (isContentFilterError(error)) {
-      return res.status(error.statusCode).json(error.body);
+      res.json(withToolCallPreviews(req, result));
+    } catch (error) {
+      if (isContentFilterError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      if (isConversationImportError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      logger.error('Error forking conversation:', error);
+      res.status(500).send('Error forking conversation');
     }
-    if (isConversationImportError(error)) {
-      return res.status(error.statusCode).json(error.body);
-    }
-    logger.error('Error forking conversation:', error);
-    res.status(500).send('Error forking conversation');
-  }
-});
+  },
+);
 
 router.post(
   '/duplicate',
@@ -928,13 +938,11 @@ router.post(
   forkUserLimiter,
   configMiddleware,
   filterConversationTitle,
+  guardBulkConversationWrite('convo.fork', ownConversation),
   async (req, res) => {
     const { conversationId, title } = req.body;
 
     try {
-      if (await refuseConversationWrite(req, res, conversationId, 'convo.fork')) {
-        return;
-      }
       const result = await duplicateConversation({
         userId: req.user.id,
         conversationId,
