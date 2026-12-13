@@ -5790,7 +5790,8 @@ export const notesConfigSchema = z
      *  more than R. The engine runs a language only when an executor is registered for it. */
     languages: z.array(z.string().min(1)).min(1).default(['r']),
     /** MCP servers whose tools act on the note they are called from: a tool with a `thread_id`
-     *  input always gets the note's id, whatever the model sends. */
+     *  input always gets the note's id, whatever the model sends, and a call whose input schema
+     *  cannot be read, or that has no note, is refused. */
     boundServers: z.array(z.string().min(1)).default([]),
   })
   .strict()

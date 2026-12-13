@@ -47,29 +47,26 @@ export function cellLanguage(language: unknown): string | undefined {
   return name;
 }
 
-function hasThreadIdInput(inputSchema?: Record<string, unknown>): boolean {
-  const properties = inputSchema?.properties;
+function hasThreadIdInput(inputSchema: Record<string, unknown>): boolean {
+  const properties = inputSchema.properties;
   return typeof properties === 'object' && properties !== null && 'thread_id' in properties;
 }
 
 /**
- * Whether a tool of a server in `notes.boundServers` acts on a note: its input schema has a
- * `thread_id`, or the caller sends one, so an unreadable schema never lets the model pick a note.
+ * Whether a call to a tool of a server in `notes.boundServers` needs the request's note: its
+ * input schema has a `thread_id`, or the schema cannot be read, since the binding fails closed.
  */
 export function isNoteBoundServerTool(
   server: string,
-  args: object | undefined,
   inputSchema?: Record<string, unknown>,
 ): boolean {
-  return (
-    isNoteBoundServer(server) &&
-    (hasThreadIdInput(inputSchema) || (args != null && 'thread_id' in args))
-  );
+  return isNoteBoundServer(server) && (inputSchema == null || hasThreadIdInput(inputSchema));
 }
 
 /**
  * Bind these tools to the authenticated host conversation, never a model-selected thread, and
- * likewise the tools of `notes.boundServers` that act on a note.
+ * likewise the tools of `notes.boundServers` whose input schema has a `thread_id`. For those the
+ * binding fails closed: a call whose schema cannot be read, or that has no note, is refused.
  */
 export function bindNoteThread<T extends object>(
   server: string,
@@ -81,8 +78,11 @@ export function bindNoteThread<T extends object>(
   if (server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool)) {
     return conversationId ? { ...args, thread_id: conversationId } : args;
   }
-  if (!isNoteBoundServerTool(server, args, inputSchema)) {
+  if (!isNoteBoundServerTool(server, inputSchema)) {
     return args;
+  }
+  if (!inputSchema) {
+    throw new NoteError(`${tool} is refused: its input schema could not be read.`, 503);
   }
   if (!conversationId) {
     throw new NoteError(`${tool} acts on a note, and this request belongs to none.`, 400);

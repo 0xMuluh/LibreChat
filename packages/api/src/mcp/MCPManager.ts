@@ -2273,8 +2273,8 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
-        // A tool of a server in `notes.boundServers` gets this note's id for any `thread_id` it
-        // takes or the model sends; without a note the call is refused.
+        // A tool of a server in `notes.boundServers` that takes a `thread_id` gets this note's id;
+        // a call whose schema cannot be read, or without a note, is refused.
         if (isNoteBoundServer(serverName)) {
           toolArguments = bindNoteThread(
             serverName,
@@ -3066,17 +3066,13 @@ Please follow these instructions when using tools from the respective MCP server
           `${logPrefix} Tool "${toolName}" is not available to apps (visibility excludes "app").`,
         );
       }
-      // An app call belongs to no note, so a tool that acts on one is never given a thread.
-      if (
-        isNoteBoundServerTool(
-          serverName,
-          toolArguments,
-          this.toolInputSchemaCache.get(cacheKey)?.get(toolName),
-        )
-      ) {
+      // An app call has no note to bind to, so a tool of a note-bound server that needs one is
+      // refused, as is one whose schema cannot be read.
+      const inputSchema = this.toolInputSchemaCache.get(cacheKey)?.get(toolName);
+      if (isNoteBoundServerTool(serverName, inputSchema)) {
         throw new McpError(
           ErrorCode.InvalidRequest,
-          `${logPrefix} Tool "${toolName}" acts on a note and is not available to apps.`,
+          `${logPrefix} Tool "${toolName}" is bound to a note and is not available to apps.`,
         );
       }
       return connection.client.request(

@@ -33,31 +33,34 @@ test('an add-on server binds the tools whose input has a thread_id', () => {
   expect(bindNoteThread('another', 'run_python', input, 'host-chat', cellInput)).toBe(input);
 });
 
-test('an add-on server never gets a thread the model chose, even when its schema is unread', () => {
+test('a note-bound server refuses a call with an unread schema or without a note', () => {
   setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
   const input = { code: 'x = 1', thread_id: 'model-selected' };
-  expect(bindNoteThread('scverse', 'run_python', input, 'host-chat')).toEqual({
-    code: 'x = 1',
-    thread_id: 'host-chat',
-  });
-  expect(bindNoteThread('scverse', 'run_python', { code: 'x = 1' }, 'host-chat')).toEqual({
-    code: 'x = 1',
-  });
+  const noThread = { type: 'object', properties: { query: { type: 'string' } } };
+  expect(() => bindNoteThread('scverse', 'run_python', input, 'host-chat')).toThrow(
+    'run_python is refused: its input schema could not be read.',
+  );
+  expect(() => bindNoteThread('scverse', 'search', { query: 'a' }, 'host-chat')).toThrow(
+    'search is refused: its input schema could not be read.',
+  );
   expect(() => bindNoteThread('scverse', 'run_python', input, '', cellInput)).toThrow(
     'run_python acts on a note, and this request belongs to none.',
   );
   expect(() => bindNoteThread('scverse', 'run_python', { code: 'x' }, null, cellInput)).toThrow();
-  expect(bindNoteThread('scverse', 'search', { query: 'a' }, null)).toEqual({ query: 'a' });
+  expect(bindNoteThread('scverse', 'search', { query: 'a' }, null, noThread)).toEqual({
+    query: 'a',
+  });
+  expect(bindNoteThread('another', 'run_python', input, null)).toBe(input);
 });
 
-test('a tool of a note-bound server acts on a note by its schema or a thread_id it is sent', () => {
+test('a note-bound server tool needs a note when its schema has a thread_id or is unread', () => {
   setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
   const noThread = { type: 'object', properties: { query: { type: 'string' } } };
-  expect(isNoteBoundServerTool('scverse', {}, cellInput)).toBe(true);
-  expect(isNoteBoundServerTool('scverse', { thread_id: 'x' }, noThread)).toBe(true);
-  expect(isNoteBoundServerTool('scverse', { thread_id: 'x' })).toBe(true);
-  expect(isNoteBoundServerTool('scverse', { query: 'a' }, noThread)).toBe(false);
-  expect(isNoteBoundServerTool('another', { thread_id: 'x' }, cellInput)).toBe(false);
+  expect(isNoteBoundServerTool('scverse', cellInput)).toBe(true);
+  expect(isNoteBoundServerTool('scverse')).toBe(true);
+  expect(isNoteBoundServerTool('scverse', noThread)).toBe(false);
+  expect(isNoteBoundServerTool('another', cellInput)).toBe(false);
+  expect(isNoteBoundServerTool('another')).toBe(false);
 });
 
 test('no server is bound beyond the note tools by default', () => {
