@@ -1,5 +1,6 @@
 const multer = require('multer');
 const express = require('express');
+const mongoose = require('mongoose');
 const {
   reportLocatorTraversalFailure,
   isEnabled,
@@ -58,6 +59,8 @@ const {
   isStopConfirmed,
   withToolCallPreviews,
   refuseConversationWrite,
+  refuseConversationWrites,
+  hasWriteGuards,
   guardConversationWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
@@ -76,6 +79,7 @@ const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
 const { deleteNoteData } = require('~/server/services/NoteCells/deleteNotes');
+const { NoteCell } = require('~/server/services/NoteCells/models');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
@@ -562,6 +566,26 @@ async function deleteDeletedNotes(userId, conversationIds) {
   }
 }
 
+/**
+ * Lets the add-ons refuse a delete matching `filter`: each conversation it removes is asked
+ * about as `convo.delete`, and each note among them also as `note.delete`. Reads nothing when
+ * no add-on guards writes.
+ */
+async function refuseDelete(req, res, filter) {
+  if (!hasWriteGuards()) {
+    return false;
+  }
+  const scope = { ...filter, user: req.user.id };
+  const [conversationIds, noteIds] = await Promise.all([
+    mongoose.models.Conversation.distinct('conversationId', scope),
+    NoteCell.distinct('conversationId', scope),
+  ]);
+  return (
+    (await refuseConversationWrites(req, res, conversationIds, 'convo.delete')) ||
+    refuseConversationWrites(req, res, noteIds, 'note.delete')
+  );
+}
+
 router.delete('/', configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source } = req.body?.arg ?? {};
@@ -578,15 +602,15 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   if (conversationId) {
-    if (await refuseConversationWrite(req, res, conversationId, 'convo.delete')) {
-      return;
-    }
     filter = { conversationId };
   } else if (source === 'button') {
     return res.status(200).send('No conversationId provided');
   }
 
   try {
+    if (await refuseDelete(req, res, filter)) {
+      return;
+    }
     const tenantId =
       typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
         ? req.user.tenantId
@@ -698,6 +722,9 @@ router.delete('/', configMiddleware, async (req, res) => {
 
 router.delete('/all', configMiddleware, async (req, res) => {
   try {
+    if (await refuseDelete(req, res, {})) {
+      return;
+    }
     const tenantId =
       typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
         ? req.user.tenantId
@@ -743,6 +770,24 @@ router.post(
   archiveHandler,
 );
 
+/** Lets the add-ons refuse archiving every chat: each chat not yet archived is asked about. */
+async function guardArchiveAll(req, res, next) {
+  try {
+    if (hasWriteGuards()) {
+      const conversationIds = await mongoose.models.Conversation.distinct('conversationId', {
+        user: req.user.id,
+        isArchived: { $ne: true },
+      });
+      if (await refuseConversationWrites(req, res, conversationIds, 'convo.archive')) {
+        return;
+      }
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
 /**
  * Archives every conversation currently visible to the user.
  * The config loads first because the sweep applies the request's retention mode to each
@@ -750,7 +795,7 @@ router.post(
  * @route POST /archive/all
  * @returns {object} 200 - The number of conversations archived.
  */
-router.post('/archive/all', configMiddleware, archiveAllHandler);
+router.post('/archive/all', configMiddleware, guardArchiveAll, archiveAllHandler);
 
 router.post('/pin', validateConvoAccess, async (req, res) => {
   const { conversationId, pinned } = req.body?.arg ?? {};

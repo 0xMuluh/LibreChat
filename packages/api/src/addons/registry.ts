@@ -138,6 +138,26 @@ export async function refuseConversationWrite(
   return true;
 }
 
+/** Whether any add-on guards writes, so a bulk write lists what it touches only when one does. */
+export function hasWriteGuards(): boolean {
+  return hooks.writeGuards.length > 0;
+}
+
+/** {@link refuseConversationWrite} for each conversation a bulk write touches, in order. */
+export async function refuseConversationWrites(
+  req: ServerRequest,
+  res: Response,
+  conversationIds: string[],
+  kind: ConversationWriteKind,
+): Promise<boolean> {
+  for (const conversationId of conversationIds) {
+    if (await refuseConversationWrite(req, res, conversationId, kind)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** {@link refuseConversationWrite} as route middleware. */
 export function guardConversationWrite(
   kind: ConversationWriteKind,

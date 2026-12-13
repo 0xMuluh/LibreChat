@@ -8,6 +8,8 @@ import {
   notifyAuditEntry,
   runAfterSignIn,
   refuseConversationWrite,
+  refuseConversationWrites,
+  hasWriteGuards,
   guardConversationWrite,
   refuseRun,
 } from './registry';
@@ -146,6 +148,26 @@ describe('write guard', () => {
     const locked = await run('locked');
     expect(locked.next).not.toHaveBeenCalled();
     expect(locked.res.status).toHaveBeenCalledWith(423);
+  });
+
+  test('a bulk write is asked about each conversation and stops at the first refusal', async () => {
+    expect(hasWriteGuards()).toBe(false);
+    const fn = jest.fn(({ conversationId }: { conversationId: string }) =>
+      conversationId === 'locked'
+        ? { allowed: false as const, reason: 'locked' }
+        : { allowed: true as const },
+    );
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    expect(hasWriteGuards()).toBe(true);
+    const res = response();
+
+    expect(await refuseConversationWrites(request(), res, ['a', 'b'], 'convo.delete')).toBe(false);
+    expect(
+      await refuseConversationWrites(request(), res, ['a', 'locked', 'c'], 'convo.archive'),
+    ).toBe(true);
+    expect(fn.mock.calls.map(([write]) => write.conversationId)).toEqual(['a', 'b', 'a', 'locked']);
+    expect(res.status).toHaveBeenCalledTimes(1);
+    expect(res.json).toHaveBeenCalledWith({ error: 'locked' });
   });
 });
 

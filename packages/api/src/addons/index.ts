@@ -6,6 +6,8 @@ export {
   notifyAuditEntry,
   runAfterSignIn,
   refuseConversationWrite,
+  refuseConversationWrites,
+  hasWriteGuards,
   guardConversationWrite,
   refuseRun,
 } from './registry';

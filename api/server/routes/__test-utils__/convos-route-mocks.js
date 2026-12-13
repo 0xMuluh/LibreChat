@@ -65,9 +65,11 @@ const archiveConversationHandler = jest.fn((_req, res) => res.status(200).json({
 const archiveHandlerInputs = [];
 /** No add-on is loaded here; a spec stands in for one by having this refuse. */
 const refuseConversationWrite = jest.fn(async () => false);
+const hasWriteGuards = jest.fn(() => false);
 
 module.exports = {
   refuseConversationWrite,
+  hasWriteGuards,
   archiveAllHandler,
   archiveConversationHandler,
   archiveHandlerInputs,
@@ -258,7 +260,16 @@ module.exports = {
     openCheckpointDeletion,
     isConversationImportError: jest.fn((error) => error?.name === 'ConversationImportError'),
     refuseConversationWrite,
-    /** Mirrors the real helper over the mock above. */
+    hasWriteGuards,
+    /** Mirror the real helpers over the mock above. */
+    refuseConversationWrites: jest.fn(async (req, res, conversationIds, kind) => {
+      for (const conversationId of conversationIds) {
+        if (await refuseConversationWrite(req, res, conversationId, kind)) {
+          return true;
+        }
+      }
+      return false;
+    }),
     guardConversationWrite: jest.fn((kind, getConversationId) => async (req, res, next) => {
       if (!(await refuseConversationWrite(req, res, getConversationId(req), kind))) {
         next();
