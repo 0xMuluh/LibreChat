@@ -9,6 +9,9 @@ import type { Request, Response } from 'express';
  * route on the OmicsBase relay (deployment/roihu in the omicsbase repo).
  */
 
+/** The Reports image unless OMICSBASE_REPORTS_IMAGE names another. */
+const DEFAULT_REPORTS_IMAGE = 'ghcr.io/0xmuluh/omicsbase-reports';
+
 /**
  * The router is all a local install needs (it links users' machines); Roihu jobs and
  * machines that dial out to the relay need the rest, which is empty when not set.
@@ -38,7 +41,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     routerSecret: env.ROIHU_ROUTER_SECRET,
     firecrestUrl: env.ROIHU_FIRECREST_URL || 'https://api.roihu.csc.fi/v1',
     system: env.ROIHU_FIRECREST_SYSTEM || 'cpu',
-    image: env.OMICSBASE_REPORTS_IMAGE || 'ghcr.io/0xmuluh/omicsbase-reports',
+    image: env.OMICSBASE_REPORTS_IMAGE || DEFAULT_REPORTS_IMAGE,
     imageTag: env.ROIHU_IMAGE_TAG || '',
     relayUrl: env.ROIHU_RELAY_URL || '',
     relayFingerprint: env.ROIHU_RELAY_FINGERPRINT || '',
@@ -574,7 +577,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     }
 
     const base = `/scratch/${input.project}/omicsbase-reports`;
-    const images = `${base}/images`;
+    // Another image has its own folder, so the SIF of one image never stands in for another's.
+    const images =
+      c.image === DEFAULT_REPORTS_IMAGE
+        ? `${base}/images`
+        : `${base}/images/${c.image.replace(/[^\w.-]+/g, '_')}`;
     const state = `${base}/users/${user}`;
     const sif = `${images}/omicsbase-reports_${c.imageTag}.sif`;
     for (const dir of [images, `${state}/logs`]) {

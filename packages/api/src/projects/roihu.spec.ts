@@ -32,6 +32,8 @@ function pairingCode(pairing: PairingView): string {
 function fakeWorld(
   opts: {
     imageExists?: boolean;
+    /** The image files already on Roihu, when only these exist. */
+    sifs?: string[];
     groups?: string[];
     failJobSubmit?: boolean;
     config?: RoihuConfig;
@@ -187,7 +189,7 @@ function fakeWorld(
       return reply(200, {});
     }
     if (p === '/filesystem/cpu/ops/stat') {
-      return opts.imageExists
+      return opts.imageExists || opts.sifs?.includes(u.searchParams.get('path') ?? '')
         ? reply(200, { output: {} })
         : reply(404, { message: 'no such file' });
     }
@@ -648,12 +650,20 @@ describe('createRoihuClient', () => {
 
   it('has the Roihu prepare job pull the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {
     const image = 'registry.example.org/enterprise/reports';
-    const w = fakeWorld({ config: { ...config, image } });
-    await w.client.launch('u1', R1, goodInput);
-    const [prep] = Object.values(w.jobs);
+    const images = '/scratch/project_2010578/omicsbase-reports/images';
+    const own = `${images}/registry.example.org_enterprise_reports`;
+    const w = fakeWorld({
+      config: { ...config, image },
+      sifs: [`${images}/omicsbase-reports_v1.41.0-roihu1.sif`],
+    });
+    expect((await w.client.launch('u1', R1, goodInput)).state).toBe('preparing');
+    const [prep, session] = Object.values(w.jobs);
     expect(prep.body).toMatchObject({
       name: 'omicsbase-reports-prepare',
-      env: { REPORTS_TAG: 'v1.41.0-roihu1', OMICSBASE_REPORTS_IMAGE: image },
+      env: { REPORTS_TAG: 'v1.41.0-roihu1', REPORTS_IMAGES: own, OMICSBASE_REPORTS_IMAGE: image },
+    });
+    expect(session.body.env).toMatchObject({
+      REPORTS_IMAGE: `${own}/omicsbase-reports_v1.41.0-roihu1.sif`,
     });
   });
 });
