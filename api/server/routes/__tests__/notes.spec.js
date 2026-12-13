@@ -10,6 +10,8 @@ const mockNoteCells = {
   findOrCreateCell: jest.fn(),
   getShareScope: jest.fn(),
   listCells: jest.fn(),
+  appendRevision: jest.fn(),
+  executeCell: jest.fn(),
 };
 
 jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
@@ -143,5 +145,72 @@ describe('note routes: creating a cell', () => {
     const res = await post().expect(500);
 
     expect(res.body.code).toBeUndefined();
+  });
+});
+
+describe('note routes: an add-on write guard', () => {
+  const { loadAddons } = require('@librechat/api');
+  const guard = jest.fn();
+  let app;
+
+  beforeAll(async () => {
+    app = express();
+    app.use(express.json());
+    process.env.OMICSBASE_ADDONS = 'signoff';
+    await loadAddons({
+      app,
+      getAppConfig: jest.fn(),
+      models: {},
+      recordAuditEntry: jest.fn(),
+      requireJwtAuth: (_req, _res, next) => next(),
+      load: () => ({ register: (ctx) => ctx.guards.beforeConversationWrite(guard) }),
+    });
+    delete process.env.OMICSBASE_ADDONS;
+    app.use('/api/notes', require('../notes'));
+  });
+
+  beforeEach(() => {
+    mockViewer.current = { id: 'owner' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'convo-b',
+      userId: 'owner',
+    });
+    mockNoteCells.appendRevision.mockResolvedValue({ id: 'r3' });
+    mockNoteCells.executeCell.mockResolvedValue({ id: 'e3' });
+    guard.mockReset();
+    guard.mockReturnValue({ allowed: true });
+  });
+
+  it('asks the guard and saves an allowed revision', async () => {
+    await request(app)
+      .post('/api/notes/convo-b/cells/c1/revisions')
+      .send({ content: 'x' })
+      .expect(201);
+
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'owner', conversationId: 'convo-b', kind: 'note.revise' }),
+    );
+    expect(mockNoteCells.appendRevision).toHaveBeenCalled();
+  });
+
+  it('answers 423 with the reason when the guard refuses, and saves nothing', async () => {
+    guard.mockReturnValue({ allowed: false, reason: 'The note is signed off' });
+
+    const res = await request(app)
+      .post('/api/notes/convo-b/cells/c1/revisions')
+      .send({ content: 'x' })
+      .expect(423);
+
+    expect(res.body).toEqual({ error: 'The note is signed off' });
+    expect(mockNoteCells.appendRevision).not.toHaveBeenCalled();
+  });
+
+  it('refuses a run when the guard throws', async () => {
+    guard.mockRejectedValue(new Error('review store down'));
+
+    await request(app).post('/api/notes/convo-b/cells/c1/execute').expect(423);
+
+    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'note.execute' }));
+    expect(mockNoteCells.executeCell).not.toHaveBeenCalled();
   });
 });

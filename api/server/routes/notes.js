@@ -1,6 +1,6 @@
 const express = require('express');
 const { pipeline } = require('stream');
-const { NoteError } = require('@librechat/api');
+const { NoteError, guardConversationWrite } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
@@ -11,6 +11,9 @@ const { getMessages } = require('~/models');
 const router = express.Router({ mergeParams: true });
 
 const getUserId = (req) => req.user?.id ?? req.user?._id?.toString() ?? '';
+
+/** Lets an add-on refuse this write to the note. */
+const guardNoteWrite = (kind) => guardConversationWrite(kind, (req) => req.noteConversationId);
 
 const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -244,6 +247,7 @@ authed.get(
 
 authed.post(
   '/cells/:cellId/revisions',
+  guardNoteWrite('note.revise'),
   asyncHandler(async (req, res) => {
     const revision = await noteCells.appendRevision({
       conversationId: req.noteConversationId,
@@ -258,6 +262,7 @@ authed.post(
 
 authed.post(
   '/cells/:cellId/execute',
+  guardNoteWrite('note.execute'),
   asyncHandler(async (req, res) => {
     const execution = await noteCells.executeCell({
       conversationId: req.noteConversationId,

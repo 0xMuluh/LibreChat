@@ -2445,6 +2445,80 @@ describe('Convos Routes', () => {
       expect(response.status).toBe(500);
     });
   });
+
+  describe('add-on write guard', () => {
+    const { refuseConversationWrite, archiveConversationHandler } = require(MOCKS);
+    const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
+    const refuse = async (_req, res) => {
+      res.status(423).json({ error: 'The note is signed off' });
+      return true;
+    };
+    const askedAbout = (conversationId, kind) =>
+      expect(refuseConversationWrite).toHaveBeenCalledWith(
+        expect.objectContaining({ user: expect.objectContaining({ id: 'test-user-123' }) }),
+        expect.anything(),
+        conversationId,
+        kind,
+      );
+
+    it('a refused delete of one conversation deletes nothing', async () => {
+      refuseConversationWrite.mockImplementationOnce(refuse);
+
+      const response = await request(app)
+        .delete('/api/convos')
+        .send({ arg: { conversationId: 'signed' } });
+
+      expect(response.status).toBe(423);
+      expect(response.body).toEqual({ error: 'The note is signed off' });
+      askedAbout('signed', 'convo.delete');
+      expect(deleteConvos).not.toHaveBeenCalled();
+      expect(deleteNoteData).not.toHaveBeenCalled();
+    });
+
+    it('a refused fork or duplicate copies nothing', async () => {
+      refuseConversationWrite.mockImplementation(refuse);
+      try {
+        const fork = await request(app)
+          .post('/api/convos/fork')
+          .send({ conversationId: 'signed', messageId: 'm1' });
+        const duplicate = await request(app)
+          .post('/api/convos/duplicate')
+          .send({ conversationId: 'signed' });
+
+        expect([fork.status, duplicate.status]).toEqual([423, 423]);
+        expect(refuseConversationWrite).toHaveBeenCalledTimes(2);
+        askedAbout('signed', 'convo.fork');
+        expect(forkConversation).not.toHaveBeenCalled();
+        expect(duplicateConversation).not.toHaveBeenCalled();
+      } finally {
+        refuseConversationWrite.mockImplementation(async () => false);
+      }
+    });
+
+    it('a refused archive leaves the conversation as it is', async () => {
+      refuseConversationWrite.mockImplementationOnce(refuse);
+
+      const response = await request(app)
+        .post('/api/convos/archive')
+        .send({ arg: { conversationId: 'signed', isArchived: true } });
+
+      expect(response.status).toBe(423);
+      askedAbout('signed', 'convo.archive');
+      expect(archiveConversationHandler).not.toHaveBeenCalled();
+    });
+
+    it('an allowed delete goes ahead', async () => {
+      deleteConvos.mockResolvedValue({ deletedCount: 1, conversationIds: ['open'] });
+
+      const response = await request(app)
+        .delete('/api/convos')
+        .send({ arg: { conversationId: 'open' } });
+
+      expect(response.status).toBe(201);
+      askedAbout('open', 'convo.delete');
+      expect(deleteConvos).toHaveBeenCalled();
+    });
+  });
 });
 
 /**

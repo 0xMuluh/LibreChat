@@ -57,6 +57,8 @@ const {
   GenerationJobManager,
   isStopConfirmed,
   withToolCallPreviews,
+  refuseConversationWrite,
+  guardConversationWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys, EModelEndpoint } = require('librechat-data-provider');
@@ -576,6 +578,9 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   if (conversationId) {
+    if (await refuseConversationWrite(req, res, conversationId, 'convo.delete')) {
+      return;
+    }
     filter = { conversationId };
   } else if (source === 'button') {
     return res.status(200).send('No conversationId provided');
@@ -730,7 +735,13 @@ router.delete('/all', configMiddleware, async (req, res) => {
  * @param {boolean} req.body.arg.isArchived - Whether to archive (true) or unarchive (false).
  * @returns {object} 200 - The updated conversation object.
  */
-router.post('/archive', configMiddleware, validateConvoAccess, archiveHandler);
+router.post(
+  '/archive',
+  configMiddleware,
+  validateConvoAccess,
+  guardConversationWrite('convo.archive', (req) => req.body?.arg?.conversationId),
+  archiveHandler,
+);
 
 /**
  * Archives every conversation currently visible to the user.
@@ -863,6 +874,9 @@ router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (re
     /** @type {TForkConvoRequest} */
     const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
       req.body;
+    if (await refuseConversationWrite(req, res, conversationId, 'convo.fork')) {
+      return;
+    }
     const result = await forkConversation({
       requestUserId: req.user.id,
       originalConvoId: conversationId,
@@ -902,6 +916,9 @@ router.post(
     const { conversationId, title } = req.body;
 
     try {
+      if (await refuseConversationWrite(req, res, conversationId, 'convo.fork')) {
+        return;
+      }
       const result = await duplicateConversation({
         userId: req.user.id,
         conversationId,

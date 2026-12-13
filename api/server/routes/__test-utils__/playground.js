@@ -14,4 +14,7 @@ module.exports = {
   playgroundHandler: () => unavailable,
   sendHistoryReadError,
   createPlaygroundAuthor: () => unavailable,
+  /** No add-on is loaded here; a spec stands in for one by having this refuse. */
+  refuseConversationWrite: jest.fn(async () => false),
+  guardConversationWrite: () => (_req, _res, next) => next(),
 };

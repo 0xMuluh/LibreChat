@@ -18,6 +18,8 @@ const {
   mergeQuotedTextForCount,
   requireFeedbackEnabled,
   createConversationWriteGuard,
+  refuseConversationWrite,
+  guardConversationWrite,
   createContentFilter,
   extractFeedbackContent,
   extractStoredMessageContent,
@@ -124,6 +126,7 @@ router.post(
   validateMessageReq,
   rejectToolCallPreviewWrites,
   filterStoredMessageContent,
+  guardConversationWrite('message.edit', (req) => req.params.conversationId),
   playgroundHandler(true, playground),
 );
 router.post(
@@ -138,6 +141,10 @@ const rejectConversationWrite = createConversationWriteGuard({
   getConvo: db.getConvo,
   store: subagentThreadTaskStore,
 });
+/** The core's own write check, then the add-ons' write guard for this kind of write. */
+const rejectWrite = (kind) => async (req, res, conversationId, reason) =>
+  (await rejectConversationWrite(req, res, conversationId, reason)) ||
+  refuseConversationWrite(req, res, conversationId, kind);
 
 router.get('/', async (req, res) => {
   try {
@@ -268,7 +275,7 @@ router.post('/branch', configMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'Source message not found' });
     }
 
-    if (await rejectConversationWrite(req, res, sourceMessage.conversationId)) {
+    if (await rejectWrite('message.branch')(req, res, sourceMessage.conversationId)) {
       return;
     }
 
@@ -411,7 +418,7 @@ router.post('/branch', configMiddleware, async (req, res) => {
 const artifactEditDeps = {
   getMessage: db.getMessage,
   saveMessage: db.saveMessage,
-  rejectSubagentThreadWrite: rejectConversationWrite,
+  rejectSubagentThreadWrite: rejectWrite('message.edit'),
   assertStoredMessageMutationAllowed,
   findAllArtifacts,
   replaceArtifactContent,
@@ -462,7 +469,7 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
 
 router.post('/:conversationId', storedMessageMutationMiddleware, async (req, res) => {
   try {
-    if (await rejectConversationWrite(req, res, req.params.conversationId)) {
+    if (await rejectWrite('message.create')(req, res, req.params.conversationId)) {
       return;
     }
     /** Trace sampling and what started a turn are records only the server writes. */
@@ -536,7 +543,7 @@ const messageEditDeps = {
   assertChatMutationAllowed,
   mergeUserSubmittedPaths,
   applyForcedRetention,
-  rejectSubagentThreadWrite: rejectConversationWrite,
+  rejectSubagentThreadWrite: rejectWrite('message.edit'),
   isContentFilterError,
   logger,
   retentionStore,
@@ -592,7 +599,7 @@ router.put(
 
 router.delete('/:conversationId/:messageId', validateMessageReq, (req, res) =>
   handleDeleteMessage(req, res, {
-    rejectSubagentThreadWrite: rejectConversationWrite,
+    rejectSubagentThreadWrite: rejectWrite('message.delete'),
     jobs: GenerationJobManager,
     remove: db.deleteMessage,
     lease: db,
