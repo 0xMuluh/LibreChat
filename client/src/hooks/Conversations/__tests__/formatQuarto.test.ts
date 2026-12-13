@@ -74,16 +74,33 @@ describe('formatQuarto', () => {
       expect(result?.cellId).toBe('cell_auto1');
     });
 
-    it('extracts the language the cell was written in', () => {
+    it('takes the language the cell was saved in from the output', () => {
       const part = {
         type: ContentTypes.TOOL_CALL,
         tool_call: {
           name: 'execute_r_cell',
-          args: JSON.stringify({ code: 'import scanpy as sc', language: 'python' }),
+          args: JSON.stringify({ code: 'import scanpy as sc', cell_id: 'c1' }),
+          output:
+            '<!-- noteCell cellId=c1 executionId=e1 language=python status=completed -->\nok',
         },
       } as unknown as TMessageContentParts;
 
       expect(parseRCellToolCall(part)?.language).toBe('python');
+    });
+
+    it("leaves out a language only the model's arguments name", () => {
+      const part = {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'x <- 1', language: 'R' }),
+          output: '<!-- noteCell cellId=c1 executionId=e1 status=completed -->\nok',
+        },
+      } as unknown as TMessageContentParts;
+
+      const cell = parseRCellToolCall(part);
+      expect(cell?.language).toBeUndefined();
+      expect(cell && formatQuartoChunk(cell, 0)).toMatch(/^```\{r\}\n/);
     });
 
     it('ignores non-R tool calls', () => {

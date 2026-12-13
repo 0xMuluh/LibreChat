@@ -7,7 +7,7 @@ export interface RCellToolPayload {
   code: string;
   cellId?: string;
   title?: string;
-  /** The cell's language; R when the tool call names none. */
+  /** The cell's saved language, from the tool's output; R when it names none. */
   language?: string;
 }
 
@@ -107,10 +107,11 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
   const code = String(argsObj.code || '').trim();
   let cellId = argsObj.cell_id ? String(argsObj.cell_id).trim() : undefined;
   const title = argsObj.title ? String(argsObj.title).trim() : undefined;
-  const language = argsObj.language ? String(argsObj.language).trim() : undefined;
 
   // If cellId wasn't in arguments, inspect output for metadata tags
   const output = typeof toolCall.output === 'string' ? toolCall.output : '';
+  // The language OmicsBase saved the cell in, after checking it against notes.languages.
+  const language = /<!--\s*noteCell\s[^>]*?\slanguage=([^\s]+)/.exec(output)?.[1];
   if (!cellId && output) {
     const metaMatch = /<!--\s*noteCell\s+cellId=([^\s]+)/.exec(output);
     if (metaMatch && metaMatch[1]) {
