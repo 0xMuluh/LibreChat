@@ -8,6 +8,7 @@ jest.mock('@librechat/agents', () => ({
 
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('../__test-utils__/playground'),
+  requirePlayground: (_req, _res, next) => next(),
   handleArtifactEdit: jest.requireActual('../../../../packages/api/src/artifacts/edit')
     .handleArtifactEdit,
   prepareToolCallPreviews: jest.fn(() => (messages) => Promise.resolve(messages)),
@@ -155,6 +156,59 @@ describe('message mutation policy for durable subagent threads', () => {
     expect(db.saveConvo).not.toHaveBeenCalled();
     expect(db.updateMessage).not.toHaveBeenCalled();
     expect(db.deleteMessage).not.toHaveBeenCalled();
+  });
+
+  it("asks the add-on write guard with each route's kind, and a refusal writes nothing", async () => {
+    const { refuseConversationWrite } = require('@librechat/api');
+    db.getConvo.mockResolvedValue({ conversationId: 'child-conversation' });
+    const refuse = async (_req, res) => {
+      res.status(423).json({ error: 'The note is signed off' });
+      return true;
+    };
+    for (let i = 0; i < 5; i++) {
+      refuseConversationWrite.mockImplementationOnce(refuse);
+    }
+
+    const responses = await Promise.all([
+      request(app)
+        .post('/api/messages/child-conversation')
+        .send({ messageId: 'new-message', text: 'write' }),
+      request(app)
+        .put('/api/messages/child-conversation/message-1')
+        .send({ text: 'edit', model: 'gpt-5' }),
+      request(app).post('/api/messages/branch').send({
+        messageId: 'message-1',
+        agentId: 'agent-1',
+      }),
+      request(app).post('/api/messages/artifact/message-1').send({
+        index: 0,
+        original: 'before',
+        updated: 'after',
+      }),
+      request(app)
+        .post('/api/messages/playground/child-conversation')
+        .send({ messageId: 'message-1', text: 'edit' }),
+    ]);
+
+    expect(responses.map((response) => response.status)).toEqual([423, 423, 423, 423, 423]);
+    for (const response of responses) {
+      expect(response.body).toEqual({ error: 'The note is signed off' });
+    }
+    const asked = refuseConversationWrite.mock.calls.map(([, , conversationId, kind]) =>
+      [conversationId, kind].join(' '),
+    );
+    expect(asked.sort()).toEqual(
+      [
+        'child-conversation message.create',
+        'child-conversation message.edit',
+        'child-conversation message.branch',
+        'child-conversation message.edit',
+        'child-conversation message.edit',
+      ].sort(),
+    );
+    expect(db.saveMessage).not.toHaveBeenCalled();
+    expect(db.saveConvo).not.toHaveBeenCalled();
+    expect(db.updateMessage).not.toHaveBeenCalled();
   });
 
   it('authorizes edits against the message owner conversation, not a writable URL', async () => {
