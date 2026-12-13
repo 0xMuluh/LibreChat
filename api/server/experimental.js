@@ -123,6 +123,7 @@ const {
   closeFavorites,
   recordAuditEntry,
   purgeAuditLogEntries,
+  holdConversationRetention,
   sweepOrphanedPreviews,
 } = require('~/models');
 const { checkMigrations } = require('./services/start/migration');
@@ -824,6 +825,7 @@ if (cluster.isMaster) {
       purgeAuditLogEntries,
       requireJwtAuth,
       readArtifact: noteCells.readArtifact,
+      holdConversationRetention,
       load: require,
     });
 

@@ -24,6 +24,7 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
     purgeAuditLogEntries: jest.fn(async () => ({ deletedCount: 3 })),
     requireJwtAuth,
     readArtifact: jest.fn(),
+    holdConversationRetention: jest.fn(),
     load: jest.fn((name: string) => {
       if (!(name in addons)) {
         throw new Error(`Cannot find module '${name}'`);
@@ -204,6 +205,7 @@ test('the context registers every hook kind under the add-on name', async () => 
         capability = ctx.capabilities.register('signoff');
         expect(isValidCapability(capability)).toBe(false);
         expect(ctx.notes.readArtifact).toBe(server.readArtifact);
+        expect(ctx.notes.holdRetention).toBe(server.holdConversationRetention);
         expect(ctx.models).toBe(server.models);
         expect(ctx.mongoose).toBe(server.mongoose);
         expect(ctx.getAppConfig).toBe(server.getAppConfig);

@@ -111,6 +111,7 @@ const {
   listAllConfigs,
   recordAuditEntry,
   purgeAuditLogEntries,
+  holdConversationRetention,
 } = require('~/models');
 const initializeOAuthReconnectManager = require('./services/initializeOAuthReconnectManager');
 const { capabilityContextMiddleware } = require('./middleware/roles/capabilities');
@@ -664,6 +665,7 @@ const startServer = async () => {
     purgeAuditLogEntries,
     requireJwtAuth,
     readArtifact: noteCells.readArtifact,
+    holdConversationRetention,
     load: require,
   });
 

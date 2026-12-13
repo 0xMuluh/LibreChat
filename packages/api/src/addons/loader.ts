@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { Router } from 'express';
-import { logger, registerExtensionCapability } from '@librechat/data-schemas';
+import {
+  logger,
+  enableRetentionHolds,
+  registerExtensionCapability,
+} from '@librechat/data-schemas';
 import type { Express, RequestHandler } from 'express';
 import type {
   AppConfig,
@@ -8,6 +12,7 @@ import type {
   ExtensionAuditAction,
   ExtensionCapability,
   RecordAuditEntryInput,
+  RetentionHoldMethods,
 } from '@librechat/data-schemas';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
@@ -23,6 +28,7 @@ export interface AddonCore {
   purgeAuditLogEntries: AuditLogMethods['purgeAuditLogEntries'];
   requireJwtAuth: RequestHandler;
   readArtifact: NoteService['readArtifact'];
+  holdConversationRetention: RetentionHoldMethods['holdConversationRetention'];
   /** Resolves an add-on's specifier; the server passes its own `require`. */
   load: (specifier: string) => unknown;
 }
@@ -57,7 +63,11 @@ export function createAddonContext(name: string, core: AddonCore) {
     getAppConfig: core.getAppConfig,
     models: core.models,
     mongoose: core.mongoose,
-    notes: { onEvent: hook('noteEvents'), readArtifact: core.readArtifact },
+    notes: {
+      onEvent: hook('noteEvents'),
+      readArtifact: core.readArtifact,
+      holdRetention: core.holdConversationRetention,
+    },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: { beforeRun: hook('runAdmissions'), afterTransaction: hook('transactionListeners') },
     audit: {
@@ -137,6 +147,7 @@ export async function loadAddons(core: AddonCore): Promise<void> {
       core.app.use(`/api/addons/${name}`, core.requireJwtAuth, ctx.router);
       loaded.add(name);
       commit();
+      enableRetentionHolds();
       logger.info(`[addons] Loaded ${name}`);
     } catch (error) {
       logger.error(

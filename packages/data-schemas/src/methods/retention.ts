@@ -100,10 +100,11 @@ export function createConversationRetention(
     const stored = await Conversation.findOne({ conversationId, user: userId })
       .session(session ?? null)
       .select(
-        '_id isTemporary expiredAt tenantId chatProjectId +retentionAligned +retentionTags +retentionDeadline',
+        '_id isTemporary expiredAt tenantId chatProjectId +retentionAligned +retentionTags +retentionDeadline +retentionHeld',
       )
       .lean<{
         retentionAligned?: boolean;
+        retentionHeld?: boolean;
         retentionTags?: string[];
         retentionDeadline?: Date;
         chatProjectId?: string;
@@ -112,7 +113,8 @@ export function createConversationRetention(
         expiredAt?: Date | null;
         tenantId?: string;
       } | null>();
-    if (!stored) {
+    /** A chat an add-on holds gets no deadline. */
+    if (!stored || stored.retentionHeld) {
       return;
     }
 
