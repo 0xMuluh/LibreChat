@@ -91,6 +91,7 @@ const {
   getModelEndUsage,
   hasEntityEmbeddings,
   createGeneratedFileQueue,
+  refuseConversationWrite,
   refuseRun,
 } = require('@librechat/api');
 const {
@@ -417,6 +418,9 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
             project.message,
             project.reason === 'server_error' ? 'server_error' : 'invalid_request_error',
           );
+        }
+        if (await refuseConversationWrite(req, res, conversationId, 'message.create')) {
+          return;
         }
         req.resolvedConversation = project.conversation;
         req.chatProjectContext = project.context;
