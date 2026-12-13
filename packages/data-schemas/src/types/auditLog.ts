@@ -25,7 +25,7 @@ export type AuditLog = {
   /** Record-format version, so future migrations can interpret older rows. */
   schemaVersion: number;
   category: AuditCategory;
-  action: AuditAction;
+  action: AuditAction | ExtensionAuditAction;
   outcome: AuditOutcome;
   severity: AuditSeverity;
   actor: AuditActor;

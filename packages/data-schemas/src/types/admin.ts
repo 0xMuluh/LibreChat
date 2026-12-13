@@ -1491,7 +1491,7 @@ export type AdminAuditLogEntry = {
   id: string;
   schemaVersion: number;
   category: AuditCategory;
-  action: AuditAction;
+  action: AuditAction | ExtensionAuditAction;
   outcome: AuditOutcome;
   severity: AuditSeverity;
   actor: AuditActor;
