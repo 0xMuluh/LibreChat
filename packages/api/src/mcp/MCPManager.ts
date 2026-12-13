@@ -75,6 +75,7 @@ import {
   isAgentCellTool,
   isNoteBoundServer,
   isAgentCellReadTool,
+  isNoteBoundServerTool,
 } from '~/notes/mcp';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { hasEmptyStringArg, omitEmptyOptionalToolArgs } from './arguments';
@@ -3063,6 +3064,19 @@ Please follow these instructions when using tools from the respective MCP server
         throw new McpError(
           ErrorCode.InvalidRequest,
           `${logPrefix} Tool "${toolName}" is not available to apps (visibility excludes "app").`,
+        );
+      }
+      // An app call belongs to no note, so a tool that acts on one is never given a thread.
+      if (
+        isNoteBoundServerTool(
+          serverName,
+          toolArguments,
+          this.toolInputSchemaCache.get(cacheKey)?.get(toolName),
+        )
+      ) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          `${logPrefix} Tool "${toolName}" acts on a note and is not available to apps.`,
         );
       }
       return connection.client.request(

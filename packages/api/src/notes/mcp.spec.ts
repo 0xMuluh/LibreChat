@@ -1,4 +1,10 @@
-import { bindNoteThread, isNoteBoundServer, setNotesConfig, withCellLanguage } from './mcp';
+import {
+  bindNoteThread,
+  setNotesConfig,
+  withCellLanguage,
+  isNoteBoundServer,
+  isNoteBoundServerTool,
+} from './mcp';
 
 const cellInput = {
   type: 'object',
@@ -42,6 +48,16 @@ test('an add-on server never gets a thread the model chose, even when its schema
   );
   expect(() => bindNoteThread('scverse', 'run_python', { code: 'x' }, null, cellInput)).toThrow();
   expect(bindNoteThread('scverse', 'search', { query: 'a' }, null)).toEqual({ query: 'a' });
+});
+
+test('a tool of a note-bound server acts on a note by its schema or a thread_id it is sent', () => {
+  setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+  const noThread = { type: 'object', properties: { query: { type: 'string' } } };
+  expect(isNoteBoundServerTool('scverse', {}, cellInput)).toBe(true);
+  expect(isNoteBoundServerTool('scverse', { thread_id: 'x' }, noThread)).toBe(true);
+  expect(isNoteBoundServerTool('scverse', { thread_id: 'x' })).toBe(true);
+  expect(isNoteBoundServerTool('scverse', { query: 'a' }, noThread)).toBe(false);
+  expect(isNoteBoundServerTool('another', { thread_id: 'x' }, cellInput)).toBe(false);
 });
 
 test('no server is bound beyond the note tools by default', () => {

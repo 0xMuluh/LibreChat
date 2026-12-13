@@ -53,9 +53,23 @@ function hasThreadIdInput(inputSchema?: Record<string, unknown>): boolean {
 }
 
 /**
- * Bind these tools to the authenticated host conversation, never a model-selected thread. A
- * tool of a server in `notes.boundServers` is bound when its input schema has a `thread_id`,
- * and whenever the model sends one, so an unreadable schema never lets the model pick a note.
+ * Whether a tool of a server in `notes.boundServers` acts on a note: its input schema has a
+ * `thread_id`, or the caller sends one, so an unreadable schema never lets the model pick a note.
+ */
+export function isNoteBoundServerTool(
+  server: string,
+  args: object | undefined,
+  inputSchema?: Record<string, unknown>,
+): boolean {
+  return (
+    isNoteBoundServer(server) &&
+    (hasThreadIdInput(inputSchema) || (args != null && 'thread_id' in args))
+  );
+}
+
+/**
+ * Bind these tools to the authenticated host conversation, never a model-selected thread, and
+ * likewise the tools of `notes.boundServers` that act on a note.
  */
 export function bindNoteThread<T extends object>(
   server: string,
@@ -67,10 +81,7 @@ export function bindNoteThread<T extends object>(
   if (server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool)) {
     return conversationId ? { ...args, thread_id: conversationId } : args;
   }
-  const bound =
-    isNoteBoundServer(server) &&
-    (hasThreadIdInput(inputSchema) || (args != null && 'thread_id' in args));
-  if (!bound) {
+  if (!isNoteBoundServerTool(server, args, inputSchema)) {
     return args;
   }
   if (!conversationId) {

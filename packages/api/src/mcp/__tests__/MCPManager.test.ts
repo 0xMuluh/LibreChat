@@ -6408,6 +6408,44 @@ describe('MCPManager', () => {
       expect(hiddenRequest).not.toHaveBeenCalled();
     });
 
+    it('refuses an App call to a note-bound server tool that acts on a note', async () => {
+      const config = {
+        source: 'yaml',
+        type: 'sse',
+        url: 'https://example.com/mcp',
+      } as t.ParsedServerConfig;
+      const request = jest.fn().mockResolvedValue({ content: [] });
+      const tools = [
+        {
+          name: 'run_python',
+          _meta: {},
+          inputSchema: { type: 'object', properties: { thread_id: { type: 'string' } } },
+        },
+        { name: 'search', _meta: {}, inputSchema: { type: 'object', properties: {} } },
+      ];
+      setNotesConfig({ languages: ['r'], boundServers: ['srv'] });
+      try {
+        const manager = await createAppManager(newMCPServersConfig());
+        jest.spyOn(manager, 'getConnection').mockResolvedValue(connection(request, tools));
+
+        for (const [toolName, toolArguments] of [
+          ['run_python', {}],
+          ['search', { thread_id: 'another-note' }],
+        ] as const) {
+          await expect(
+            manager.appToolCall({ ...context('srv', config), toolName, toolArguments }),
+          ).rejects.toMatchObject({ code: ErrorCode.InvalidRequest });
+        }
+        expect(request).not.toHaveBeenCalled();
+
+        await expect(
+          manager.appToolCall({ ...context('srv', config), toolName: 'search', toolArguments: {} }),
+        ).resolves.toEqual({ content: [] });
+      } finally {
+        setNotesConfig(undefined);
+      }
+    });
+
     it.each([
       { name: 'incomplete', snapshot: { tools: [], complete: false } },
       { name: 'empty', snapshot: { tools: [], complete: true } },
