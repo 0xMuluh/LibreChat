@@ -4,6 +4,7 @@ import { logger, registerExtensionCapability } from '@librechat/data-schemas';
 import type { Express, RequestHandler } from 'express';
 import type {
   AppConfig,
+  AuditLogMethods,
   ExtensionAuditAction,
   ExtensionCapability,
   RecordAuditEntryInput,
@@ -19,6 +20,7 @@ export interface AddonCore {
   models: typeof import('mongoose').models;
   mongoose: typeof import('mongoose');
   recordAuditEntry: (input: RecordAuditEntryInput) => Promise<unknown>;
+  purgeAuditLogEntries: AuditLogMethods['purgeAuditLogEntries'];
   requireJwtAuth: RequestHandler;
   readArtifact: NoteService['readArtifact'];
   /** Resolves an add-on's specifier; the server passes its own `require`. */
@@ -70,6 +72,10 @@ export function createAddonContext(name: string, core: AddonCore) {
         });
       },
       addSink: hook('auditSinks'),
+      /** Removes platform audit entries older than `before`; the chain stays verifiable. */
+      async purge({ before }: { before: Date }): Promise<number> {
+        return (await core.purgeAuditLogEntries(undefined, { before, confirm: true })).deletedCount;
+      },
     },
     capabilities: {
       register(capability: string): ExtensionCapability {

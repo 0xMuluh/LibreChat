@@ -122,6 +122,7 @@ const {
   startPlaygroundRecovery,
   closeFavorites,
   recordAuditEntry,
+  purgeAuditLogEntries,
   sweepOrphanedPreviews,
 } = require('~/models');
 const { checkMigrations } = require('./services/start/migration');
@@ -820,6 +821,7 @@ if (cluster.isMaster) {
       models: mongoose.models,
       mongoose,
       recordAuditEntry,
+      purgeAuditLogEntries,
       requireJwtAuth,
       readArtifact: noteCells.readArtifact,
       load: require,

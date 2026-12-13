@@ -110,6 +110,7 @@ const {
   closeFavorites,
   listAllConfigs,
   recordAuditEntry,
+  purgeAuditLogEntries,
 } = require('~/models');
 const initializeOAuthReconnectManager = require('./services/initializeOAuthReconnectManager');
 const { capabilityContextMiddleware } = require('./middleware/roles/capabilities');
@@ -660,6 +661,7 @@ const startServer = async () => {
     models: mongoose.models,
     mongoose,
     recordAuditEntry,
+    purgeAuditLogEntries,
     requireJwtAuth,
     readArtifact: noteCells.readArtifact,
     load: require,

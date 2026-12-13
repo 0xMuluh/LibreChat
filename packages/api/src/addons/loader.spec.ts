@@ -21,6 +21,7 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
     models: {},
     mongoose: {},
     recordAuditEntry: jest.fn(async () => null),
+    purgeAuditLogEntries: jest.fn(async () => ({ deletedCount: 3 })),
     requireJwtAuth,
     readArtifact: jest.fn(),
     load: jest.fn((name: string) => {
@@ -30,7 +31,11 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
       return addons[name];
     }),
     ...overrides,
-  } as AddonCore & { load: jest.Mock; recordAuditEntry: jest.Mock };
+  } as AddonCore & {
+    load: jest.Mock;
+    recordAuditEntry: jest.Mock;
+    purgeAuditLogEntries: jest.Mock;
+  };
 }
 
 beforeEach(() => {
@@ -242,4 +247,16 @@ test("audit.record writes only the add-on's own actions, in the extension catego
     action: 'ext.signoff.signed',
     category: 'extension',
   });
+});
+
+test('audit.purge confirms a platform purge and returns the number removed', async () => {
+  process.env.OMICSBASE_ADDONS = 'retention';
+  let ctx: AddonContext | undefined;
+  const server = core({ retention: { register: (c: AddonContext) => void (ctx = c) } });
+  await loadAddons(server);
+  const before = new Date('2026-01-01T00:00:00Z');
+
+  await expect(ctx!.audit.purge({ before })).resolves.toBe(3);
+
+  expect(server.purgeAuditLogEntries).toHaveBeenCalledWith(undefined, { before, confirm: true });
 });
