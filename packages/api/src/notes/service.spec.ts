@@ -119,6 +119,27 @@ test('an earlier run gives the code it ran after the cell got newer code', async
   expect((await service.getExecution('chat', 'alice', cell.id, second.id)).code).toBe('x <- 2');
 });
 
+test('a cell keeps its language through revisions and runs in it', async () => {
+  const owner = { conversationId: 'chat', userId: 'alice' };
+  expect((await service.createCell({ ...owner, content: '1' })).revision?.language).toBe('r');
+  const cell = await service.findOrCreateCell({ ...owner, content: 'x = 1', language: 'python' });
+  expect(cell.revision?.language).toBe('python');
+  const kept = await service.appendRevision({ ...owner, cellId: cell.id, content: 'x = 2' });
+  expect(kept.language).toBe('python');
+  const execution = await service.executeCell({ ...owner, cellId: cell.id });
+  await service.waitForExecution(execution.id);
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({ code: 'x = 2', language: 'python', userId: 'alice' }),
+  );
+  const changed = await service.appendRevision({
+    ...owner,
+    cellId: cell.id,
+    content: 'x <- 3',
+    language: 'r',
+  });
+  expect(changed.language).toBe('r');
+});
+
 test('a download refuses a file a later cell replaced and serves one it did not', async () => {
   const { Readable } = await import('stream');
   const saved = new Date('2026-12-09T08:00:00.400Z');
@@ -218,9 +239,11 @@ test('a cell run by the user gets 600 seconds and reports phase, book references
   await service.waitForExecution(execution.id);
   expect(start).toHaveBeenCalledWith({
     code: '42',
+    language: 'r',
     threadId: 'chat',
     executionId: execution.id,
     timeoutSeconds: 600,
+    userId: 'alice',
   });
   const result = await service.getExecution('chat', 'alice', cell.id, execution.id);
   expect(result.status).toBe('completed');

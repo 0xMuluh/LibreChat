@@ -39,6 +39,7 @@ export function createCellStore(
     messageId = null,
     blockKey = null,
     position = 0,
+    language,
   }: CellInput) {
     const cell = await NoteCell.create({
       conversationId,
@@ -54,7 +55,7 @@ export function createCellStore(
       conversationId,
       user: userId,
       revision: 1,
-      language: 'r',
+      language: language || 'r',
       content: content || '',
     });
 
@@ -71,6 +72,7 @@ export function createCellStore(
     messageId = null,
     blockKey = null,
     content = '',
+    language,
   }: CellInput) {
     if (cellId && isValidObjectId(cellId)) {
       const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
@@ -106,7 +108,7 @@ export function createCellStore(
       }
     }
 
-    return createCell({ conversationId, userId, content, messageId, blockKey });
+    return createCell({ conversationId, userId, content, messageId, blockKey, language });
   }
 
   async function listCells(conversationId: string, userId: string, onlyCellIds?: Iterable<string>) {
@@ -184,7 +186,7 @@ export function createCellStore(
     userId,
     cellId,
     content,
-    language = 'r',
+    language,
   }: RevisionInput) {
     const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
     if (!cell) {
@@ -197,7 +199,8 @@ export function createCellStore(
       conversationId,
       user: userId,
       revision: nextRev,
-      language,
+      // A revision that names no language keeps the cell's.
+      language: language || last?.language || 'r',
       content: content ?? '',
     });
     cell.latestRevisionId = revision._id;

@@ -45,6 +45,12 @@ interface RunInput {
   timeoutSeconds: number;
 }
 
+interface StartInput extends RunInput {
+  code: string;
+  language: string;
+  userId: string;
+}
+
 export interface EngineRunner {
   /** Saves the phase on the record and appends its event; the one place phases are written. */
   setPhase(
@@ -54,7 +60,7 @@ export interface EngineRunner {
     phaseStartedAt?: Date,
   ): Promise<void>;
   /** Starts the cell on the engine and follows it to its result. */
-  run(input: RunInput & { code: string }): Promise<NoteEngineResult>;
+  run(input: StartInput): Promise<NoteEngineResult>;
   /** Follows a run the engine was already given (after a restart of this server). */
   resume(input: RunInput): Promise<NoteEngineResult>;
 }
@@ -196,16 +202,18 @@ export function createEngineRunner(
     }
   }
 
-  async function run(input: RunInput & { code: string }): Promise<NoteEngineResult> {
+  async function run(input: StartInput): Promise<NoteEngineResult> {
     // Cancelled while its files were being copied: the engine has not seen the run yet.
     if (await cancelRequested(input.executionId)) {
       return { success: false, cancelled: true, markdown: 'Cancelled before R ran.' };
     }
     const started = await deps.startExecution({
       code: input.code,
+      language: input.language,
       threadId: input.conversationId,
       executionId: input.executionId,
       timeoutSeconds: input.timeoutSeconds,
+      userId: input.userId,
     });
     if (started?.phase) {
       await setPhase(input.executionId, input.conversationId, started.phase);

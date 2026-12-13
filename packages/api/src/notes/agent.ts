@@ -150,6 +150,8 @@ interface AgentLifecycle {
     blockKey?: string,
     /** The agent's account of the analysis choices in the code. */
     choices?: string,
+    /** The code's language; R when not given. */
+    language?: string,
   ): Promise<AgentCellIds>;
   finish(
     conversationId: string,
@@ -175,6 +177,7 @@ export function createNoteAgentLifecycle(models: {
       targetCellId?: string,
       blockKey?: string,
       choices?: string,
+      language?: string,
     ): Promise<AgentCellIds> {
       let cellId: Types.ObjectId;
       let revisionNumber = 1;
@@ -215,6 +218,7 @@ export function createNoteAgentLifecycle(models: {
         conversationId,
         user,
         revision: revisionNumber,
+        language,
         content,
         choices: savedChoices,
       });
@@ -319,6 +323,8 @@ export type AgentCellRunner = (input: {
   code: string;
   /** The agent's account of the analysis choices in the code, shown by the cell's Explain. */
   choices?: string;
+  /** One of `notes.languages`; R when not given. */
+  language?: string;
   cellId?: string;
   /** Id of the agent's tool call; the page keys the cell's card on it. */
   toolCallId?: string;
@@ -352,6 +358,7 @@ export function createAgentCellRunner(deps: {
     user: string,
     conversationId: string,
     code: string,
+    language: string,
     signal?: AbortSignal,
   ): Promise<string> {
     // Stop takes the same path as the cell's Cancel button; the engine then answers "cancelled".
@@ -380,6 +387,8 @@ export function createAgentCellRunner(deps: {
         executionId: ids.executionId,
         conversationId,
         code,
+        language,
+        userId: user,
         timeoutSeconds: AGENT_CELL_TIMEOUT_SECONDS,
       });
     } catch (error) {
@@ -422,6 +431,7 @@ export function createAgentCellRunner(deps: {
     conversationId,
     code,
     choices,
+    language = 'r',
     cellId,
     toolCallId,
     signal,
@@ -442,11 +452,12 @@ export function createAgentCellRunner(deps: {
         cellId?.trim() || undefined,
         toolCallId ? `tool-${toolCallId}` : undefined,
         choices,
+        language,
       );
     } catch (error) {
       return `Could not save the code cell; R was not executed: ${(error as Error).message}`;
     }
-    const job = runSavedCell(ids, user, conversationId, code, signal);
+    const job = runSavedCell(ids, user, conversationId, code, language, signal);
     deps.track?.(ids.executionId, job);
     return job;
   };

@@ -68,7 +68,12 @@ export function createExecutionWorker(
 
         await runner.setPhase(input.executionId, input.conversationId, 'preparing_files');
         await bridgeConversationFiles(execution.conversationId, execution.user);
-        result = await runner.run({ ...input, code: revision.content });
+        result = await runner.run({
+          ...input,
+          code: revision.content,
+          language: revision.language,
+          userId: execution.user,
+        });
       }
     } catch (err) {
       const message = errorMessage(err) || String(err);

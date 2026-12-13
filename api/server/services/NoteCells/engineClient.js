@@ -85,15 +85,24 @@ async function checkEngineHealth() {
  * Start a cell on the engine (server-side only). Returns at once with
  * `{execution_id, phase}`; the run is followed with getExecutionStatus.
  */
-async function startExecution({ code, threadId, executionId, timeoutSeconds = 600 }) {
+async function startExecution({
+  code,
+  language,
+  threadId,
+  executionId,
+  timeoutSeconds = 600,
+  userId,
+}) {
   const response = await engineFetch(`${ENGINE_URL}/api/execute`, {
     method: 'POST',
     headers: engineHeaders(),
     body: JSON.stringify({
       code,
+      language,
       thread_id: threadId,
       execution_id: executionId,
       timeout_seconds: timeoutSeconds,
+      user_id: userId,
       wait: false,
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

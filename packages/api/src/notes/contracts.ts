@@ -131,7 +131,11 @@ export interface NoteEngineStatus {
 }
 export interface NoteEngineStartInput {
   code: string;
+  /** The cell's language; the engine runs it with the executor registered for it. */
+  language: string;
   threadId: string;
   executionId: string;
   timeoutSeconds: number;
+  /** Whose cell it is, for the engine's events. */
+  userId: string;
 }

@@ -4,6 +4,7 @@ const { NoteError } = require('@librechat/api');
 
 const mockViewer = { current: null };
 const mockNoteCells = {
+  appendRevision: jest.fn(),
   assertConversationAccess: jest.fn(),
   getCell: jest.fn(),
   getCellByBlockKey: jest.fn(),
@@ -143,5 +144,35 @@ describe('note routes: creating a cell', () => {
     const res = await post().expect(500);
 
     expect(res.body.code).toBeUndefined();
+  });
+
+  it('creates the cell in the language the page names', async () => {
+    mockNoteCells.findOrCreateCell.mockResolvedValue({ id: 'c1' });
+
+    await request(app)
+      .post('/api/notes/convo-b/cells')
+      .send({ content: 'x = 1', language: 'python' })
+      .expect(201);
+
+    expect(mockNoteCells.findOrCreateCell).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: 'x = 1', language: 'python' }),
+    );
+  });
+
+  it("leaves a revision's language to the cell when the page names none", async () => {
+    mockNoteCells.appendRevision.mockResolvedValue({ id: 'r3' });
+
+    await request(app)
+      .post('/api/notes/convo-b/cells/c1/revisions')
+      .send({ content: 'x = 2' })
+      .expect(201);
+
+    expect(mockNoteCells.appendRevision).toHaveBeenCalledWith({
+      conversationId: 'convo-b',
+      userId: 'owner',
+      cellId: 'c1',
+      content: 'x = 2',
+      language: undefined,
+    });
   });
 });

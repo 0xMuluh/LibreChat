@@ -355,9 +355,11 @@ describe('agent cells run through OmicsBase', () => {
     expect(bridge).toHaveBeenCalledWith('note', 'alice');
     expect(start).toHaveBeenCalledWith({
       code: 'print(42)',
+      language: 'r',
       threadId: 'note',
       executionId: String(execution._id),
       timeoutSeconds: 600,
+      userId: 'alice',
     });
     expect(execution.status).toBe('completed');
     expect(execution.user).toBe('alice');
@@ -410,6 +412,20 @@ describe('agent cells run through OmicsBase', () => {
     expect(revision.choices).toBe(choices);
     expect(execution.choices).toBe(choices);
     expect(text).toContain('several p-values from wilcox.test() and none is adjusted');
+  });
+
+  test('saves and runs the cell in the language the agent chose, R when it names none', async () => {
+    engineReturns({ success: true, markdown: '42' });
+    await run({ conversationId: 'note', code: 'print(42)', language: 'python' });
+    const revision = await models.NoteCellRevision.findOne({ conversationId: 'note' });
+    expect(revision.language).toBe('python');
+    expect(start).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: 'print(42)', language: 'python', userId: 'alice' }),
+    );
+    await run({ conversationId: 'note', code: 'print(1)', cellId: String(revision.cellId) });
+    const rerun = await models.NoteCellRevision.findOne({ conversationId: 'note', revision: 2 });
+    expect(rerun.language).toBe('r');
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'r' }));
   });
 
   test('says nothing of p-values for a run that did not complete', async () => {

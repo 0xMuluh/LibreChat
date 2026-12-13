@@ -41,14 +41,16 @@ describe('NoteCells engine client', () => {
     global.fetch = realFetch;
   });
 
-  it('starts a cell without waiting for it', async () => {
+  it('starts a cell without waiting for it, with its language and owner', async () => {
     global.fetch.mockResolvedValue(json(202, { execution_id: 'e1', phase: 'waiting_for_slot' }));
 
     const started = await startExecution({
       code: 'print(1)',
+      language: 'r',
       threadId: 'note-1',
       executionId: 'e1',
       timeoutSeconds: 600,
+      userId: 'u1',
     });
 
     expect(started).toEqual({ execution_id: 'e1', phase: 'waiting_for_slot' });
@@ -58,9 +60,11 @@ describe('NoteCells engine client', () => {
     expect(options.headers['X-Internal-Secret']).toBe('test-secret');
     expect(JSON.parse(options.body)).toEqual({
       code: 'print(1)',
+      language: 'r',
       thread_id: 'note-1',
       execution_id: 'e1',
       timeout_seconds: 600,
+      user_id: 'u1',
       wait: false,
     });
     expect(options.signal).toBeInstanceOf(AbortSignal);
