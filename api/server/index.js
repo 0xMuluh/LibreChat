@@ -661,6 +661,7 @@ const startServer = async () => {
     mongoose,
     recordAuditEntry,
     requireJwtAuth,
+    readArtifact: noteCells.readArtifact,
     load: require,
   });
 

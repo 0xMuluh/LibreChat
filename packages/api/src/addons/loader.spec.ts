@@ -22,6 +22,7 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
     mongoose: {},
     recordAuditEntry: jest.fn(async () => null),
     requireJwtAuth,
+    readArtifact: jest.fn(),
     load: jest.fn((name: string) => {
       if (!(name in addons)) {
         throw new Error(`Cannot find module '${name}'`);
@@ -197,6 +198,7 @@ test('the context registers every hook kind under the add-on name', async () => 
         ctx.auth.afterSignIn(fn);
         capability = ctx.capabilities.register('signoff');
         expect(isValidCapability(capability)).toBe(false);
+        expect(ctx.notes.readArtifact).toBe(server.readArtifact);
         expect(ctx.models).toBe(server.models);
         expect(ctx.mongoose).toBe(server.mongoose);
         expect(ctx.getAppConfig).toBe(server.getAppConfig);

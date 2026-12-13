@@ -61,6 +61,11 @@ export function labelEngineFiles(markdown: string): string {
     .replace(ENGINE_RUN_FILE_URLS, label);
 }
 
+/** Whether a path relative to a note's folder stays inside it once joined to the folder's URL. */
+export function isInsideNote(path: string): boolean {
+  return !path.startsWith('/') && !path.split('/').includes('..');
+}
+
 export function buildNoteArtifacts(
   execution: Pick<Execution, 'conversationId' | 'user'> & { _id: Types.ObjectId },
   result: NoteEngineResult,
@@ -119,7 +124,7 @@ export function buildNoteArtifacts(
     // `path` is the raw name; `url` is percent-encoded, and the content route encodes once.
     const path = file.path || decodePath(relative(file.url));
     // Paths stay inside the note folder: the content route joins them to its URL.
-    if (!path || path.startsWith('/') || path.split('/').includes('..') || registered.has(path)) {
+    if (!path || !isInsideNote(path) || registered.has(path)) {
       continue;
     }
     registered.add(path);

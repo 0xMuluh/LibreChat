@@ -9,6 +9,7 @@ import type {
   RecordAuditEntryInput,
 } from '@librechat/data-schemas';
 import type { GetAppConfigOptions } from '~/app/service';
+import type { NoteService } from '~/notes/service';
 import { hooks } from './registry';
 
 /** What the server hands to the loader. */
@@ -19,6 +20,7 @@ export interface AddonCore {
   mongoose: typeof import('mongoose');
   recordAuditEntry: (input: RecordAuditEntryInput) => Promise<unknown>;
   requireJwtAuth: RequestHandler;
+  readArtifact: NoteService['readArtifact'];
   /** Resolves an add-on's specifier; the server passes its own `require`. */
   load: (specifier: string) => unknown;
 }
@@ -53,7 +55,7 @@ export function createAddonContext(name: string, core: AddonCore) {
     getAppConfig: core.getAppConfig,
     models: core.models,
     mongoose: core.mongoose,
-    notes: { onEvent: hook('noteEvents') },
+    notes: { onEvent: hook('noteEvents'), readArtifact: core.readArtifact },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: { beforeRun: hook('runAdmissions'), afterTransaction: hook('transactionListeners') },
     audit: {

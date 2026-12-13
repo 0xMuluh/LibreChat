@@ -126,6 +126,7 @@ const {
 } = require('~/models');
 const { checkMigrations } = require('./services/start/migration');
 const initializeMCPs = require('./services/initializeMCPs');
+const noteCells = require('./services/NoteCells/service');
 const configureSocialLogins = require('./socialLogins');
 const createSpaFallback = require('./utils/fallback');
 const { attachAuditPolicy, getAppConfig, loadCustomConfig } = require('./services/Config');
@@ -820,6 +821,7 @@ if (cluster.isMaster) {
       mongoose,
       recordAuditEntry,
       requireJwtAuth,
+      readArtifact: noteCells.readArtifact,
       load: require,
     });
 

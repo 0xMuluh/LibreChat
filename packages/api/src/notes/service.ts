@@ -1,5 +1,6 @@
+import type { Readable } from 'stream';
 import type { NoteDependencies } from './serviceTypes';
-import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
+import { createAgentCellRunner, createNoteAgentLifecycle, isInsideNote } from './agent';
 import { isFileSnapshotKillSwitchActive } from '~/shared-links/config';
 import { cellRefsFilter, collectCellRefs } from './shareScope';
 import { createExecutionStore } from './executions';
@@ -25,8 +26,16 @@ export type NoteService = ReturnType<typeof createCellStore> &
     ): Promise<{ conversationId: string; userId: string; isShared?: boolean }>;
     resolveUserForConversation(conversationId: string): Promise<string | null>;
     getShareScope(shareId: string): Promise<NoteShareScope | null>;
+    readArtifact(file: { conversationId: string; path: string }): Promise<NoteArtifactFile>;
     serializeArtifact: typeof serializeArtifact;
   };
+
+/** A file in a note's folder; `bytes` is null when the engine sends it compressed. */
+export interface NoteArtifactFile {
+  stream: Readable;
+  contentType: string;
+  bytes: number | null;
+}
 
 /** What a share opens: the cells its messages reference, and their files if it includes them. */
 export interface NoteShareScope {
@@ -130,6 +139,21 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     return content;
   }
 
+  /**
+   * A file in the note's folder, for an add-on, which decides who may read it. The path only has
+   * to stay inside the note; the engine answers 404 for a file that is not there.
+   */
+  async function readArtifact({ conversationId, path }: { conversationId: string; path: string }) {
+    if (!isInsideNote(path)) {
+      throw new NoteError('The path is outside the note', 400);
+    }
+    const { stream, contentType, contentLength } = await deps.streamArtifactFromEngine!(
+      conversationId,
+      path,
+    );
+    return { stream, contentType, bytes: contentLength == null ? null : Number(contentLength) };
+  }
+
   /** One read of the share's messages and one of its cells, per request. */
   async function getShareScope(shareId: string): Promise<NoteShareScope | null> {
     const source = await deps.getSharedLinkSource?.(shareId);
@@ -185,6 +209,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     assertConversationAccess,
     resolveUserForConversation,
     getShareScope,
+    readArtifact,
     serializeArtifact,
   };
 }

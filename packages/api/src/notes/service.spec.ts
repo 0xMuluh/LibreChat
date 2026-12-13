@@ -167,6 +167,41 @@ test('a download refuses a file a later cell replaced and serves one it did not'
   await expect(download()).rejects.toMatchObject({ status: 410 });
 });
 
+test('an add-on reads a file by its path in the note, and never one outside it', async () => {
+  const { Readable } = await import('stream');
+  const body = Readable.from(['a,b\n']);
+  const stream = jest.fn(async () => ({
+    stream: body,
+    contentType: 'text/csv',
+    contentLength: '4' as string | null,
+  }));
+  const files = createNoteService({
+    models,
+    getConversationModel: () => undefined,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    streamArtifactFromEngine: stream,
+    signalCancel: cancel,
+  });
+
+  await expect(
+    files.readArtifact({ conversationId: 'chat', path: 'results/summary.csv' }),
+  ).resolves.toEqual({ stream: body, contentType: 'text/csv', bytes: 4 });
+  expect(stream).toHaveBeenCalledWith('chat', 'results/summary.csv');
+  stream.mockResolvedValueOnce({ stream: body, contentType: 'text/csv', contentLength: null });
+  await expect(files.readArtifact({ conversationId: 'chat', path: 'a.csv' })).resolves.toEqual(
+    expect.objectContaining({ bytes: null }),
+  );
+  for (const path of ['../other/secret.csv', 'runs/../../other/x', '/etc/passwd']) {
+    await expect(files.readArtifact({ conversationId: 'chat', path })).rejects.toMatchObject({
+      status: 400,
+    });
+  }
+  expect(stream).toHaveBeenCalledTimes(2);
+});
+
 test('cancellation remains authoritative when engine success arrives afterward', async () => {
   let release: (status: NoteEngineStatus) => void = () => {
     throw new Error('Engine not started');
