@@ -227,6 +227,27 @@ describe('UserGroup Methods - Detailed Tests', () => {
       expect(group.source).toBe('local'); // default
       expect(group.memberIds).toEqual([]); // default
     });
+
+    test('should create a group an add-on maps, with its external ID', async () => {
+      const group = await methods.createGroup({
+        name: 'Mapped Group',
+        source: 'extension',
+        idOnTheSource: 'idp-group-1',
+      });
+
+      expect(group.source).toBe('extension');
+      expect(group.idOnTheSource).toBe('idp-group-1');
+    });
+
+    test('should reject an unknown source', async () => {
+      await expect(
+        methods.createGroup({
+          name: 'Unknown Source',
+          source: 'ldap' as t.IGroup['source'],
+          idOnTheSource: 'x',
+        }),
+      ).rejects.toThrow();
+    });
   });
 
   describe('upsertGroupByExternalId', () => {
