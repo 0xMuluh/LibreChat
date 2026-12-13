@@ -96,13 +96,14 @@ test('awaits register(ctx) and mounts its router at /api/addons/<name> behind JW
     .expect(200, { name: 'signoff' });
 });
 
-test('a failing add-on does not stop startup, and the hooks it registered are dropped', async () => {
+test('a failing add-on does not stop startup, and what it registered is dropped', async () => {
   process.env.OMICSBASE_ADDONS = 'missing,throws,no-register,works';
   const works = jest.fn();
   const server = core({
     throws: {
       register: (ctx: AddonContext) => {
         ctx.guards.beforeConversationWrite(() => ({ allowed: false, reason: 'x' }));
+        ctx.capabilities.register('review');
         throw new Error('bad config');
       },
     },
@@ -114,6 +115,7 @@ test('a failing add-on does not stop startup, and the hooks it registered are dr
 
   expect(works).toHaveBeenCalledTimes(1);
   expect(hooks.writeGuards).toHaveLength(0);
+  expect(isValidCapability('ext:throws:review')).toBe(false);
   for (const name of ['missing', 'throws', 'no-register']) {
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(name), expect.any(Error));
   }
@@ -194,7 +196,7 @@ test('the context registers every hook kind under the add-on name', async () => 
         ctx.audit.addSink(fn);
         ctx.auth.afterSignIn(fn);
         capability = ctx.capabilities.register('signoff');
-        expect(isValidCapability(capability)).toBe(true);
+        expect(isValidCapability(capability)).toBe(false);
         expect(ctx.models).toBe(server.models);
         expect(ctx.mongoose).toBe(server.mongoose);
         expect(ctx.getAppConfig).toBe(server.getAppConfig);

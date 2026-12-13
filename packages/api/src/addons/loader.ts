@@ -27,9 +27,8 @@ type Hooks = typeof hooks;
 type HookFn<K extends keyof Hooks> = Hooks[K][number]['fn'];
 
 /**
- * The `ctx` an add-on's `register(ctx)` receives. Its hooks take effect only once `register`
- * has finished, so an add-on that fails to load leaves no hook behind. A capability is valid
- * as soon as it is registered, so `register` can grant it.
+ * The `ctx` an add-on's `register(ctx)` receives. What it registers takes effect only once
+ * `register` has finished, so an add-on that fails to load leaves nothing behind.
  */
 export function createAddonContext(name: string, core: AddonCore) {
   const pending: Array<() => void> = [];
@@ -73,7 +72,7 @@ export function createAddonContext(name: string, core: AddonCore) {
     capabilities: {
       register(capability: string): ExtensionCapability {
         const full: ExtensionCapability = `ext:${name}:${capability}`;
-        registerExtensionCapability(full);
+        add(() => registerExtensionCapability(full));
         return full;
       },
     },
