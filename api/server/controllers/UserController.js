@@ -32,6 +32,7 @@ const {
   clearSessionHintCookie,
   compareSecret,
   sanitizeUserForResponse,
+  refuseConversationDelete,
 } = require('@librechat/api');
 const { Tools, Constants, FileSources } = require('librechat-data-provider');
 const { updateUserPluginAuth, deleteUserPluginAuth } = require('~/server/services/PluginService');
@@ -381,6 +382,10 @@ const deleteUserController = async (req, res) => {
           'TOTP token or backup code is required to delete account with 2FA enabled';
         return res.status(result.status ?? 400).json({ message: msg });
       }
+    }
+
+    if (await refuseConversationDelete(req, res, () => db.listConversationsToDelete(user.id, {}))) {
+      return;
     }
 
     // Block new trigger admissions across replicas while preserving the user

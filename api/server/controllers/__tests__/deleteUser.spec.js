@@ -37,6 +37,8 @@ const mockQuiesceUserSchedules = jest.fn();
 const mockDeleteSchedulesByUser = jest.fn();
 const mockRevokeUserCodeEnvironmentWorkers = jest.fn();
 const mockDeletePasskeysByUser = jest.fn();
+const mockRefuseConversationDelete = jest.fn();
+const mockListConversationsToDelete = jest.fn();
 
 jest.mock('../../../../packages/api/src/mcp/oauth/cleanup', () => ({
   cleanupDeletedMCPServerOAuthUsers: jest.fn(),
@@ -59,6 +61,7 @@ jest.mock('librechat-data-provider', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  refuseConversationDelete: (...args) => mockRefuseConversationDelete(...args),
   clearSessionHintCookie: jest.fn(),
   isRagEnabled: jest.fn(() => false),
   createEmailChangeService: jest.fn(() => ({
@@ -114,6 +117,7 @@ jest.mock('~/models', () => ({
   deleteUserKey: (...args) => mockDeleteUserKey(...args),
   getUserById: (...args) => mockGetUserById(...args),
   deleteConvos: (...args) => mockDeleteConvos(...args),
+  listConversationsToDelete: (...args) => mockListConversationsToDelete(...args),
   deleteFiles: (...args) => mockDeleteFiles(...args),
   updateUser: (...args) => mockUpdateUser(...args),
   findToken: (...args) => mockFindToken(...args),
@@ -251,6 +255,7 @@ function stubDeletionMocks() {
   mockDeleteSchedulesByUser.mockResolvedValue();
   mockRevokeUserCodeEnvironmentWorkers.mockResolvedValue(0);
   mockDeletePasskeysByUser.mockResolvedValue();
+  mockRefuseConversationDelete.mockResolvedValue(false);
 }
 
 beforeEach(() => {
@@ -273,6 +278,33 @@ describe('deleteUserController - session hint', () => {
       clearSessionHintCookie.mock.invocationCallOrder[0],
     );
     expect(res.status).toHaveBeenCalledWith(500);
+  });
+});
+
+describe('deleteUserController - add-on write guard', () => {
+  it('asks about every conversation first and deletes nothing when refused', async () => {
+    const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
+    const req = { user: { id: USER_ID, _id: USER_ID }, body: {} };
+    const res = createRes();
+    mockGetUserById.mockResolvedValue({ _id: USER_ID, twoFactorEnabled: false });
+    mockListConversationsToDelete.mockResolvedValue(['signed-off', 'child']);
+    mockRefuseConversationDelete.mockImplementation(async (_req, response, list) => {
+      expect(await list()).toEqual(['signed-off', 'child']);
+      response.status(423).json({ error: 'signed off' });
+      return true;
+    });
+
+    await deleteUserController(req, res);
+
+    expect(mockRefuseConversationDelete).toHaveBeenCalledWith(req, res, expect.any(Function));
+    expect(mockListConversationsToDelete).toHaveBeenCalledWith(USER_ID, {});
+    expect(res.status).toHaveBeenCalledWith(423);
+    expect(res.status).not.toHaveBeenCalledWith(500);
+    expect(mockBeginAgentTriggerUserDeletion).not.toHaveBeenCalled();
+    expect(mockQuiesceUserSchedules).not.toHaveBeenCalled();
+    expect(deleteAccountNoteData).not.toHaveBeenCalled();
+    expect(mockDeleteConvos).not.toHaveBeenCalled();
+    expect(mockDeleteUserById).not.toHaveBeenCalled();
   });
 });
 
