@@ -133,15 +133,42 @@ describe('with an add-on loaded', () => {
     expect(byId[open].expiredAt).toBeInstanceOf(Date);
   });
 
-  test('a released chat gets its deadline again on the next write', async () => {
+  /** The seeded message, written before the hold. */
+  const seeded = async (conversationId: string) =>
+    Message.findOne({ conversationId, text: 'hi' }).select('expiredAt').lean();
+
+  test('under ephemeral, the write after a release dates the chat and every message', async () => {
     const conversationId = await seed();
+    await Conversation.updateOne(
+      { conversationId },
+      { $set: { isTemporary: true, retentionAligned: true } },
+    );
     await methods.holdConversationRetention(conversationId, true);
 
-    await methods.holdConversationRetention(conversationId, false);
-    await saveMessage(conversationId, { retentionMode: RetentionMode.ALL });
+    await methods.holdConversationRetention(conversationId, false, ephemeral);
+    await saveMessage(conversationId, ephemeral);
 
     const { conversation, messages } = await stored(conversationId);
     expect(conversation?.retentionHeld).toBeUndefined();
-    expect(messages.some((message) => message.expiredAt instanceof Date)).toBe(true);
+    expect(conversation?.expiredAt).toBeInstanceOf(Date);
+    expect((await seeded(conversationId))?.expiredAt).toBeInstanceOf(Date);
+    expect(messages).toHaveLength(2);
+    expect(messages.every((message) => message.expiredAt instanceof Date)).toBe(true);
+  });
+
+  test('under all, a release dates the chat and every message left without one', async () => {
+    const conversationId = await seed();
+    await methods.holdConversationRetention(conversationId, true);
+    await saveMessage(conversationId, all);
+
+    await methods.holdConversationRetention(conversationId, false, all);
+    await saveMessage(conversationId, all);
+
+    const { conversation, messages } = await stored(conversationId);
+    expect(conversation?.retentionHeld).toBeUndefined();
+    expect(conversation?.expiredAt).toBeInstanceOf(Date);
+    expect((await seeded(conversationId))?.expiredAt).toBeInstanceOf(Date);
+    expect(messages).toHaveLength(3);
+    expect(messages.every((message) => message.expiredAt instanceof Date)).toBe(true);
   });
 });

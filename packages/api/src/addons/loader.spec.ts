@@ -205,7 +205,6 @@ test('the context registers every hook kind under the add-on name', async () => 
         capability = ctx.capabilities.register('signoff');
         expect(isValidCapability(capability)).toBe(false);
         expect(ctx.notes.readArtifact).toBe(server.readArtifact);
-        expect(ctx.notes.holdRetention).toBe(server.holdConversationRetention);
         expect(ctx.models).toBe(server.models);
         expect(ctx.mongoose).toBe(server.mongoose);
         expect(ctx.getAppConfig).toBe(server.getAppConfig);
@@ -261,4 +260,35 @@ test('audit.purge confirms a platform purge and returns the number removed', asy
   await expect(ctx!.audit.purge({ before })).resolves.toBe(3);
 
   expect(server.purgeAuditLogEntries).toHaveBeenCalledWith(undefined, { before, confirm: true });
+});
+
+/** A mongoose-style query whose `select(...).lean()` resolves `doc`. */
+const found = (doc: unknown) => ({ select: () => ({ lean: async () => doc }) });
+
+test('notes.holdRetention holds as is and releases with the owner config', async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff';
+  let ctx: AddonContext | undefined;
+  const interfaceConfig = { retentionMode: 'all' };
+  const Conversation = { findOne: jest.fn(() => found({ user: 'u1', tenantId: 't1' })) };
+  const User = { findById: jest.fn(() => found({ role: 'USER' })) };
+  const server = core(
+    { signoff: { register: (c: AddonContext) => void (ctx = c) } },
+    {
+      models: { Conversation, User } as unknown as AddonCore['models'],
+      getAppConfig: jest.fn(async () => ({ interfaceConfig }) as never),
+    },
+  );
+  await loadAddons(server);
+
+  await ctx!.notes.holdRetention('c1', true);
+  expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', true);
+  expect(Conversation.findOne).not.toHaveBeenCalled();
+
+  await ctx!.notes.holdRetention('c1', false);
+  expect(Conversation.findOne).toHaveBeenCalledWith({ conversationId: 'c1' });
+  expect(User.findById).toHaveBeenCalledWith('u1');
+  expect(server.getAppConfig).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: 'u1', role: 'USER', tenantId: 't1' }),
+  );
+  expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', false, interfaceConfig);
 });

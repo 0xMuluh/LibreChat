@@ -16,6 +16,7 @@ import type {
 } from '@librechat/data-schemas';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
+import { getAppConfigOptionsFromUser } from '~/app/service';
 import { hooks } from './registry';
 
 /** What the server hands to the loader. */
@@ -31,6 +32,29 @@ export interface AddonCore {
   holdConversationRetention: RetentionHoldMethods['holdConversationRetention'];
   /** Resolves an add-on's specifier; the server passes its own `require`. */
   load: (specifier: string) => unknown;
+}
+
+/**
+ * Holds or releases a conversation's retention. A release passes the owner's `interfaceConfig`,
+ * by which the core gives the conversation and its messages their deadlines back.
+ */
+async function holdRetention(core: AddonCore, conversationId: string, held: boolean) {
+  if (held) {
+    return core.holdConversationRetention(conversationId, true);
+  }
+  const conversation = await core.models.Conversation.findOne({ conversationId })
+    .select('user tenantId')
+    .lean<{ user: string; tenantId?: string } | null>();
+  if (!conversation) {
+    return core.holdConversationRetention(conversationId, false);
+  }
+  const owner = await core.models.User.findById(conversation.user)
+    .select('role tenantId')
+    .lean<{ role?: string; tenantId?: string } | null>();
+  const config = await core.getAppConfig(
+    getAppConfigOptionsFromUser({ ...owner, id: conversation.user }, conversation.tenantId),
+  );
+  return core.holdConversationRetention(conversationId, false, config?.interfaceConfig);
 }
 
 type Hooks = typeof hooks;
@@ -66,7 +90,8 @@ export function createAddonContext(name: string, core: AddonCore) {
     notes: {
       onEvent: hook('noteEvents'),
       readArtifact: core.readArtifact,
-      holdRetention: core.holdConversationRetention,
+      holdRetention: (conversationId: string, held: boolean) =>
+        holdRetention(core, conversationId, held),
     },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: { beforeRun: hook('runAdmissions'), afterTransaction: hook('transactionListeners') },
