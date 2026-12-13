@@ -141,9 +141,13 @@ export function createNoteService(deps: NoteDependencies): NoteService {
 
   /**
    * A file in the note's folder, for an add-on, which decides who may read it. The path only has
-   * to stay inside the note; the engine answers 404 for a file that is not there.
+   * to stay inside the note, and the note's id has to name one folder, since the engine URL would
+   * resolve `.` and `..`; the engine answers 404 for a file that is not there.
    */
   async function readArtifact({ conversationId, path }: { conversationId: string; path: string }) {
+    if (!conversationId || conversationId === '.' || conversationId === '..') {
+      throw new NoteError('Not a note', 400);
+    }
     if (!isInsideNote(path)) {
       throw new NoteError('The path is outside the note', 400);
     }

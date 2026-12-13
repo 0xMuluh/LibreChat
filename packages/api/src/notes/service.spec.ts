@@ -199,6 +199,11 @@ test('an add-on reads a file by its path in the note, and never one outside it',
       status: 400,
     });
   }
+  for (const conversationId of ['', '.', '..']) {
+    await expect(
+      files.readArtifact({ conversationId, path: 'other-chat/results/x.csv' }),
+    ).rejects.toMatchObject({ status: 400 });
+  }
   expect(stream).toHaveBeenCalledTimes(2);
 });
 
