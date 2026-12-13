@@ -25,7 +25,7 @@ import type { OpenAI } from 'openai';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
-import { CELL_CHECK_INSTRUCTIONS, CELL_CHECK_SUBAGENT_TYPE } from '~/notes/checker';
+import { cellCheckInstructions, CELL_CHECK_SUBAGENT_TYPE } from '~/notes/checker';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
@@ -7019,7 +7019,7 @@ describe('cell check subagent', () => {
     const configs = root.subagentConfigs as Array<Record<string, unknown>>;
     expect(configs.map((config) => config.type)).toEqual(['self', CELL_CHECK_SUBAGENT_TYPE]);
     const check = configs[1].agentInputs as Record<string, unknown>;
-    expect(check.instructions).toBe(CELL_CHECK_INSTRUCTIONS);
+    expect(check.instructions).toBe(cellCheckInstructions());
     expect(check.additional_instructions).toBeUndefined();
     expect(check.subagentConfigs).toBeUndefined();
     expect(check.provider).toBe(root.provider);

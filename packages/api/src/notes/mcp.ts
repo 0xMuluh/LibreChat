@@ -26,6 +26,11 @@ export function isNoteBoundServer(server: string): boolean {
   return notesConfig.boundServers.includes(server);
 }
 
+/** Whether `notes.languages` names only R, as before the setting existed. */
+export function notesRunOnlyR(): boolean {
+  return notesConfig.languages.every((language) => language === 'r');
+}
+
 /**
  * The language a cell names, one of `notes.languages`. While notes run only R the value is
  * ignored, as before the setting existed; a blank value names no language.
@@ -33,7 +38,7 @@ export function isNoteBoundServer(server: string): boolean {
 export function cellLanguage(language: unknown): string | undefined {
   const { languages } = notesConfig;
   const name = language == null ? '' : String(language).trim();
-  if (!name || languages.every((listed) => listed === 'r')) {
+  if (!name || notesRunOnlyR()) {
     return undefined;
   }
   if (!languages.includes(name)) {
@@ -83,8 +88,7 @@ export function withCellLanguage<T extends Record<string, unknown>>(
   tool: string,
   inputSchema: T,
 ): T {
-  const { languages } = notesConfig;
-  if (!isAgentCellTool(server, tool) || languages.every((language) => language === 'r')) {
+  if (!isAgentCellTool(server, tool) || notesRunOnlyR()) {
     return inputSchema;
   }
   return {
@@ -93,7 +97,7 @@ export function withCellLanguage<T extends Record<string, unknown>>(
       ...(inputSchema.properties as Record<string, unknown> | undefined),
       language: {
         type: 'string',
-        enum: languages,
+        enum: notesConfig.languages,
         description: 'The language the code is written in; r when left out.',
       },
     },
