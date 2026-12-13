@@ -1329,11 +1329,15 @@ describe('MCPManager', () => {
     );
 
     it.each([
-      ['run_python', { code: 'x = 1', thread_id: 'current-chat' }],
-      ['search', { code: 'x = 1', thread_id: 'model-supplied' }],
+      ['run_python', { code: 'x = 1' }, true, true],
+      ['run_python', { code: 'x = 1', thread_id: 'model-supplied' }, true, true],
+      ['search', { code: 'x = 1' }, false, true],
+      ['search', { code: 'x = 1', thread_id: 'model-supplied' }, true, true],
+      // An incomplete tools/list leaves the schema unread; the model's thread is still replaced.
+      ['run_python', { code: 'x = 1', thread_id: 'model-supplied' }, true, false],
     ])(
-      'binds a tool of a note-bound server only when its input has a thread_id: %s',
-      async (toolName, expectedArguments) => {
+      'gives a tool of a note-bound server the note, never the model, as thread_id: %s %j',
+      async (toolName, toolArguments, bound, complete) => {
         setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
         try {
           const manager = new MCPManager();
@@ -1355,7 +1359,7 @@ describe('MCPManager', () => {
                   inputSchema: { type: 'object', properties: { code: { type: 'string' } } },
                 },
               ],
-              complete: true,
+              complete,
             }),
           });
           jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -1364,11 +1368,14 @@ describe('MCPManager', () => {
             serverName: 'scverse',
             serverConfig,
             toolName,
-            toolArguments: { code: 'x = 1', thread_id: 'model-supplied' },
+            toolArguments,
             requestBody: { conversationId: 'current-chat' },
             provider: 'openai',
             flowManager: mockFlowManager,
           });
+          const expectedArguments = bound
+            ? { code: 'x = 1', thread_id: 'current-chat' }
+            : { code: 'x = 1' };
           expect(connection.client.request).toHaveBeenCalledWith(
             expect.objectContaining({
               params: { name: toolName, arguments: expectedArguments },
