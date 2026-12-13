@@ -1,4 +1,6 @@
 import type { FixedScheduleWrites } from './fixedSchedule';
+import type { ITransaction } from '~/schema/transaction';
+import type { AuditLog } from '~/types';
 import type { RunBudgetMethods } from './runBudget';
 import { createPermissionPrincipalMethods, type PermissionPrincipalStorage } from './provisioning';
 import { createPlaygroundMethods } from './playground';
@@ -427,6 +429,10 @@ export interface CreateMethodsDeps extends FixedScheduleWrites {
   isExternalSkillId?: AgentDeps['isExternalSkillId'];
   /** Whether the deployment serves shared links; omitted means enabled. */
   allowSharedLinks?: boolean;
+  /** Told of every transaction once it is written. From the add-on registry. */
+  onTransaction?: (transaction: ITransaction) => void;
+  /** Told of every audit entry once it is written. From the add-on registry. */
+  onAuditEntry?: (entry: AuditLog) => void;
 }
 
 /**
@@ -449,6 +455,7 @@ export function createMethods(
   const transactionMethods = createTransactionMethods(mongoose, {
     getMultiplier: txMethods.getMultiplier,
     getCacheMultiplier: txMethods.getCacheMultiplier,
+    onTransaction: deps.onTransaction,
   });
 
   // Tier 3: spendTokens methods need transaction methods
@@ -647,7 +654,7 @@ export function createMethods(
     ...createPermissionPrincipalMethods(mongoose, userGroupMethods.invalidatePrincipalMemberships),
     ...aclEntryMethods,
     ...systemGrantMethods,
-    ...createAuditLogMethods(mongoose),
+    ...createAuditLogMethods(mongoose, { onEntry: deps.onAuditEntry }),
     ...createShareMethods(mongoose),
     ...createPluginAuthMethods(mongoose),
     /* Tier 1 */

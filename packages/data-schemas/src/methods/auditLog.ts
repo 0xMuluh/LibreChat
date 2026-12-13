@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { QueryFilter, Model } from 'mongoose';
 import type {
+  AuditLog,
   AdminAuditLogEntry,
   AuditChainVerification,
   AuditContext,
@@ -17,7 +18,7 @@ import type {
 import type { IndexBuildOptions } from '~/utils/retry';
 import { GENESIS_HASH, PLATFORM_CHAIN_KEY } from '~/schema/auditLog';
 import { createIndexesWithRetry } from '~/utils/retry';
-import { AUDIT_ACTION_CATEGORY } from '~/types/admin';
+import { AUDIT_ACTION_CATEGORY, isExtensionAuditAction } from '~/types/admin';
 import logger from '~/config/winston';
 
 const DEFAULT_LIMIT = 100;
@@ -300,12 +301,16 @@ const AUDIT_INDEX_BUILD_DEADLINE_MS = 10_000;
 export interface AuditLogMethodOptions {
   /** Overrides for the append index build; tests shorten its polling and deadline. */
   indexBuild?: IndexBuildOptions;
+  /** Told of every entry once it is written. */
+  onEntry?: (entry: AuditLog) => void;
 }
 
 function auditFields(input: RecordAuditEntryInput) {
   const tenantId = normalizeTenantId(input.tenantId);
   const chainKey = auditChainKey(input.tenantId);
-  const category = input.category ?? AUDIT_ACTION_CATEGORY[input.action];
+  const category =
+    input.category ??
+    (isExtensionAuditAction(input.action) ? 'extension' : AUDIT_ACTION_CATEGORY[input.action]);
   const outcome = input.outcome ?? 'success';
   const severity =
     input.severity ?? (outcome === 'failure' || outcome === 'denied' ? 'warning' : 'info');
@@ -354,6 +359,7 @@ export function createAuditLogMethods(
   mongoose: typeof import('mongoose'),
   options: AuditLogMethodOptions = {},
 ): AuditLogMethods {
+  const { onEntry } = options;
   function model(): Model<IAuditLog> {
     return mongoose.models.AuditLog as Model<IAuditLog>;
   }
@@ -401,6 +407,7 @@ export function createAuditLogMethods(
           .select('seq hash')
           .lean<{ seq: number; hash: string }>();
         const doc = await AuditLog.create(linkEntry(fields, last));
+        onEntry?.(doc);
         return doc;
       } catch (err) {
         if (isDuplicateKeyError(err) && attempt < MAX_APPEND_RETRIES - 1) {
@@ -469,6 +476,9 @@ export function createAuditLogMethods(
     try {
       // eslint-disable-next-line no-restricted-syntax -- AuditLog rejects public bulk writes. These rows are model-validated and hash-linked to one explicit tenant chain.
       const result = await AuditLog.collection.insertMany(rows, { ordered: true });
+      if (result.acknowledged) {
+        rows.forEach((row) => onEntry?.(row));
+      }
       return rows.map(() => (result.acknowledged ? true : null));
     } catch (error) {
       if (

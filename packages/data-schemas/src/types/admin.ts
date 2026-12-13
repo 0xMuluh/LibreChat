@@ -1255,6 +1255,8 @@ export const AUDIT_CATEGORIES = [
   'acl',
   'credential',
   'audit',
+  /** Entries an add-on records through its `audit.record`. */
+  'extension',
 ] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
@@ -1343,6 +1345,13 @@ export const AUDIT_ACTIONS = [
   'audit.purged',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** An add-on's own action, `ext.<add-on>.<verb>`, recorded in the `extension` category. */
+export type ExtensionAuditAction = `ext.${string}`;
+
+export function isExtensionAuditAction(action: string): action is ExtensionAuditAction {
+  return action.startsWith('ext.');
+}
 
 /** Maps each action to its category so writers never pass both. */
 export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {

@@ -2,6 +2,7 @@ import type { Document, Types } from 'mongoose';
 import type {
   AdminAuditLogEntry,
   AuditAction,
+  ExtensionAuditAction,
   AuditActor,
   AuditActorType,
   AuditCategory,
@@ -68,7 +69,7 @@ export interface AuditTargetInput {
 }
 
 export interface RecordAuditEntryInput {
-  action: AuditAction;
+  action: AuditAction | ExtensionAuditAction;
   /** Derived from `action` when omitted. */
   category?: AuditCategory;
   /** Defaults to `'success'`. */
