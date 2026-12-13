@@ -567,6 +567,9 @@ it('admits one simultaneous confirmation and leaves inherited runtime behind', a
 describe('add-on hooks', () => {
   /** What the stand-in add-on refuses; each test sets it and the next one starts clear. */
   const refusals = { fork: null, run: null };
+  const admission = jest.fn(() =>
+    refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
+  );
 
   beforeAll(async () => {
     process.env.OMICSBASE_ADDONS = 'budgets';
@@ -584,9 +587,7 @@ describe('add-on hooks', () => {
               ? { allowed: false, reason: refusals.fork }
               : { allowed: true },
           );
-          ctx.spend.beforeRun(() =>
-            refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
-          );
+          ctx.spend.beforeRun(admission);
         },
       }),
     });
@@ -611,11 +612,12 @@ describe('add-on hooks', () => {
     }).expect(423, { error: 'The note is signed off' });
   });
 
-  it('answers 402 with the reason when the add-on refuses the run', async () => {
+  it("answers 402 with the reason when the add-on refuses the run of the agent's model", async () => {
     const { id } = await seed();
     refusals.run = 'Group budget spent';
 
     await post(path, { id, input: text }).expect(402, { error: 'Group budget spent' });
+    expect(admission).toHaveBeenCalledWith(expect.objectContaining({ model, endpoint: 'agents' }));
     expect(providerRoutes).toHaveLength(0);
   });
 });

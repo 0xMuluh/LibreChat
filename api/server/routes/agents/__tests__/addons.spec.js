@@ -17,7 +17,12 @@ jest.mock('@librechat/api', () => ({
 jest.mock('~/server/middleware', () => ({
   moderateText: mockPass,
   validateConvoAccess: mockPass,
-  buildEndpointOption: mockPass,
+  buildEndpointOption: (req, _res, next) => {
+    req.body.endpointOption = {
+      agent: Promise.resolve({ id: req.body.agent_id, model: 'gpt-4o' }),
+    };
+    next();
+  },
   canAccessAgentFromBody: () => mockPass,
 }));
 jest.mock('~/server/middleware/validate/subagentThreadTurn', () => mockPass);
@@ -110,12 +115,12 @@ describe('agents chat: add-on write guard', () => {
 });
 
 describe('add-on run admission', () => {
-  it('ends a refused chat run with 402 and the reason', async () => {
+  it("ends a refused chat run with 402 and the reason, naming the agent's model", async () => {
     refusals.run = 'Group budget spent';
 
     await request(app)
       .post('/api/agents/chat/agents')
-      .send({ conversationId: 'c1', model: 'gpt-4o', endpoint: 'agents', text: 'Hello' })
+      .send({ conversationId: 'c1', agent_id: 'agent_1', endpoint: 'agents', text: 'Hello' })
       .expect(402, { error: 'Group budget spent' });
 
     expect(admission).toHaveBeenCalledWith(

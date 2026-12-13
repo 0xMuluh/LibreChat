@@ -205,10 +205,15 @@ describe('spend admission', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  test('passes the run to the admission and answers 402 with its reason', async () => {
+  test("passes a chat run with its agent's model and answers 402 with the reason", async () => {
     const fn = jest.fn(() => ({ allowed: false as const, reason: 'Group budget spent' }));
     hooks.runAdmissions.push({ name: 'budgets', fn });
-    const req = request({ conversationId: 'c1', model: 'm', endpoint: 'agents' });
+    const req = request({
+      conversationId: 'c1',
+      endpoint: 'agents',
+      agent_id: 'agent_1',
+      endpointOption: { agent: Promise.resolve({ id: 'agent_1', model: 'gpt-4o' }) },
+    });
     const res = response();
 
     expect(await refuseRun(req, res)).toBe(true);
@@ -216,7 +221,7 @@ describe('spend admission', () => {
       req,
       userId: 'alice',
       conversationId: 'c1',
-      model: 'm',
+      model: 'gpt-4o',
       endpoint: 'agents',
     });
     expect(res.status).toHaveBeenCalledWith(402);
