@@ -30,6 +30,7 @@ export interface CellStore {
 export function createCellStore(
   models: NoteModels,
   getMessageConversation?: NoteDependencies['getMessageConversation'],
+  onEvent?: NoteDependencies['onEvent'],
 ): CellStore {
   const { NoteCell, NoteCellRevision, NoteCellExecution, NoteExecutionArtifact } = models;
   async function createCell({
@@ -60,6 +61,12 @@ export function createCellStore(
 
     cell.latestRevisionId = revision._id;
     await cell.save();
+    onEvent?.('note.cell.created', {
+      conversationId,
+      userId,
+      cellId: String(cell._id),
+      language: revision.language,
+    });
 
     return serializeCell(cell, revision);
   }
@@ -202,6 +209,13 @@ export function createCellStore(
     });
     cell.latestRevisionId = revision._id;
     await cell.save();
+    onEvent?.('note.cell.revised', {
+      conversationId,
+      userId,
+      cellId: String(cell._id),
+      revisionId: String(revision._id),
+      language: revision.language,
+    });
     return serializeRevision(revision);
   }
 

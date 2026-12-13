@@ -35,10 +35,10 @@ export interface NoteShareScope {
 }
 
 export function createNoteService(deps: NoteDependencies): NoteService {
-  const cells = createCellStore(deps.models, deps.getMessageConversation);
+  const cells = createCellStore(deps.models, deps.getMessageConversation, deps.onEvent);
   const events = createEventStore(deps.models);
   const runner = createEngineRunner(deps, events.appendEvent);
-  const agentLifecycle = createNoteAgentLifecycle(deps.models);
+  const agentLifecycle = createNoteAgentLifecycle(deps.models, deps.onEvent);
   const worker = createExecutionWorker(deps, events.appendEvent, runner, agentLifecycle.finish);
   const executions = createExecutionStore(
     deps,
@@ -106,6 +106,30 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     return convo?.user ? String(convo.user) : null;
   }
 
+  async function getArtifactContent(
+    conversationId: string,
+    userId: string,
+    cellId: string,
+    executionId: string,
+    artifactId: string,
+  ) {
+    const content = await executions.getArtifactContent(
+      conversationId,
+      userId,
+      cellId,
+      executionId,
+      artifactId,
+    );
+    deps.onEvent?.('note.artifact.read', {
+      conversationId,
+      userId,
+      cellId,
+      path: content.artifact.relativePath,
+      download: content.artifact.artifactType === 'file',
+    });
+    return content;
+  }
+
   /** One read of the share's messages and one of its cells, per request. */
   async function getShareScope(shareId: string): Promise<NoteShareScope | null> {
     const source = await deps.getSharedLinkSource?.(shareId);
@@ -139,7 +163,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     getExecution: executions.getExecution,
     listExecutions: executions.listExecutions,
     cancelExecution: executions.cancelExecution,
-    getArtifactContent: executions.getArtifactContent,
+    getArtifactContent,
     appendEvent: events.appendEvent,
     listEvents: events.listEvents,
     enqueueExecution: worker.enqueueExecution,

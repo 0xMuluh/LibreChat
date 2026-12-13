@@ -111,6 +111,13 @@ export function createExecutionStore(
     cell.latestExecutionId = execution._id;
     await cell.save();
     await appendEvent(execution._id, conversationId, 'queued', 'queued');
+    deps.onEvent?.('note.cell.executed', {
+      conversationId,
+      userId,
+      cellId: String(cell._id),
+      executionId: String(execution._id),
+      language: revision.language,
+    });
     enqueueExecution(execution._id);
 
     return serializeExecution(execution);

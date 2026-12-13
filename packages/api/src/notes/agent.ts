@@ -11,6 +11,7 @@ import type {
   Status,
   NoteEngineResult,
 } from './contracts';
+import type { NoteEventListener } from './serviceTypes';
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { multipleTestingNote } from './multipleTesting';
@@ -158,13 +159,16 @@ interface AgentLifecycle {
   ): Promise<{ status: Status }>;
 }
 
-export function createNoteAgentLifecycle(models: {
-  NoteCell: Model<Cell>;
-  NoteCellRevision: Model<Revision>;
-  NoteCellExecution: Model<Execution>;
-  NoteExecutionArtifact: Model<Artifact>;
-  NoteExecutionEvent: Model<Event>;
-}): AgentLifecycle {
+export function createNoteAgentLifecycle(
+  models: {
+    NoteCell: Model<Cell>;
+    NoteCellRevision: Model<Revision>;
+    NoteCellExecution: Model<Execution>;
+    NoteExecutionArtifact: Model<Artifact>;
+    NoteExecutionEvent: Model<Event>;
+  },
+  onEvent?: NoteEventListener,
+): AgentLifecycle {
   const { appendEvent } = createEventStore(models);
   return {
     async start(
@@ -209,7 +213,7 @@ export function createNoteAgentLifecycle(models: {
       const revisionId = new Types.ObjectId();
       const executionId = new Types.ObjectId();
       const savedChoices = choices?.trim() || null;
-      await models.NoteCellRevision.create({
+      const revision = await models.NoteCellRevision.create({
         _id: revisionId,
         cellId,
         conversationId,
@@ -230,7 +234,7 @@ export function createNoteAgentLifecycle(models: {
         timeoutSeconds,
         startedAt: new Date(),
       });
-      await models.NoteCell.updateOne(
+      const { upsertedCount } = await models.NoteCell.updateOne(
         { _id: cellId },
         {
           $set: {
@@ -244,6 +248,18 @@ export function createNoteAgentLifecycle(models: {
         { upsert: true },
       );
       await appendEvent(executionId, conversationId, 'running', 'running');
+      const cell = {
+        conversationId,
+        userId: user,
+        cellId: String(cellId),
+        language: revision.language,
+      };
+      if (upsertedCount) {
+        onEvent?.('note.cell.created', cell);
+      } else {
+        onEvent?.('note.cell.revised', { ...cell, revisionId: String(revisionId) });
+      }
+      onEvent?.('note.cell.executed', { ...cell, executionId: String(executionId) });
       return {
         cellId: String(cellId),
         revisionId: String(revisionId),
@@ -308,6 +324,16 @@ export function createNoteAgentLifecycle(models: {
         },
       );
       await appendEvent(execution._id, conversationId, status, status, { error });
+      onEvent?.('note.execution.finished', {
+        conversationId,
+        userId: execution.user,
+        cellId: String(execution.cellId),
+        executionId,
+        status,
+        files: artifacts
+          .filter((artifact) => artifact.artifactType === 'file')
+          .map((artifact) => artifact.relativePath),
+      });
       return { status };
     },
   };

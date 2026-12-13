@@ -601,3 +601,59 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
     expect(getMessageConversation).not.toHaveBeenCalled();
   });
 });
+
+test('reports each change to a note through onEvent, by the page and by the agent', async () => {
+  const onEvent = jest.fn();
+  status.mockImplementation(async () =>
+    finished({ success: true, stdout: '42', files: [{ path: 'results/out.csv', bytes: 3 }] }),
+  );
+  const ownedByAlice = {
+    findOne: () => ({ select: () => ({ lean: async () => ({ _id: 'c1', user: 'alice' }) }) }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const notes = createNoteService({
+    models,
+    getConversationModel: () => ownedByAlice,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    pollSleep: () => new Promise((resolve) => setImmediate(resolve)),
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+    onEvent,
+  });
+  const owner = { conversationId: 'chat', userId: 'alice' };
+
+  const cell = await notes.createCell({ ...owner, content: 'x <- 1' });
+  const revision = await notes.appendRevision({ ...owner, cellId: cell.id, content: 'x <- 2' });
+  const execution = await notes.executeCell({ ...owner, cellId: cell.id });
+  await notes.waitForExecution(execution.id);
+  const { artifacts } = await notes.getExecution('chat', 'alice', cell.id, execution.id);
+  const output = artifacts.find((item) => item.artifactType === 'console')!;
+  await notes.getArtifactContent('chat', 'alice', cell.id, execution.id, output.id);
+
+  const ids = { ...owner, cellId: cell.id };
+  expect(onEvent.mock.calls).toEqual([
+    ['note.cell.created', { ...ids, language: 'r' }],
+    ['note.cell.revised', { ...ids, revisionId: revision.id, language: 'r' }],
+    ['note.cell.executed', { ...ids, executionId: execution.id, language: 'r' }],
+    [
+      'note.execution.finished',
+      { ...ids, executionId: execution.id, status: 'completed', files: ['results/out.csv'] },
+    ],
+    ['note.artifact.read', { ...ids, path: output.relativePath, download: false }],
+  ]);
+
+  onEvent.mockClear();
+  await notes.runAgentCell({ conversationId: 'chat', code: 'print(1)', toolCallId: 'call_1' });
+  const agentCell = await notes.getCellByBlockKey('chat', 'alice', 'tool-call_1');
+  await notes.runAgentCell({ conversationId: 'chat', code: 'print(2)', cellId: agentCell.id });
+
+  expect(onEvent.mock.calls.map(([event, payload]) => [event, payload.cellId])).toEqual([
+    ['note.cell.created', agentCell.id],
+    ['note.cell.executed', agentCell.id],
+    ['note.execution.finished', agentCell.id],
+    ['note.cell.revised', agentCell.id],
+    ['note.cell.executed', agentCell.id],
+    ['note.execution.finished', agentCell.id],
+  ]);
+});
