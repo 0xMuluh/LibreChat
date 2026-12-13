@@ -23,6 +23,8 @@ jest.mock('@librechat/api', () => ({
     initialize: jest.fn(),
   })),
   createMessageBudgetReader: jest.fn(() => ({ getBudget: jest.fn(), initialize: jest.fn() })),
+  notifyTransaction: jest.fn(),
+  notifyAuditEntry: jest.fn(),
 }));
 jest.mock('~/cache/getLogStores', () => jest.fn());
 
@@ -36,6 +38,8 @@ const {
   createMessageBudgetReader,
   createFavoriteRuntime,
   createChannelStorageConfigReader,
+  notifyTransaction,
+  notifyAuditEntry,
 } = require('@librechat/api');
 const models = require('./index');
 const { initializeMessageBudget, initializeChannelStorageConfig } = models;
@@ -88,5 +92,12 @@ describe('shared links dependency wiring', () => {
   it('passes the deployment sharing setting instead of letting storage read the env', () => {
     expect(sharedLinksReads).toBe(1);
     expect(dependencies.allowSharedLinks).toBe(false);
+  });
+});
+
+describe('add-on listener wiring', () => {
+  it('tells the add-on registry of each written transaction and audit entry', () => {
+    expect(dependencies.onTransaction).toBe(notifyTransaction);
+    expect(dependencies.onAuditEntry).toBe(notifyAuditEntry);
   });
 });
