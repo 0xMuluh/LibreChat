@@ -14,6 +14,7 @@ const {
   validateChatMessageIds,
   admitAssistantRequest,
   createOpenIDTokenRefresh,
+  refuseRun,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -87,6 +88,9 @@ router.use(
 );
 
 const controller = async (req, res, next) => {
+  if (await refuseRun(req, res)) {
+    return;
+  }
   await AgentController(req, res, next, initializeClient, addTitle.generateTitle);
 };
 

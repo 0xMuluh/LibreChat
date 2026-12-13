@@ -33,6 +33,7 @@ jest.mock('@librechat/api', () => ({
     getJob: jest.fn(),
   },
   getSafeErrorMetadata: mockGetSafeErrorMetadata,
+  refuseRun: jest.requireActual('@librechat/api').refuseRun,
 }));
 
 jest.mock('~/server/middleware', () => ({
