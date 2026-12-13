@@ -30,6 +30,7 @@ const {
   traceIdForMessage,
   resolveDownloadPath,
   prepareResultToolCallPreviews,
+  emitNoteEvent,
 } = require('@librechat/api');
 const {
   logger,
@@ -631,6 +632,11 @@ router.post(
         ),
       );
       if (created) {
+        emitNoteEvent('note.share.created', {
+          conversationId: created.conversationId,
+          userId: req.user.id,
+          shareId: created.shareId,
+        });
         res.status(200).json(created);
       } else {
         res.status(404).end();
@@ -734,7 +740,13 @@ router.delete('/:shareId', requireJwtAuth, async (req, res) => {
       return res.status(404).json({ message: 'Share not found' });
     }
 
-    return res.status(200).json(result);
+    const { conversationId, ...deleted } = result;
+    emitNoteEvent('note.share.removed', {
+      conversationId,
+      userId: req.user.id,
+      shareId: result.shareId,
+    });
+    return res.status(200).json(deleted);
   } catch (error) {
     logger.error('Error deleting shared link:', error);
     return res.status(500).json({ message: 'Error deleting shared link' });
