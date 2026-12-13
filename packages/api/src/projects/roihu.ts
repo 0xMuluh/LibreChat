@@ -18,6 +18,8 @@ export interface RoihuConfig {
   routerSecret: string;
   firecrestUrl: string;
   system: string;
+  /** The Reports image, without its tag. */
+  image: string;
   imageTag: string;
   relayUrl: string;
   relayFingerprint: string;
@@ -36,6 +38,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     routerSecret: env.ROIHU_ROUTER_SECRET,
     firecrestUrl: env.ROIHU_FIRECREST_URL || 'https://api.roihu.csc.fi/v1',
     system: env.ROIHU_FIRECREST_SYSTEM || 'cpu',
+    image: env.OMICSBASE_REPORTS_IMAGE || 'ghcr.io/0xmuluh/omicsbase-reports',
     imageTag: env.ROIHU_IMAGE_TAG || '',
     relayUrl: env.ROIHU_RELAY_URL || '',
     relayFingerprint: env.ROIHU_RELAY_FINGERPRINT || '',
@@ -771,7 +774,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         command: [
           'docker run -d --restart unless-stopped --name omicsbase-reports -p 8443:8443',
           '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',
-          `ghcr.io/0xmuluh/omicsbase-reports:${local.imageTag}`,
+          `${local.image}:${local.imageTag}`,
           'serve --address <name or IP of that computer>',
         ].join(' '),
       };
@@ -787,7 +790,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       throw new Error(`router answered ${status} to a pairing request`);
     }
     const code = data.code as string;
-    const image = `ghcr.io/0xmuluh/omicsbase-reports:${c.imageTag}`;
+    const image = `${c.image}:${c.imageTag}`;
     const command = [
       'docker run -d --restart unless-stopped --name omicsbase-reports',
       '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',

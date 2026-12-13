@@ -6,6 +6,7 @@ const config: RoihuConfig = {
   routerSecret: 'router-secret',
   firecrestUrl: 'https://fc/v1',
   system: 'cpu',
+  image: 'ghcr.io/0xmuluh/omicsbase-reports',
   imageTag: 'v1.41.0-roihu1',
   relayUrl: 'https://relay',
   relayFingerprint: 'fp',
@@ -622,5 +623,23 @@ describe('createRoihuClient', () => {
         'ghcr.io/0xmuluh/omicsbase-reports:v1.41.0-roihu4 ' +
         'serve --address <name or IP of that computer>',
     });
+  });
+
+  it('pairs machines with the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {
+    const local = roihuConfig({
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      ROIHU_IMAGE_TAG: '2026.12.13',
+      OMICSBASE_REPORTS_IMAGE: 'registry.example.org/enterprise/reports',
+    });
+    expect(local?.image).toBe('registry.example.org/enterprise/reports');
+    expect((await fakeWorld({ config: local! }).client.pair('u1')).command).toContain(
+      ' registry.example.org/enterprise/reports:2026.12.13 serve ',
+    );
+    const image = 'registry.example.org/enterprise/reports';
+    const w = fakeWorld({ config: { ...config, image } });
+    expect((await w.client.pair('u1')).image).toBe(
+      'registry.example.org/enterprise/reports:v1.41.0-roihu1',
+    );
   });
 });
