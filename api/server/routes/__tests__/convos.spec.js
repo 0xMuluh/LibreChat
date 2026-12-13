@@ -2448,28 +2448,34 @@ describe('Convos Routes', () => {
   });
 
   describe('add-on write guard', () => {
-    const mongoose = require('mongoose');
-    const { refuseConversationWrite, hasWriteGuards, archiveConversationHandler } = require(MOCKS);
+    const { refuseConversationWrite, writeGuardLoaded, archiveConversationHandler } =
+      require(MOCKS);
     const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
     const { NoteCell } = require('~/server/services/NoteCells/models');
-    const { archiveAllConvos } = require('~/models');
-    const originalConversation = mongoose.models.Conversation;
-    /** The user's conversations are 'open' and 'signed'; 'signed' is a note. */
-    const conversationDistinct = jest.fn(async (_field, scope) =>
-      scope.conversationId ? [scope.conversationId] : ['open', 'signed'],
-    );
+    const {
+      archiveAllConvos,
+      listConversationsToDelete,
+      listConversationsToArchive,
+    } = require('~/models');
 
+    /** The user's conversations are 'open', 'signed' and 'parent', whose subagent thread is
+     * 'signed'; 'signed' is a note. */
     beforeEach(() => {
-      hasWriteGuards.mockReturnValue(true);
-      mongoose.models.Conversation = { distinct: conversationDistinct };
+      writeGuardLoaded.mockReturnValue(true);
+      listConversationsToDelete.mockImplementation(async (_user, filter) => {
+        if (filter.conversationId === 'parent') {
+          return ['parent', 'signed'];
+        }
+        return filter.conversationId ? [filter.conversationId] : ['open', 'signed', 'parent'];
+      });
+      listConversationsToArchive.mockResolvedValue(['open', 'signed', 'parent']);
       NoteCell.distinct.mockImplementation(async (_field, scope) =>
-        scope.conversationId == null || scope.conversationId === 'signed' ? ['signed'] : [],
+        scope.conversationId.$in.includes('signed') ? ['signed'] : [],
       );
     });
 
     afterEach(() => {
-      hasWriteGuards.mockReturnValue(false);
-      mongoose.models.Conversation = originalConversation;
+      writeGuardLoaded.mockReturnValue(false);
     });
 
     const refuse = async (_req, res) => {
@@ -2530,6 +2536,28 @@ describe('Convos Routes', () => {
       expect(archiveConversationHandler).not.toHaveBeenCalled();
     });
 
+    it('a refused subagent thread stops the delete of its parent', async () => {
+      refuseConversationWrite.mockImplementation(async (req, res, id) =>
+        id === 'signed' ? refuse(req, res) : false,
+      );
+      try {
+        const response = await request(app)
+          .delete('/api/convos')
+          .send({ arg: { conversationId: 'parent' } });
+
+        expect(response.status).toBe(423);
+        expect(listConversationsToDelete).toHaveBeenCalledWith('test-user-123', {
+          conversationId: 'parent',
+        });
+        askedAbout('parent', 'convo.delete');
+        askedAbout('signed', 'convo.delete');
+        expect(deleteConvos).not.toHaveBeenCalled();
+        expect(deleteNoteData).not.toHaveBeenCalled();
+      } finally {
+        refuseConversationWrite.mockImplementation(async () => false);
+      }
+    });
+
     it('a delete asks about the note it removes as note.delete', async () => {
       refuseConversationWrite.mockImplementation(async (req, res, _id, kind) =>
         kind === 'note.delete' ? refuse(req, res) : false,
@@ -2562,9 +2590,7 @@ describe('Convos Routes', () => {
         expect(all.body).toEqual({ error: 'The note is signed off' });
         askedAbout('open', 'convo.delete');
         askedAbout('signed', 'convo.delete');
-        expect(conversationDistinct).toHaveBeenCalledWith('conversationId', {
-          user: 'test-user-123',
-        });
+        expect(listConversationsToDelete).toHaveBeenCalledWith('test-user-123', {});
         expect(deleteConvos).not.toHaveBeenCalled();
         expect(deleteNoteData).not.toHaveBeenCalled();
       } finally {
@@ -2581,10 +2607,7 @@ describe('Convos Routes', () => {
 
         expect(response.status).toBe(423);
         askedAbout('signed', 'convo.archive');
-        expect(conversationDistinct).toHaveBeenCalledWith('conversationId', {
-          user: 'test-user-123',
-          isArchived: { $ne: true },
-        });
+        expect(listConversationsToArchive).toHaveBeenCalledWith('test-user-123');
         expect(archiveAllConvos).not.toHaveBeenCalled();
       } finally {
         refuseConversationWrite.mockImplementation(async () => false);
@@ -2592,12 +2615,13 @@ describe('Convos Routes', () => {
     });
 
     it('without a write guard the bulk routes read no conversation list', async () => {
-      hasWriteGuards.mockReturnValue(false);
+      writeGuardLoaded.mockReturnValue(false);
       archiveAllConvos.mockResolvedValue({ archivedCount: 0 });
 
       await request(app).post('/api/convos/archive/all').expect(200);
 
-      expect(conversationDistinct).not.toHaveBeenCalled();
+      expect(listConversationsToArchive).not.toHaveBeenCalled();
+      expect(listConversationsToDelete).not.toHaveBeenCalled();
       expect(NoteCell.distinct).not.toHaveBeenCalled();
       expect(refuseConversationWrite).not.toHaveBeenCalled();
     });

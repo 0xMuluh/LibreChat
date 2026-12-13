@@ -139,21 +139,24 @@ export async function refuseConversationWrite(
   return true;
 }
 
-/** Whether any add-on guards writes, so a bulk write lists what it touches only when one does. */
-export function hasWriteGuards(): boolean {
-  return hooks.writeGuards.length > 0;
-}
-
-/** {@link refuseConversationWrite} for each conversation a bulk write touches, in order. */
-export async function refuseConversationWrites(
+/**
+ * {@link refuseConversationWrite} for each conversation a bulk write touches, as each kind of
+ * write in turn. `list` names them; it is called only when an add-on guards writes, so without
+ * one the bulk write reads nothing more.
+ */
+export async function refuseBulkConversationWrite(
   req: ServerRequest,
   res: Response,
-  conversationIds: string[],
-  kind: ConversationWriteKind,
+  list: () => Promise<Array<[ConversationWriteKind, string[]]>>,
 ): Promise<boolean> {
-  for (const conversationId of conversationIds) {
-    if (await refuseConversationWrite(req, res, conversationId, kind)) {
-      return true;
+  if (hooks.writeGuards.length === 0) {
+    return false;
+  }
+  for (const [kind, conversationIds] of await list()) {
+    for (const conversationId of conversationIds) {
+      if (await refuseConversationWrite(req, res, conversationId, kind)) {
+        return true;
+      }
     }
   }
   return false;

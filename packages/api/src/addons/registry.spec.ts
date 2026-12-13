@@ -1,6 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
+import type { ConversationWriteKind } from './registry';
 import {
   hooks,
   emitNoteEvent,
@@ -8,8 +9,7 @@ import {
   notifyAuditEntry,
   runAfterSignIn,
   refuseConversationWrite,
-  refuseConversationWrites,
-  hasWriteGuards,
+  refuseBulkConversationWrite,
   guardConversationWrite,
   refuseRun,
 } from './registry';
@@ -164,22 +164,35 @@ describe('write guard', () => {
     expect(fn).not.toHaveBeenCalled();
   });
 
-  test('a bulk write is asked about each conversation and stops at the first refusal', async () => {
-    expect(hasWriteGuards()).toBe(false);
-    const fn = jest.fn(({ conversationId }: { conversationId: string }) =>
-      conversationId === 'locked'
+  test('a bulk write lists nothing without a guard', async () => {
+    const list = jest.fn(async (): Promise<Array<[ConversationWriteKind, string[]]>> => [
+      ['convo.delete', ['a']],
+    ]);
+
+    expect(await refuseBulkConversationWrite(request(), response(), list)).toBe(false);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  test('a bulk write asks about each conversation and kind until a refusal', async () => {
+    const fn = jest.fn(({ conversationId, kind }: { conversationId: string; kind: string }) =>
+      conversationId === 'locked' && kind === 'note.delete'
         ? { allowed: false as const, reason: 'locked' }
         : { allowed: true as const },
     );
     hooks.writeGuards.push({ name: 'signoff', fn });
-    expect(hasWriteGuards()).toBe(true);
     const res = response();
 
-    expect(await refuseConversationWrites(request(), res, ['a', 'b'], 'convo.delete')).toBe(false);
     expect(
-      await refuseConversationWrites(request(), res, ['a', 'locked', 'c'], 'convo.archive'),
+      await refuseBulkConversationWrite(request(), res, async () => [
+        ['convo.delete', ['a', 'locked']],
+        ['note.delete', ['locked', 'c']],
+      ]),
     ).toBe(true);
-    expect(fn.mock.calls.map(([write]) => write.conversationId)).toEqual(['a', 'b', 'a', 'locked']);
+    expect(fn.mock.calls.map(([write]) => [write.kind, write.conversationId])).toEqual([
+      ['convo.delete', 'a'],
+      ['convo.delete', 'locked'],
+      ['note.delete', 'locked'],
+    ]);
     expect(res.status).toHaveBeenCalledTimes(1);
     expect(res.json).toHaveBeenCalledWith({ error: 'locked' });
   });

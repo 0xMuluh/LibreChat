@@ -65,11 +65,12 @@ const archiveConversationHandler = jest.fn((_req, res) => res.status(200).json({
 const archiveHandlerInputs = [];
 /** No add-on is loaded here; a spec stands in for one by having this refuse. */
 const refuseConversationWrite = jest.fn(async () => false);
-const hasWriteGuards = jest.fn(() => false);
+/** Whether the stand-in add-on guards writes; without one a bulk write lists nothing. */
+const writeGuardLoaded = jest.fn(() => false);
 
 module.exports = {
   refuseConversationWrite,
-  hasWriteGuards,
+  writeGuardLoaded,
   archiveAllHandler,
   archiveConversationHandler,
   archiveHandlerInputs,
@@ -260,12 +261,16 @@ module.exports = {
     openCheckpointDeletion,
     isConversationImportError: jest.fn((error) => error?.name === 'ConversationImportError'),
     refuseConversationWrite,
-    hasWriteGuards,
-    /** Mirror the real helpers over the mock above. */
-    refuseConversationWrites: jest.fn(async (req, res, conversationIds, kind) => {
-      for (const conversationId of conversationIds) {
-        if (await refuseConversationWrite(req, res, conversationId, kind)) {
-          return true;
+    /** Mirror the real helpers over the mocks above. */
+    refuseBulkConversationWrite: jest.fn(async (req, res, list) => {
+      if (!writeGuardLoaded()) {
+        return false;
+      }
+      for (const [kind, conversationIds] of await list()) {
+        for (const conversationId of conversationIds) {
+          if (await refuseConversationWrite(req, res, conversationId, kind)) {
+            return true;
+          }
         }
       }
       return false;
@@ -324,6 +329,8 @@ module.exports = {
     deleteConvos: jest.fn(),
     deleteMessages: jest.fn().mockResolvedValue({ deletedCount: 0 }),
     archiveAllConvos: jest.fn(),
+    listConversationsToDelete: jest.fn(),
+    listConversationsToArchive: jest.fn(),
     saveConvo: jest.fn(),
     getConvoRetention: jest.fn(),
     setConvoPinned: jest.fn(),

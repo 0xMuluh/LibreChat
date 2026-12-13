@@ -1,6 +1,5 @@
 const multer = require('multer');
 const express = require('express');
-const mongoose = require('mongoose');
 const {
   reportLocatorTraversalFailure,
   isEnabled,
@@ -59,8 +58,7 @@ const {
   isStopConfirmed,
   withToolCallPreviews,
   refuseConversationWrite,
-  refuseConversationWrites,
-  hasWriteGuards,
+  refuseBulkConversationWrite,
   guardConversationWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
@@ -566,24 +564,18 @@ async function deleteDeletedNotes(userId, conversationIds) {
   }
 }
 
-/**
- * Lets the add-ons refuse a delete matching `filter`: each conversation it removes is asked
- * about as `convo.delete`, and each note among them also as `note.delete`. Reads nothing when
- * no add-on guards writes.
- */
-async function refuseDelete(req, res, filter) {
-  if (!hasWriteGuards()) {
-    return false;
-  }
-  const scope = { ...filter, user: req.user.id };
-  const [conversationIds, noteIds] = await Promise.all([
-    mongoose.models.Conversation.distinct('conversationId', scope),
-    NoteCell.distinct('conversationId', scope),
-  ]);
-  return (
-    (await refuseConversationWrites(req, res, conversationIds, 'convo.delete')) ||
-    refuseConversationWrites(req, res, noteIds, 'note.delete')
-  );
+/** What a delete of `filter` removes, for the add-ons' write guards: each conversation, and
+ * each note among them. */
+async function listDeletion(userId, filter) {
+  const conversationIds = await db.listConversationsToDelete(userId, filter);
+  const noteIds = await NoteCell.distinct('conversationId', {
+    user: userId,
+    conversationId: { $in: conversationIds },
+  });
+  return [
+    ['convo.delete', conversationIds],
+    ['note.delete', noteIds],
+  ];
 }
 
 router.delete('/', configMiddleware, async (req, res) => {
@@ -608,7 +600,7 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   try {
-    if (await refuseDelete(req, res, filter)) {
+    if (await refuseBulkConversationWrite(req, res, () => listDeletion(req.user.id, filter))) {
       return;
     }
     const tenantId =
@@ -722,7 +714,7 @@ router.delete('/', configMiddleware, async (req, res) => {
 
 router.delete('/all', configMiddleware, async (req, res) => {
   try {
-    if (await refuseDelete(req, res, {})) {
+    if (await refuseBulkConversationWrite(req, res, () => listDeletion(req.user.id, {}))) {
       return;
     }
     const tenantId =
@@ -770,24 +762,6 @@ router.post(
   archiveHandler,
 );
 
-/** Lets the add-ons refuse archiving every chat: each chat not yet archived is asked about. */
-async function guardArchiveAll(req, res, next) {
-  try {
-    if (hasWriteGuards()) {
-      const conversationIds = await mongoose.models.Conversation.distinct('conversationId', {
-        user: req.user.id,
-        isArchived: { $ne: true },
-      });
-      if (await refuseConversationWrites(req, res, conversationIds, 'convo.archive')) {
-        return;
-      }
-    }
-    next();
-  } catch (error) {
-    next(error);
-  }
-}
-
 /**
  * Archives every conversation currently visible to the user.
  * The config loads first because the sweep applies the request's retention mode to each
@@ -795,7 +769,15 @@ async function guardArchiveAll(req, res, next) {
  * @route POST /archive/all
  * @returns {object} 200 - The number of conversations archived.
  */
-router.post('/archive/all', configMiddleware, guardArchiveAll, archiveAllHandler);
+router.post(
+  '/archive/all',
+  configMiddleware,
+  (req, res, next) =>
+    refuseBulkConversationWrite(req, res, async () => [
+      ['convo.archive', await db.listConversationsToArchive(req.user.id)],
+    ]).then((refused) => refused || next(), next),
+  archiveAllHandler,
+);
 
 router.post('/pin', validateConvoAccess, async (req, res) => {
   const { conversationId, pinned } = req.body?.arg ?? {};
