@@ -453,6 +453,29 @@ test('read_cell shows a cell with its earlier code, only in its own note', async
   expect(await agentService.readAgentCell({ conversationId: 'chat', cellId: 'nope' })).toBe(none);
 });
 
+test("read_cell shows each cell's code in that cell's language", async () => {
+  const ownedByAlice = {
+    findOne: () => ({ select: () => ({ lean: async () => ({ _id: 'c1', user: 'alice' }) }) }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const agentService = createNoteService({
+    models,
+    getConversationModel: () => ownedByAlice,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+  });
+  const cellIdOf = (text: string) => /\[cell_id: "([0-9a-f]{24})"\]/.exec(text)?.[1] ?? '';
+  await agentService.runAgentCell({ conversationId: 'chat', code: 'x <- 1' });
+  const second = cellIdOf(
+    await agentService.runAgentCell({ conversationId: 'chat', code: 'y = 2', language: 'python' }),
+  );
+  const text = await agentService.readAgentCell({ conversationId: 'chat', cellId: second });
+  expect(text).toContain('```r\nx <- 1\n```');
+  expect(text).toContain("This cell's code:\n```python\ny = 2\n```");
+});
+
 test('only the note execution tool is run by OmicsBase itself', () => {
   expect(isAgentCellTool('notethreads', 'execute_r_cell')).toBe(true);
   expect(isAgentCellTool('notethreads', 'r_help')).toBe(false);

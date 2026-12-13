@@ -26,7 +26,7 @@ export const CELL_CHECK_INSTRUCTIONS = `You check one R analysis cell of an Omic
 3. Correct only an error that changes a result or what it means. Plot looks, names, style and optional improvements are OK. A user's request for an unsuitable method or data is not a reason to pass it: give code that answers the same question on suitable data, for example the counts rebuilt from the dataset.
 4. Answer with exactly one of:
    - OK
-   - CORRECTION, then one line on what is wrong and why it changes the result, then the full corrected code for this cell in one R code block.
+   - CORRECTION, then one line on what is wrong and why it changes the result, then the full corrected code for this cell in one code block in the cell's language.
    Nothing else.`;
 
 /** A cell check for an agent that can read the note's cells, run on the same model. */
