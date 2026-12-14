@@ -7,6 +7,8 @@ export interface RCellToolPayload {
   code: string;
   cellId?: string;
   title?: string;
+  /** The cell's saved language, from the tool's output; R when it names none. */
+  language?: string;
 }
 
 export interface QuartoExportOptions {
@@ -53,7 +55,7 @@ execute:
 }
 
 /**
- * Extract R code, cellId, and title from a tool_call content part.
+ * Extract the code, cellId, title and language from a tool_call content part.
  */
 export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload | null {
   if (part.type !== ContentTypes.TOOL_CALL) {
@@ -108,6 +110,10 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
 
   // If cellId wasn't in arguments, inspect output for metadata tags
   const output = typeof toolCall.output === 'string' ? toolCall.output : '';
+  // The language OmicsBase saved the cell in, after checking it against notes.languages. Only the
+  // header OmicsBase writes on the first line counts, so the cell's own output never names it,
+  // and only a bare engine name, so it adds no chunk option.
+  const language = /^<!--\s*noteCell\s[^>\n]*?\slanguage=([a-z][a-z0-9_]*)\s/.exec(output)?.[1];
   if (!cellId && output) {
     const metaMatch = /<!--\s*noteCell\s+cellId=([^\s]+)/.exec(output);
     if (metaMatch && metaMatch[1]) {
@@ -124,15 +130,15 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
     return null;
   }
 
-  return { code, cellId, title };
+  return { code, cellId, title, language };
 }
 
 /**
- * Format an R code block into a Quarto chunk (```{r} ... ```).
+ * Format a cell into a Quarto chunk run by its language's engine (```{r} ... ```).
  */
 export function formatQuartoChunk(cell: RCellToolPayload, index: number): string {
   const label = cell.cellId ? cell.cellId.replace(/[^a-zA-Z0-9-]/g, '-') : `cell-${index + 1}`;
-  const lines = ['```{r}', `#| label: ${label}`];
+  const lines = [`\`\`\`{${cell.language || 'r'}}`, `#| label: ${label}`];
 
   if (cell.title) {
     lines.push(`#| fig-cap: "${cell.title.replace(/"/g, '\\"')}"`);

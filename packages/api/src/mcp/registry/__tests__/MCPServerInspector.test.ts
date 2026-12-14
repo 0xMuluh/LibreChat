@@ -4,6 +4,7 @@ import { MCPServerInspector } from '~/mcp/registry/MCPServerInspector';
 import { createMockConnection } from './mcpConnectionsMock.helper';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
 import { detectOAuthRequirement } from '~/mcp/oauth';
+import { setNotesConfig } from '~/notes/mcp';
 
 // Mock external dependencies
 jest.mock('../../oauth/detectOAuth');
@@ -702,6 +703,38 @@ describe('MCPServerInspector', () => {
       expect(result[strippedKey]['function'].name).toBe(strippedKey);
       expect(result[strippedKey].serverToolName).toBe('acme_trace_top_time_consuming_operations');
       expect(result[plainKey].serverToolName).toBeUndefined();
+    });
+
+    it('offers the configured cell languages on the note cell tool only', async () => {
+      const input = { type: 'object', properties: { code: { type: 'string' } } };
+      mockConnection.fetchOrderedToolsSnapshot = jest.fn().mockResolvedValue({
+        complete: true,
+        tools: [
+          { name: 'execute_r_cell', description: 'Run', inputSchema: input },
+          { name: 'read_cell', description: 'Read', inputSchema: input },
+        ],
+      });
+      setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+      try {
+        const { tools: result } = await MCPServerInspector.getToolCatalog(
+          'notethreads',
+          mockConnection,
+        );
+        expect(result['execute_r_cell_mcp_notethreads']['function'].parameters).toEqual({
+          type: 'object',
+          properties: {
+            code: { type: 'string' },
+            language: {
+              type: 'string',
+              enum: ['r', 'python'],
+              description: 'The language the code is written in; r when left out.',
+            },
+          },
+        });
+        expect(result['read_cell_mcp_notethreads']['function'].parameters).toEqual(input);
+      } finally {
+        setNotesConfig(undefined);
+      }
     });
 
     it('rejects an incomplete snapshot before it can replace cached tools', async () => {

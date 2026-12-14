@@ -359,6 +359,22 @@ describe('AppService conversation list limits', () => {
   });
 });
 
+describe('AppService notes config', () => {
+  it('defaults to R cells and no bound servers', async () => {
+    const result = await AppService({ config: {} as DeepPartial<TCustomConfig> });
+    expect(result.notes).toEqual({ languages: ['r'], boundServers: [] });
+  });
+
+  it('carries the configured languages and bound servers onto the app config', async () => {
+    const result = await AppService({
+      config: {
+        notes: { languages: ['r', 'python'], boundServers: ['scverse'] },
+      } as DeepPartial<TCustomConfig>,
+    });
+    expect(result.notes).toEqual({ languages: ['r', 'python'], boundServers: ['scverse'] });
+  });
+});
+
 describe('AppService memory capability', () => {
   it('strips the memory capability when no memory config is present', async () => {
     const result = await AppService({ config: {} as DeepPartial<TCustomConfig> });

@@ -97,6 +97,21 @@ describe('noteDataBridge', () => {
     expect(corrected.filename).toBe('counts-2.csv');
   });
 
+  it('uploads a file as the user who uploaded it', async () => {
+    const counts = upload('f1', 'counts.csv', '2026-12-02');
+    db.getFiles.mockResolvedValue([counts]);
+
+    await bridgeConversationFiles('note1', 'owner');
+
+    expect(uploadNoteDataFile).toHaveBeenCalledWith(
+      'note1',
+      'counts.csv',
+      counts.path,
+      'f1',
+      'owner',
+    );
+  });
+
   it('does not take a copy left in the note for a new upload of that name', async () => {
     const corrected = upload('new', 'counts.csv', '2026-12-02');
     inNote('counts.csv', 'from a deleted upload');

@@ -45,6 +45,7 @@ import * as toolsChanged from '~/mcp/toolsChanged';
 import { FlowStateManager } from '~/flow/manager';
 import { MCPConnection } from '~/mcp/connection';
 import { MCPManager } from '~/mcp/MCPManager';
+import { setNotesConfig } from '~/notes/mcp';
 import * as graphUtils from '~/utils/graph';
 import { processMCPEnv } from '~/utils/env';
 
@@ -1326,6 +1327,136 @@ describe('MCPManager', () => {
         );
       },
     );
+
+    it.each([
+      ['run_python', { code: 'x = 1' }, { code: 'x = 1', thread_id: 'current-chat' }],
+      [
+        'run_python',
+        { code: 'x = 1', thread_id: 'model-supplied' },
+        { code: 'x = 1', thread_id: 'current-chat' },
+      ],
+      ['search', { code: 'x = 1' }, { code: 'x = 1' }],
+    ])(
+      'gives a tool of a note-bound server the note, never the model, as thread_id: %s %j',
+      async (toolName, toolArguments, expectedArguments) => {
+        setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+        try {
+          const manager = new MCPManager();
+          const connection = createConnection();
+          Object.assign(connection, {
+            createdAt: 1,
+            toolListVersion: 0,
+            fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({
+              tools: [
+                {
+                  name: 'run_python',
+                  inputSchema: {
+                    type: 'object',
+                    properties: { code: { type: 'string' }, thread_id: { type: 'string' } },
+                  },
+                },
+                {
+                  name: 'search',
+                  inputSchema: { type: 'object', properties: { code: { type: 'string' } } },
+                },
+              ],
+              complete: true,
+            }),
+          });
+          jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+          await manager.callTool({
+            user: mockUser,
+            serverName: 'scverse',
+            serverConfig,
+            toolName,
+            toolArguments,
+            requestBody: { conversationId: 'current-chat' },
+            provider: 'openai',
+            flowManager: mockFlowManager,
+          });
+          expect(connection.client.request).toHaveBeenCalledWith(
+            expect.objectContaining({
+              params: { name: toolName, arguments: expectedArguments },
+            }),
+            expect.anything(),
+            expect.anything(),
+          );
+        } finally {
+          setNotesConfig(undefined);
+        }
+      },
+    );
+
+    it.each([
+      [
+        'an unread schema',
+        { conversationId: 'current-chat' },
+        false,
+        'run_python is refused: its input schema could not be read.',
+      ],
+      ['no note', {}, true, 'run_python acts on a note, and this request belongs to none.'],
+    ])(
+      'refuses a call to a note-bound server tool with %s',
+      async (_case, requestBody, complete, message) => {
+        setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+        try {
+          const manager = new MCPManager();
+          const connection = createConnection();
+          Object.assign(connection, {
+            createdAt: 1,
+            toolListVersion: 0,
+            fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({
+              tools: [
+                {
+                  name: 'run_python',
+                  inputSchema: { type: 'object', properties: { thread_id: { type: 'string' } } },
+                },
+              ],
+              complete,
+            }),
+          });
+          jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+          await expect(
+            manager.callTool({
+              user: mockUser,
+              serverName: 'scverse',
+              serverConfig,
+              toolName: 'run_python',
+              toolArguments: { code: 'x = 1', thread_id: 'model-supplied' },
+              requestBody,
+              provider: 'openai',
+              flowManager: mockFlowManager,
+            }),
+          ).rejects.toThrow(message);
+          expect(connection.fetchOrderedToolsSnapshot).toHaveBeenCalled();
+          expect(connection.client.request).not.toHaveBeenCalled();
+        } finally {
+          setNotesConfig(undefined);
+        }
+      },
+    );
+
+    it('hands the agent cell its language', async () => {
+      const agentCellRunner = jest.fn(async () => 'ran');
+      const manager = new MCPManager(undefined, undefined, undefined, agentCellRunner);
+      await manager.callTool({
+        user: mockUser,
+        serverName: 'notethreads',
+        serverConfig,
+        toolName: 'execute_r_cell',
+        toolArguments: { code: 'x = 1', language: 'python' },
+        requestBody: { conversationId: 'current-chat' },
+        provider: 'openai',
+        flowManager: mockFlowManager,
+      });
+      expect(agentCellRunner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: 'current-chat',
+          code: 'x = 1',
+          language: 'python',
+        }),
+      );
+    });
 
     it('updates activity when a cached connection is replaced during an in-flight call', async () => {
       const manager = new MCPManager();
@@ -6322,6 +6453,42 @@ describe('MCPManager', () => {
         }),
       ).rejects.toMatchObject({ code: ErrorCode.InvalidRequest });
       expect(hiddenRequest).not.toHaveBeenCalled();
+    });
+
+    it('refuses an App call to a note-bound tool that needs a note or has no schema', async () => {
+      const config = {
+        source: 'yaml',
+        type: 'sse',
+        url: 'https://example.com/mcp',
+      } as t.ParsedServerConfig;
+      const request = jest.fn().mockResolvedValue({ content: [] });
+      const tools = [
+        {
+          name: 'run_python',
+          _meta: {},
+          inputSchema: { type: 'object', properties: { thread_id: { type: 'string' } } },
+        },
+        { name: 'search', _meta: {}, inputSchema: { type: 'object', properties: {} } },
+        { name: 'untyped', _meta: {} },
+      ];
+      setNotesConfig({ languages: ['r'], boundServers: ['srv'] });
+      try {
+        const manager = await createAppManager(newMCPServersConfig());
+        jest.spyOn(manager, 'getConnection').mockResolvedValue(connection(request, tools));
+
+        for (const toolName of ['run_python', 'untyped']) {
+          await expect(
+            manager.appToolCall({ ...context('srv', config), toolName, toolArguments: {} }),
+          ).rejects.toMatchObject({ code: ErrorCode.InvalidRequest });
+        }
+        expect(request).not.toHaveBeenCalled();
+
+        await expect(
+          manager.appToolCall({ ...context('srv', config), toolName: 'search', toolArguments: {} }),
+        ).resolves.toEqual({ content: [] });
+      } finally {
+        setNotesConfig(undefined);
+      }
     });
 
     it.each([

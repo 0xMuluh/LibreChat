@@ -217,7 +217,7 @@ authed.get(
 authed.post(
   '/cells',
   asyncHandler(async (req, res) => {
-    const { content, messageId, blockKey, cellId } = req.body || {};
+    const { content, messageId, blockKey, cellId, language } = req.body || {};
     const cell = await noteCells.findOrCreateCell(
       {
         conversationId: req.noteConversationId,
@@ -226,6 +226,7 @@ authed.post(
         messageId: messageId || null,
         blockKey: blockKey || null,
         content: content || '',
+        language,
       },
       async () => !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
     );
@@ -260,7 +261,7 @@ authed.post(
       userId: req.noteUserId,
       cellId: req.params.cellId,
       content: req.body?.content ?? '',
-      language: req.body?.language || 'r',
+      language: req.body?.language,
     });
     res.status(201).json(revision);
   }),

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineResult, NoteEngineStatus } from './contracts';
 import type { NoteDependencies } from './serviceTypes';
-import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from './mcp';
+import { bindNoteThread, isAgentCellTool, isAgentCellReadTool, setNotesConfig } from './mcp';
 import models from '../../../../api/server/services/NoteCells/models';
 import { createNoteService } from './service';
 
@@ -57,6 +57,7 @@ afterAll(async () => {
 afterEach(async () => {
   await Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany({})));
   jest.clearAllMocks();
+  setNotesConfig(undefined);
   status.mockImplementation(async () => finished({ success: true, stdout: '42' }));
 });
 
@@ -117,6 +118,62 @@ test('an earlier run gives the code it ran after the cell got newer code', async
   await service.waitForExecution(second.id);
   expect((await service.getExecution('chat', 'alice', cell.id, first.id)).code).toBe('x <- 1');
   expect((await service.getExecution('chat', 'alice', cell.id, second.id)).code).toBe('x <- 2');
+});
+
+test('a cell keeps its language through revisions and runs in it', async () => {
+  setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+  const owner = { conversationId: 'chat', userId: 'alice' };
+  expect((await service.createCell({ ...owner, content: '1' })).revision?.language).toBe('r');
+  const cell = (await service.findOrCreateCell({
+    ...owner,
+    content: 'x = 1',
+    language: 'python',
+  }))!;
+  expect(cell.revision?.language).toBe('python');
+  const kept = await service.appendRevision({ ...owner, cellId: cell.id, content: 'x = 2' });
+  expect(kept.language).toBe('python');
+  const execution = await service.executeCell({ ...owner, cellId: cell.id });
+  await service.waitForExecution(execution.id);
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({ code: 'x = 2', language: 'python', userId: 'alice' }),
+  );
+  const changed = await service.appendRevision({
+    ...owner,
+    cellId: cell.id,
+    content: 'x <- 3',
+    language: 'r',
+  });
+  expect(changed.language).toBe('r');
+});
+
+test('a language outside notes.languages is refused with 400 before anything is saved', async () => {
+  setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+  const owner = { conversationId: 'chat', userId: 'alice' };
+  await expect(service.createCell({ ...owner, content: 'x', language: 'julia' })).rejects.toEqual(
+    expect.objectContaining({
+      status: 400,
+      message: 'Unknown cell language: julia. Notes run r, python.',
+    }),
+  );
+  expect(await models.NoteCell.countDocuments({})).toBe(0);
+  const cell = await service.createCell({ ...owner, content: 'x = 1', language: 'python' });
+  await expect(
+    service.appendRevision({ ...owner, cellId: cell.id, content: 'x', language: 'julia' }),
+  ).rejects.toEqual(expect.objectContaining({ status: 400 }));
+  expect(await models.NoteCellRevision.countDocuments({ cellId: cell.id })).toBe(1);
+});
+
+test('with only R configured a cell stays R whatever language the page names', async () => {
+  const owner = { conversationId: 'chat', userId: 'alice' };
+  const cell = await service.createCell({ ...owner, content: 'x = 1', language: 'python' });
+  expect(cell.revision?.language).toBe('r');
+  const revision = await service.appendRevision({
+    ...owner,
+    cellId: cell.id,
+    content: 'x <- 2',
+    language: 'julia',
+  });
+  expect(revision.language).toBe('r');
 });
 
 test('a download refuses a file a later cell replaced and serves one it did not', async () => {
@@ -258,9 +315,11 @@ test('a cell run by the user gets 600 seconds and reports phase, book references
   await service.waitForExecution(execution.id);
   expect(start).toHaveBeenCalledWith({
     code: '42',
+    language: 'r',
     threadId: 'chat',
     executionId: execution.id,
     timeoutSeconds: 600,
+    userId: 'alice',
   });
   const result = await service.getExecution('chat', 'alice', cell.id, execution.id);
   expect(result.status).toBe('completed');
@@ -468,6 +527,30 @@ test('read_cell shows a cell with its earlier code, only in its own note', async
   const none = 'No cell with that cell_id in this note.';
   expect(await agentService.readAgentCell({ conversationId: 'other', cellId: second })).toBe(none);
   expect(await agentService.readAgentCell({ conversationId: 'chat', cellId: 'nope' })).toBe(none);
+});
+
+test("read_cell shows each cell's code in that cell's language", async () => {
+  setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+  const ownedByAlice = {
+    findOne: () => ({ select: () => ({ lean: async () => ({ _id: 'c1', user: 'alice' }) }) }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const agentService = createNoteService({
+    models,
+    getConversationModel: () => ownedByAlice,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+  });
+  const cellIdOf = (text: string) => /\[cell_id: "([0-9a-f]{24})"\]/.exec(text)?.[1] ?? '';
+  await agentService.runAgentCell({ conversationId: 'chat', code: 'x <- 1' });
+  const second = cellIdOf(
+    await agentService.runAgentCell({ conversationId: 'chat', code: 'y = 2', language: 'python' }),
+  );
+  const text = await agentService.readAgentCell({ conversationId: 'chat', cellId: second });
+  expect(text).toContain('```r\nx <- 1\n```');
+  expect(text).toContain("This cell's code:\n```python\ny = 2\n```");
 });
 
 test('only the note execution tool is run by OmicsBase itself', () => {

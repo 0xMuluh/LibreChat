@@ -13,6 +13,10 @@ const clip = (text: string, limit: number) =>
     ? `${text.slice(0, limit)}\n… (${text.length - limit} more characters)`
     : text;
 
+/** A code block tagged with its cell's language; revisions saved without one are R. */
+const fence = (language: string | undefined, code: string) =>
+  `\`\`\`${language || 'r'}\n${code}\n\`\`\``;
+
 /** Reads one cell of the note the request comes from; never runs anything. */
 export type AgentCellReader = (input: {
   conversationId: string;
@@ -55,21 +59,21 @@ export function createAgentCellReader(models: {
     const revisionId = execution?.revisionId ?? cell.latestRevisionId;
     const [revision, earlierRevisions] = await Promise.all([
       models.NoteCellRevision.findOne({ _id: revisionId, conversationId })
-        .select('content choices')
+        .select('language content choices')
         .lean(),
       models.NoteCellRevision.find({
         _id: { $in: earlier.map((c) => c.latestRevisionId).filter(Boolean) },
         conversationId,
       })
-        .select('cellId content')
+        .select('cellId language content')
         .lean(),
     ]);
-    const codeByCell = new Map(earlierRevisions.map((r) => [String(r.cellId), r.content ?? '']));
+    const byCell = new Map(earlierRevisions.map((r) => [String(r.cellId), r]));
     const earlierCode = earlier
       .reverse()
-      .map((c) => codeByCell.get(String(c._id)))
-      .filter((code): code is string => Boolean(code?.trim()))
-      .map((code) => `\`\`\`r\n${clip(code, EARLIER_CODE_CHARS)}\n\`\`\``);
+      .map((c) => byCell.get(String(c._id)))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r?.content?.trim()))
+      .map((r) => fence(r.language, clip(r.content, EARLIER_CODE_CHARS)));
 
     const output = clip(labelEngineFiles(execution?.markdown ?? ''), OUTPUT_CHARS);
     const parts = [
@@ -77,7 +81,7 @@ export function createAgentCellReader(models: {
       earlierCode.length
         ? `Earlier cells in this note, oldest first (code only):\n${earlierCode.join('\n')}`
         : 'This is the first cell in the note.',
-      `This cell's code:\n\`\`\`r\n${revision?.content ?? ''}\n\`\`\``,
+      `This cell's code:\n${fence(revision?.language, revision?.content ?? '')}`,
       `Analysis choices written with it:\n${revision?.choices?.trim() || '(none)'}`,
       `Latest output:\n${output || '(none)'}`,
     ];

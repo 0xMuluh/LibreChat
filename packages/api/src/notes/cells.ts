@@ -7,6 +7,7 @@ import {
   serializeExecution,
   serializeArtifact,
 } from './serialization';
+import { cellLanguage } from './mcp';
 import { NoteError } from './errors';
 export interface CellStore {
   createCell(input: CellInput): Promise<SerializedCell>;
@@ -43,7 +44,9 @@ export function createCellStore(
     messageId = null,
     blockKey = null,
     position = 0,
+    language,
   }: CellInput) {
+    const savedLanguage = cellLanguage(language) || 'r';
     const cell = await NoteCell.create({
       conversationId,
       user: userId,
@@ -58,7 +61,7 @@ export function createCellStore(
       conversationId,
       user: userId,
       revision: 1,
-      language: 'r',
+      language: savedLanguage,
       content: content || '',
     });
 
@@ -82,6 +85,7 @@ export function createCellStore(
       messageId = null,
       blockKey = null,
       content = '',
+      language,
     }: CellInput,
     canCreate?: () => Promise<boolean>,
   ) {
@@ -122,7 +126,7 @@ export function createCellStore(
     if (canCreate && !(await canCreate())) {
       return null;
     }
-    return createCell({ conversationId, userId, content, messageId, blockKey });
+    return createCell({ conversationId, userId, content, messageId, blockKey, language });
   }
 
   async function listCells(conversationId: string, userId: string, onlyCellIds?: Iterable<string>) {
@@ -200,8 +204,9 @@ export function createCellStore(
     userId,
     cellId,
     content,
-    language = 'r',
+    language,
   }: RevisionInput) {
+    const requestedLanguage = cellLanguage(language);
     const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
     if (!cell) {
       throw new NoteError('Cell not found', 404);
@@ -213,7 +218,8 @@ export function createCellStore(
       conversationId,
       user: userId,
       revision: nextRev,
-      language,
+      // A revision that names no language keeps the cell's.
+      language: requestedLanguage || last?.language || 'r',
       content: content ?? '',
     });
     cell.latestRevisionId = revision._id;

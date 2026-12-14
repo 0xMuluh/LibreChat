@@ -9,6 +9,9 @@ import type { Request, Response } from 'express';
  * route on the OmicsBase relay (deployment/roihu in the omicsbase repo).
  */
 
+/** The Reports image unless OMICSBASE_REPORTS_IMAGE names another. */
+const DEFAULT_REPORTS_IMAGE = 'ghcr.io/0xmuluh/omicsbase-reports';
+
 /**
  * The router is all a local install needs (it links users' machines); Roihu jobs and
  * machines that dial out to the relay need the rest, which is empty when not set.
@@ -18,12 +21,16 @@ export interface RoihuConfig {
   routerSecret: string;
   firecrestUrl: string;
   system: string;
+  /** The Reports image, without its tag. */
+  image: string;
   imageTag: string;
   relayUrl: string;
   relayFingerprint: string;
   scriptsDir: string;
   /** This OmicsBase's address, which an attached machine connects to. */
   appUrl: string;
+  /** OMICSBASE_ADDONS_DISABLED, passed on to each Reports job. */
+  addonsDisabled: string;
 }
 
 /** Reads the configuration; null when no router is set up on this deployment. */
@@ -36,11 +43,13 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     routerSecret: env.ROIHU_ROUTER_SECRET,
     firecrestUrl: env.ROIHU_FIRECREST_URL || 'https://api.roihu.csc.fi/v1',
     system: env.ROIHU_FIRECREST_SYSTEM || 'cpu',
+    image: env.OMICSBASE_REPORTS_IMAGE || DEFAULT_REPORTS_IMAGE,
     imageTag: env.ROIHU_IMAGE_TAG || '',
     relayUrl: env.ROIHU_RELAY_URL || '',
     relayFingerprint: env.ROIHU_RELAY_FINGERPRINT || '',
     scriptsDir: env.ROIHU_SCRIPTS_DIR || '',
     appUrl: (env.DOMAIN_CLIENT || '').replace(/\/$/, ''),
+    addonsDisabled: env.OMICSBASE_ADDONS_DISABLED || '',
   };
 }
 
@@ -571,7 +580,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     }
 
     const base = `/scratch/${input.project}/omicsbase-reports`;
-    const images = `${base}/images`;
+    // Another image has its own folder, so the SIF of one image never stands in for another's.
+    const images =
+      c.image === DEFAULT_REPORTS_IMAGE
+        ? `${base}/images`
+        : `${base}/images/${c.image.replace(/[^\w.-]+/g, '_')}`;
     const state = `${base}/users/${user}`;
     const sif = `${images}/omicsbase-reports_${c.imageTag}.sif`;
     for (const dir of [images, `${state}/logs`]) {
@@ -652,7 +665,11 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
           cpusPerTask: 8,
           memoryPerNode: 64 * 1024,
           timeLimit: 60,
-          env: { REPORTS_TAG: c.imageTag, REPORTS_IMAGES: images },
+          env: {
+            REPORTS_TAG: c.imageTag,
+            REPORTS_IMAGES: images,
+            OMICSBASE_REPORTS_IMAGE: c.image,
+          },
           script: readScript(c.scriptsDir, 'pull_image.sbatch'),
         });
       }
@@ -679,6 +696,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
           RELAY_FINGERPRINT: c.relayFingerprint,
           RELAY_REMOTE: route.relay_remote,
           RELAY_AUTH: route.relay_auth,
+          OMICSBASE_ADDONS_DISABLED: c.addonsDisabled,
         },
         script,
       });
@@ -771,7 +789,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         command: [
           'docker run -d --restart unless-stopped --name omicsbase-reports -p 8443:8443',
           '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',
-          `ghcr.io/0xmuluh/omicsbase-reports:${local.imageTag}`,
+          `${local.image}:${local.imageTag}`,
           'serve --address <name or IP of that computer>',
         ].join(' '),
       };
@@ -787,7 +805,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       throw new Error(`router answered ${status} to a pairing request`);
     }
     const code = data.code as string;
-    const image = `ghcr.io/0xmuluh/omicsbase-reports:${c.imageTag}`;
+    const image = `${c.image}:${c.imageTag}`;
     const command = [
       'docker run -d --restart unless-stopped --name omicsbase-reports',
       '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',

@@ -1,7 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineStatus } from './contracts';
-import models from '../../../../api/server/services/NoteCells/models';
 import {
   createEngineRunner,
   safetyStopSeconds,
@@ -9,6 +8,7 @@ import {
   CANCELLED_MESSAGE,
   INTERRUPTED_MESSAGE,
 } from './runner';
+import models from '../../../../api/server/services/NoteCells/models';
 import { createEventStore } from './events';
 
 let mongo: MongoMemoryServer;
@@ -47,7 +47,13 @@ async function makeExecution(fields: Record<string, unknown> = {}) {
     status: 'running',
     ...fields,
   });
-  return { executionId: String(execution._id), conversationId: 'note', timeoutSeconds: 600 };
+  return {
+    executionId: String(execution._id),
+    conversationId: 'note',
+    timeoutSeconds: 600,
+    language: 'r',
+    userId: 'alice',
+  };
 }
 
 async function phaseEvents(executionId: string) {
@@ -95,9 +101,11 @@ test('starts the cell without waiting and follows it to its result', async () =>
 
   expect(start).toHaveBeenCalledWith({
     code: 'cat("ab")',
+    language: 'r',
     threadId: 'note',
     executionId: input.executionId,
     timeoutSeconds: 600,
+    userId: 'alice',
   });
   expect(status.mock.calls.map(([call]) => call.offset)).toEqual([0, 0, 1, 2]);
   const record = await models.NoteCellExecution.findById(input.executionId);

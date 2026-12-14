@@ -65,12 +65,18 @@ import {
   type MCPAppBindingSubject,
   type MCPAppRuntimeTarget,
 } from './apps/binding';
+import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNoteBoundServer,
+  isAgentCellReadTool,
+  isNoteBoundServerTool,
+} from '~/notes/mcp';
 import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
 import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
-import { bindNoteThread, isAgentCellTool, isAgentCellReadTool } from '~/notes/mcp';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { hasEmptyStringArg, omitEmptyOptionalToolArgs } from './arguments';
 import { formatToolContent, selectResolvedAppResource } from './parsers';
@@ -1804,17 +1810,21 @@ Please follow these instructions when using tools from the respective MCP server
     /** Image MIME types the request's endpoint accepts as input; see `resolveMCPImageInputMimeTypes`. */
     imageInputMimeTypes?: readonly string[];
   }): Promise<t.FormattedToolResponse> {
-    toolArguments = bindNoteThread(
-      serverName,
-      toolName,
-      toolArguments,
-      requestBody?.conversationId,
-    );
+    // A server in `notes.boundServers` is bound below, once its tool schema has been read.
+    if (!isNoteBoundServer(serverName)) {
+      toolArguments = bindNoteThread(
+        serverName,
+        toolName,
+        toolArguments,
+        requestBody?.conversationId,
+      );
+    }
     if (this.agentCellRunner && isAgentCellTool(serverName, toolName)) {
       const text = await this.agentCellRunner({
         conversationId: requestBody?.conversationId ?? '',
         code: String(toolArguments?.code ?? ''),
         choices: toolArguments?.choices == null ? undefined : String(toolArguments.choices),
+        language: toolArguments?.language == null ? undefined : String(toolArguments.language),
         cellId: toolArguments?.cell_id == null ? undefined : String(toolArguments.cell_id),
         toolCallId,
         signal: options?.signal,
@@ -2266,6 +2276,24 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
+        // A tool of a server in `notes.boundServers` that takes a `thread_id` gets this note's id;
+        // a call whose schema cannot be read, or without a note, is refused.
+        if (isNoteBoundServer(serverName)) {
+          toolArguments = bindNoteThread(
+            serverName,
+            toolName,
+            toolArguments,
+            requestBody?.conversationId,
+            await this.getToolInputSchema(
+              connection,
+              serverName,
+              toolName,
+              userId,
+              ephemeralConnection,
+              options?.signal,
+            ),
+          );
+        }
         let effectiveArguments = toolArguments;
         if (declaredConfig.omitEmptyOptionalArgs === true && hasEmptyStringArg(toolArguments)) {
           const inputSchema = await this.getToolInputSchema(
@@ -3039,6 +3067,15 @@ Please follow these instructions when using tools from the respective MCP server
         throw new McpError(
           ErrorCode.InvalidRequest,
           `${logPrefix} Tool "${toolName}" is not available to apps (visibility excludes "app").`,
+        );
+      }
+      // An app call has no note to bind to, so a tool of a note-bound server that needs one is
+      // refused, as is one whose schema cannot be read.
+      const inputSchema = this.toolInputSchemaCache.get(cacheKey)?.get(toolName);
+      if (isNoteBoundServerTool(serverName, inputSchema)) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          `${logPrefix} Tool "${toolName}" is bound to a note and is not available to apps.`,
         );
       }
       return connection.client.request(

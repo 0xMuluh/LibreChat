@@ -32,7 +32,9 @@ function makeWorker({
       find: jest.fn(() => ({ select: () => ({ lean: async () => open }) })),
       updateMany: jest.fn(async () => ({ modifiedCount: 0 })),
     },
-    NoteCellRevision: { findById: jest.fn(async () => ({ content: 'plot(1)' })) },
+    NoteCellRevision: {
+      findById: jest.fn(async () => ({ content: 'plot(1)', language: 'python' })),
+    },
   };
   const worker = createExecutionWorker(
     {
@@ -46,7 +48,7 @@ function makeWorker({
   return { worker, runner, finish, appendEvent, execution, bridge, models };
 }
 
-test('copies the files, runs the cell through the runner and saves its result', async () => {
+test('copies the files, runs the cell in its language through the runner and saves its result', async () => {
   const { worker, runner, finish, appendEvent, execution, bridge } = makeWorker();
   const order: string[] = [];
   runner.setPhase.mockImplementation(async () => void order.push('phase'));
@@ -67,6 +69,8 @@ test('copies the files, runs the cell through the runner and saves its result', 
     conversationId: 'conversation-1',
     timeoutSeconds: 600,
     code: 'plot(1)',
+    language: 'python',
+    userId: 'user-1',
   });
   expect(finish).toHaveBeenCalledWith('conversation-1', 'execution-1', {
     success: true,

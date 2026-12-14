@@ -6,11 +6,13 @@ const config: RoihuConfig = {
   routerSecret: 'router-secret',
   firecrestUrl: 'https://fc/v1',
   system: 'cpu',
+  image: 'ghcr.io/0xmuluh/omicsbase-reports',
   imageTag: 'v1.41.0-roihu1',
   relayUrl: 'https://relay',
   relayFingerprint: 'fp',
   scriptsDir: '/scripts',
   appUrl: 'https://omicsbase.example',
+  addonsDisabled: '',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -31,6 +33,8 @@ function pairingCode(pairing: PairingView): string {
 function fakeWorld(
   opts: {
     imageExists?: boolean;
+    /** The image files already on Roihu, when only these exist. */
+    sifs?: string[];
     groups?: string[];
     failJobSubmit?: boolean;
     config?: RoihuConfig;
@@ -186,7 +190,7 @@ function fakeWorld(
       return reply(200, {});
     }
     if (p === '/filesystem/cpu/ops/stat') {
-      return opts.imageExists
+      return opts.imageExists || opts.sifs?.includes(u.searchParams.get('path') ?? '')
         ? reply(200, { output: {} })
         : reply(404, { message: 'no such file' });
     }
@@ -273,7 +277,10 @@ describe('createRoihuClient', () => {
       name: 'omicsbase-reports-prepare',
       account: 'project_2010578',
       memoryPerNode: 65536,
-      env: { REPORTS_IMAGES: '/scratch/project_2010578/omicsbase-reports/images' },
+      env: {
+        REPORTS_IMAGES: '/scratch/project_2010578/omicsbase-reports/images',
+        OMICSBASE_REPORTS_IMAGE: 'ghcr.io/0xmuluh/omicsbase-reports',
+      },
     });
     expect(session.body).toMatchObject({
       partition: 'interactive',
@@ -621,6 +628,56 @@ describe('createRoihuClient', () => {
         '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects ' +
         'ghcr.io/0xmuluh/omicsbase-reports:v1.41.0-roihu4 ' +
         'serve --address <name or IP of that computer>',
+    });
+  });
+
+  it('pairs machines with the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {
+    const local = roihuConfig({
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      ROIHU_IMAGE_TAG: '2026.12.13',
+      OMICSBASE_REPORTS_IMAGE: 'registry.example.org/enterprise/reports',
+    });
+    expect(local?.image).toBe('registry.example.org/enterprise/reports');
+    expect((await fakeWorld({ config: local! }).client.pair('u1')).command).toContain(
+      ' registry.example.org/enterprise/reports:2026.12.13 serve ',
+    );
+    const image = 'registry.example.org/enterprise/reports';
+    const w = fakeWorld({ config: { ...config, image } });
+    expect((await w.client.pair('u1')).image).toBe(
+      'registry.example.org/enterprise/reports:v1.41.0-roihu1',
+    );
+  });
+
+  it('passes OMICSBASE_ADDONS_DISABLED on to the Reports job', async () => {
+    const env = {
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      OMICSBASE_ADDONS_DISABLED: '1',
+    };
+    expect(roihuConfig(env)?.addonsDisabled).toBe('1');
+    const w = fakeWorld({ config: { ...config, addonsDisabled: '1' }, imageExists: true });
+    await w.client.launch('u1', R1, goodInput);
+    const [session] = Object.values(w.jobs);
+    expect(session.body.env).toMatchObject({ OMICSBASE_ADDONS_DISABLED: '1' });
+  });
+
+  it('has the Roihu prepare job pull the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {
+    const image = 'registry.example.org/enterprise/reports';
+    const images = '/scratch/project_2010578/omicsbase-reports/images';
+    const own = `${images}/registry.example.org_enterprise_reports`;
+    const w = fakeWorld({
+      config: { ...config, image },
+      sifs: [`${images}/omicsbase-reports_v1.41.0-roihu1.sif`],
+    });
+    expect((await w.client.launch('u1', R1, goodInput)).state).toBe('preparing');
+    const [prep, session] = Object.values(w.jobs);
+    expect(prep.body).toMatchObject({
+      name: 'omicsbase-reports-prepare',
+      env: { REPORTS_TAG: 'v1.41.0-roihu1', REPORTS_IMAGES: own, OMICSBASE_REPORTS_IMAGE: image },
+    });
+    expect(session.body.env).toMatchObject({
+      REPORTS_IMAGE: `${own}/omicsbase-reports_v1.41.0-roihu1.sif`,
     });
   });
 });

@@ -147,6 +147,37 @@ describe('note routes: creating a cell', () => {
 
     expect(res.body.code).toBeUndefined();
   });
+
+  it('creates the cell in the language the page names', async () => {
+    mockNoteCells.findOrCreateCell.mockResolvedValue({ id: 'c1' });
+
+    await request(app)
+      .post('/api/notes/convo-b/cells')
+      .send({ content: 'x = 1', language: 'python' })
+      .expect(201);
+
+    expect(mockNoteCells.findOrCreateCell).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: 'x = 1', language: 'python' }),
+      expect.any(Function),
+    );
+  });
+
+  it("leaves a revision's language to the cell when the page names none", async () => {
+    mockNoteCells.appendRevision.mockResolvedValue({ id: 'r3' });
+
+    await request(app)
+      .post('/api/notes/convo-b/cells/c1/revisions')
+      .send({ content: 'x = 2' })
+      .expect(201);
+
+    expect(mockNoteCells.appendRevision).toHaveBeenCalledWith({
+      conversationId: 'convo-b',
+      userId: 'owner',
+      cellId: 'c1',
+      content: 'x = 2',
+      language: undefined,
+    });
+  });
 });
 
 describe('note routes: an add-on write guard', () => {

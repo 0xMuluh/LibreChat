@@ -59,6 +59,7 @@ const {
   configureMessageFilterRegexValidator,
   configureFileConfigRegexEngine,
   configureAgentEventRuntime,
+  setNotesConfig,
   rejectClusteredAgentEvents,
   GenerationJobManager,
   createAgentEventTerminalHandler,
@@ -604,6 +605,8 @@ if (cluster.isMaster) {
       getBudgetMs: clusterShutdownBudgetMs,
     });
     configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
+    /** Before requests arrive: note cells and the MCP servers read `notes` from librechat.yaml. */
+    setNotesConfig(appConfig.notes);
     const toolApproval = appConfig?.endpoints?.agents?.toolApproval;
     await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
       basePath: path.resolve(__dirname, '../..'),

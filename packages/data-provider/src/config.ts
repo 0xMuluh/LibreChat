@@ -5783,6 +5783,22 @@ export const chatProjectsConfigSchema = z
 
 export type TChatProjectsConfig = z.infer<typeof chatProjectsConfigSchema>;
 
+/** OmicsBase notes. */
+export const notesConfigSchema = z
+  .object({
+    /** Languages a cell may be written in; the agent's cell tool offers a choice when there are
+     *  more than R. The engine runs a language only when an executor is registered for it. */
+    languages: z.array(z.string().min(1)).min(1).default(['r']),
+    /** MCP servers whose tools act on the note they are called from: a tool with a `thread_id`
+     *  input always gets the note's id, whatever the model sends, and a call whose input schema
+     *  cannot be read, or that has no note, is refused. */
+    boundServers: z.array(z.string().min(1)).default([]),
+  })
+  .strict()
+  .prefault({});
+
+export type TNotesConfig = z.infer<typeof notesConfigSchema>;
+
 /** Whether Chat Projects take reference files on this deployment (`files.enabled`, `maxFiles`). */
 export function projectFilesEnabled(
   config: Partial<Pick<TChatProjectsConfig, 'files' | 'maxFiles'>> | undefined,
@@ -6014,6 +6030,7 @@ export const configSchema = z.object({
   configCache: localCacheLimits.optional(),
   authorOrderCache: localCacheLimits.optional(),
   projects: chatProjectsConfigSchema,
+  notes: notesConfigSchema,
   ocr: ocrSchema.optional(),
   webSearch: webSearchSchema.optional(),
   meiliRetention: meiliRetentionSchema.optional(),

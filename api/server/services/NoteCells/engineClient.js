@@ -85,15 +85,24 @@ async function checkEngineHealth() {
  * Start a cell on the engine (server-side only). Returns at once with
  * `{execution_id, phase}`; the run is followed with getExecutionStatus.
  */
-async function startExecution({ code, threadId, executionId, timeoutSeconds = 600 }) {
+async function startExecution({
+  code,
+  language,
+  threadId,
+  executionId,
+  timeoutSeconds = 600,
+  userId,
+}) {
   const response = await engineFetch(`${ENGINE_URL}/api/execute`, {
     method: 'POST',
     headers: engineHeaders(),
     body: JSON.stringify({
       code,
+      language,
       thread_id: threadId,
       execution_id: executionId,
       timeout_seconds: timeoutSeconds,
+      user_id: userId,
       wait: false,
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -189,15 +198,16 @@ async function noteDataFileOwner(threadId, filename, fileId) {
 }
 
 /**
- * Upload a file into the note's data/ folder on the engine as the upload `fileId`. A copy
- * already there is kept; null when the name holds another upload's bytes.
+ * Upload a file into the note's data/ folder on the engine as the upload `fileId` of the user
+ * `userId`. A copy already there is kept; null when the name holds another upload's bytes.
  */
-async function uploadNoteDataFile(threadId, filename, sourcePath, fileId) {
+async function uploadNoteDataFile(threadId, filename, sourcePath, fileId, userId) {
   const response = await engineFetch(noteFileUrl(threadId, filename), {
     method: 'PUT',
     headers: {
       'X-Internal-Secret': INTERNAL_SECRET,
       'X-File-Id': fileId,
+      'X-User-Id': userId,
       'Content-Type': 'application/octet-stream',
     },
     body: fs.createReadStream(sourcePath),

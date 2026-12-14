@@ -157,7 +157,6 @@ export const noteCellsApi = {
   appendRevision: (conversationId: string, cellId: string, content: string) =>
     request.post(`${base(conversationId)}/cells/${encodeURIComponent(cellId)}/revisions`, {
       content,
-      language: 'r',
     }) as Promise<NoteCellRevision>,
 
   execute: (conversationId: string, cellId: string, revisionId?: string) =>

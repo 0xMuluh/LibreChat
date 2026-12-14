@@ -122,12 +122,15 @@ export interface CellInput {
   messageId?: string | null;
   blockKey?: string | null;
   position?: number;
+  /** The cell's language; R when not given. */
+  language?: string;
 }
 export interface RevisionInput {
   conversationId: string;
   userId: string;
   cellId: string;
   content: string;
+  /** The revision's language; the cell's current one when not given. */
   language?: string;
 }
 export interface ExecutionInput {

@@ -7,6 +7,7 @@ import type {
   TCustomConfig,
   TCredentialsConfig,
   TChatProjectsConfig,
+  TNotesConfig,
   TMemoryConfig,
   EModelEndpoint,
   TVertexAIConfig,
@@ -108,6 +109,8 @@ export interface AppConfig {
   cloudfront?: CloudFrontConfig;
   /** Chat Projects limits resolved from the deployment configuration */
   projects?: TChatProjectsConfig;
+  /** OmicsBase notes: cell languages and note-bound MCP servers */
+  notes?: TNotesConfig;
   /** Registration configurations */
   twoFactor?: TCustomConfig['twoFactor'];
   registration?: TCustomConfig['registration'];

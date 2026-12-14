@@ -20,6 +20,7 @@ import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
+import { withCellLanguage } from '~/notes/mcp';
 import { isToolHiddenFromModel } from './apps';
 
 type DynamicStructuredToolFields = ConstructorParameters<typeof DynamicStructuredTool>[0];
@@ -175,7 +176,11 @@ export function formatMCPServerTools(
         name,
         description: tool.description ?? '',
         parameters: tool.inputSchema
-          ? (normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)) as JsonSchemaType)
+          ? (withCellLanguage(
+              serverName,
+              tool.name,
+              normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)),
+            ) as JsonSchemaType)
           : ({ type: 'object', properties: {} } as JsonSchemaType),
       },
     };

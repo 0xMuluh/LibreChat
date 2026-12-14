@@ -259,7 +259,7 @@ function resolveSourcePath(file, userId) {
  * free or already holds this upload. The engine records which upload stored each name, so a
  * copy of another file is never taken for this one, also when two uploads arrive at once.
  */
-async function claimDataName(conversationId, filename, sourcePath, fileId) {
+async function claimDataName(conversationId, filename, sourcePath, fileId, userId) {
   const ext = path.extname(filename);
   const stem = filename.slice(0, filename.length - ext.length);
   for (let n = 1; ; n++) {
@@ -269,7 +269,7 @@ async function claimDataName(conversationId, filename, sourcePath, fileId) {
       return { name };
     }
     if (owner !== 'other') {
-      const stored = await uploadNoteDataFile(conversationId, name, sourcePath, fileId);
+      const stored = await uploadNoteDataFile(conversationId, name, sourcePath, fileId, userId);
       if (stored) {
         logger.info(`[noteDataBridge] Uploaded ${name} -> projects/${conversationId}/data/${name}`);
         return { name, bytes: stored.bytes };
@@ -308,7 +308,13 @@ async function bridgeFileToThread({ conversationId, userId, file, strict = false
   }
 
   try {
-    const { name, bytes } = await claimDataName(conversationId, filename, sourcePath, file.file_id);
+    const { name, bytes } = await claimDataName(
+      conversationId,
+      filename,
+      sourcePath,
+      file.file_id,
+      userId,
+    );
     if (name !== filename) {
       await getDb().updateFile({ file_id: file.file_id, filename: name });
       file.filename = name;
