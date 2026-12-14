@@ -1,4 +1,4 @@
-import { SystemCapabilities, isValidCapability } from './capabilities';
+import { SystemCapabilities, isValidCapability, registerExtensionCapability } from './capabilities';
 
 describe('isValidCapability', () => {
   it.each(Object.values(SystemCapabilities))('accepts base capability: %s', (cap) => {
@@ -34,5 +34,12 @@ describe('isValidCapability', () => {
     'read:configs:end points',
   ])('rejects invalid capability: "%s"', (cap) => {
     expect(isValidCapability(cap)).toBe(false);
+  });
+
+  it('accepts an add-on capability only once it is registered', () => {
+    expect(isValidCapability('ext:signoff:review')).toBe(false);
+    registerExtensionCapability('ext:signoff:review');
+    expect(isValidCapability('ext:signoff:review')).toBe(true);
+    expect(isValidCapability('ext:signoff:approve')).toBe(false);
   });
 });

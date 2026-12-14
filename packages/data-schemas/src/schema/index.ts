@@ -29,6 +29,7 @@ export { default as skillSyncStatusSchema } from './skillSyncStatus';
 export { default as tokenSchema } from './token';
 export { default as toolCallSchema } from './toolCall';
 export { default as transactionSchema } from './transaction';
+export type { ITransaction } from './transaction';
 export { default as userSchema } from './user';
 export { default as memorySchema, isValidMemoryKey } from './memory';
 export { default as toolFavoriteSchema } from './favorite';

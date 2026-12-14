@@ -36,6 +36,7 @@ const {
   getOpenIDRequiredRoleSource,
   getLibreChatRolesForOpenIdSync,
   DEFAULT_OAUTH_TOKEN_TTL_SECONDS,
+  runAfterSignIn,
 } = require('@librechat/api');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { resizeAvatar } = require('~/server/services/Files/images/avatar');
@@ -864,6 +865,9 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
     source: 'openid_login',
     tenantId: user.tenantId,
   });
+
+  /** The token claims merged with the provider's userinfo, where group claims live. */
+  await runAfterSignIn({ user, provider: 'openid', profile: userinfo });
 
   logger.info(`[openidStrategy] login success for user: ${user._id}`);
 

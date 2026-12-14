@@ -21,7 +21,7 @@ import { parsePagination } from './pagination';
 
 type GroupListFilter = Pick<GroupFilterOptions, 'source' | 'search'>;
 
-const VALID_GROUP_SOURCES: ReadonlySet<string> = new Set(['local', 'entra']);
+const VALID_GROUP_SOURCES: ReadonlySet<string> = new Set(['local', 'entra', 'extension']);
 const MAX_CREATE_MEMBER_IDS = 500;
 /** Member ids per audit entry, so group creation writes a few ordered entries. */
 const AUDIT_MEMBER_CHUNK = 100;
@@ -158,7 +158,7 @@ export function createAdminGroupsHandlers(deps: AdminGroupsDeps): {
       const { search, source } = req.query as { search?: string; source?: string };
       const filter: GroupListFilter = {};
       if (source && VALID_GROUP_SOURCES.has(source)) {
-        filter.source = source as IGroup['source'];
+        filter.source = source as GroupListFilter['source'];
       }
       if (search && search.length > MAX_SEARCH_LENGTH) {
         return res

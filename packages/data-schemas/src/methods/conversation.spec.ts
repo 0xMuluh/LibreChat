@@ -4921,6 +4921,58 @@ describe('Conversation Operations', () => {
     });
   });
 
+  describe('listing what a bulk write touches', () => {
+    const thread = (conversationId: string, parentConversationId: string, depth: number) => ({
+      conversationId,
+      user: 'user123',
+      endpoint: EModelEndpoint.agents,
+      subagentThread: {
+        rootConversationId: 'root',
+        parentConversationId,
+        parentMessageId: 'parent-message',
+        parentToolCallId: 'parent-tool-call',
+        subagentType: 'agent-child',
+        subagentKind: 'agent' as const,
+        depth,
+      },
+    });
+
+    beforeEach(async () => {
+      await Conversation.create([
+        { conversationId: 'root', user: 'user123', endpoint: EModelEndpoint.agents },
+        thread('child', 'root', 1),
+        thread('grandchild', 'child', 2),
+        {
+          conversationId: 'archived',
+          user: 'user123',
+          endpoint: EModelEndpoint.openAI,
+          isArchived: true,
+        },
+        { conversationId: 'other', user: 'user456', endpoint: EModelEndpoint.openAI },
+      ]);
+    });
+
+    it('lists a deleted conversation with every subagent thread under it', async () => {
+      const ids = await methods.listConversationsToDelete('user123', { conversationId: 'root' });
+
+      expect(ids.sort()).toEqual(['child', 'grandchild', 'root']);
+      const { conversationIds } = await deleteConvos('user123', { conversationId: 'root' });
+      expect([...conversationIds].sort()).toEqual(ids);
+    });
+
+    it("lists only the user's own conversations for a delete of all", async () => {
+      const ids = await methods.listConversationsToDelete('user123', {});
+
+      expect(ids.sort()).toEqual(['archived', 'child', 'grandchild', 'root']);
+    });
+
+    it('lists the chats archiving all would archive', async () => {
+      expect(await methods.listConversationsToArchive('user123')).toEqual(['root']);
+      const { archivedCount } = await archiveAllConvos('user123');
+      expect(archivedCount).toBe(1);
+    });
+  });
+
   describe('archiveAllConvos', () => {
     it('defines an index for the user-scoped ObjectId batch scan', () => {
       const indexFields = Conversation.schema.indexes().map(([fields]) => fields);

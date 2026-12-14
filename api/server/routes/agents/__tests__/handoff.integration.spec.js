@@ -563,3 +563,78 @@ it('admits one simultaneous confirmation and leaves inherited runtime behind', a
   expect(copy).not.toHaveProperty('agentEventActorEpoch');
   expect(copy).not.toHaveProperty('subagentThread');
 });
+
+describe('add-on hooks', () => {
+  /** What the stand-in add-on refuses; each test sets it and the next one starts clear. */
+  const refusals = { fork: null, run: null };
+  const admission = jest.fn(() =>
+    refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
+  );
+
+  beforeAll(async () => {
+    process.env.OMICSBASE_ADDONS = 'budgets';
+    await require('@librechat/api').loadAddons({
+      app: express(),
+      getAppConfig: jest.fn(),
+      models: mongoose.models,
+      mongoose,
+      recordAuditEntry: jest.fn(),
+      requireJwtAuth: (_req, _res, next) => next(),
+      load: () => ({
+        register(ctx) {
+          ctx.guards.beforeConversationWrite(({ kind }) =>
+            refusals.fork && kind === 'convo.fork'
+              ? { allowed: false, reason: refusals.fork }
+              : { allowed: true },
+          );
+          ctx.spend.beforeRun(admission);
+        },
+      }),
+    });
+    delete process.env.OMICSBASE_ADDONS;
+  });
+
+  afterEach(() => {
+    refusals.fork = null;
+    refusals.run = null;
+  });
+
+  it('refuses a proposal to copy a conversation the add-on refuses', async () => {
+    const { conversationId, root, anchor } = await seedSource();
+    refusals.fork = 'The note is signed off';
+
+    const res = await post(`${base}/proposals`, {
+      conversationId,
+      anchor,
+      lineage: [root, anchor],
+      targetAgent: agentId,
+      input: text,
+    });
+
+    expect(res.status).toBe(423);
+    expect(res.body).toEqual({ error: 'The note is signed off' });
+  });
+
+  it("gives another user's proposal the core's answer without asking the add-on", async () => {
+    const { conversationId, root, anchor } = await seedSource();
+    refusals.fork = 'The note is signed off';
+
+    const res = await post(
+      `${base}/proposals`,
+      { conversationId, anchor, lineage: [root, anchor], targetAgent: agentId, input: text },
+      other,
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ code: 'HANDOFF_DENIED' });
+  });
+
+  it("answers 402 with the reason when the add-on refuses the run of the agent's model", async () => {
+    const { id } = await seed();
+    refusals.run = 'Group budget spent';
+
+    await post(path, { id, input: text }).expect(402, { error: 'Group budget spent' });
+    expect(admission).toHaveBeenCalledWith(expect.objectContaining({ model, endpoint: 'agents' }));
+    expect(providerRoutes).toHaveLength(0);
+  });
+});

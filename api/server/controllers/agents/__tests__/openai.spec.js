@@ -289,6 +289,8 @@ jest.mock('@librechat/api', () => ({
     .fn()
     .mockReturnValue({ request: { model: 'agent-123', messages: [], stream: false } }),
   assertAgentModelAllowed: jest.fn().mockResolvedValue(undefined),
+  refuseConversationWrite: jest.fn().mockResolvedValue(false),
+  refuseRun: jest.fn().mockResolvedValue(false),
   initializeAgent: jest.fn().mockResolvedValue({
     id: 'agent-123',
     model: 'gpt-4',
@@ -2036,6 +2038,62 @@ describe('OpenAIChatCompletionController', () => {
       await OpenAIChatCompletionController(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
       expect(createErrorResponse.mock.calls.at(-1)[1]).toBe('server_error');
+    });
+  });
+
+  describe('add-on write guard', () => {
+    it('answers a refusal of the continued conversation and starts no run', async () => {
+      const api = require('@librechat/api');
+      const { getConvo } = require('~/models');
+      api.validateRequest.mockReturnValueOnce({
+        request: {
+          model: 'agent-123',
+          messages: [],
+          stream: false,
+          conversation_id: 'signed',
+        },
+      });
+      getConvo.mockResolvedValueOnce({ conversationId: 'signed', user: 'user-123' });
+      api.refuseConversationWrite.mockImplementationOnce(async (_req, response) => {
+        response.status(423).json({ error: 'The note is signed off' });
+        return true;
+      });
+
+      await OpenAIChatCompletionController(req, res);
+
+      expect(api.refuseConversationWrite).toHaveBeenCalledWith(
+        req,
+        res,
+        'signed',
+        'message.create',
+      );
+      expect(res.status).toHaveBeenCalledWith(423);
+      expect(api.refuseRun).not.toHaveBeenCalled();
+      expect(api.initializeAgent).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about a new conversation', async () => {
+      const { refuseConversationWrite } = require('@librechat/api');
+      await OpenAIChatCompletionController(req, res);
+      expect(refuseConversationWrite).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('add-on run admission', () => {
+    it("passes the agent's model and the conversation, and a refusal starts no run", async () => {
+      const api = require('@librechat/api');
+      const { getAgent } = require('~/models');
+      getAgent.mockResolvedValueOnce({ id: 'agent-123', provider: 'openAI', model: 'gpt-4o' });
+      api.refuseRun.mockResolvedValueOnce(true);
+
+      await OpenAIChatCompletionController(req, res);
+
+      expect(api.refuseRun).toHaveBeenCalledWith(req, res, {
+        conversationId: expect.any(String),
+        model: 'gpt-4o',
+        endpoint: 'agents',
+      });
+      expect(api.initializeAgent).not.toHaveBeenCalled();
     });
   });
 

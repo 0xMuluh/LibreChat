@@ -1,0 +1,299 @@
+import express from 'express';
+import request from 'supertest';
+import { logger, isValidCapability } from '@librechat/data-schemas';
+import type { RequestHandler } from 'express';
+import type { AddonContext, AddonCore } from './loader';
+import { loadAddons } from './loader';
+import { hooks } from './registry';
+
+const env = { ...process.env };
+
+/** Lets through only requests that carry a token, as the core's JWT auth does. */
+const requireJwtAuth: RequestHandler = (req, res, next) => {
+  if (req.headers.authorization) {
+    next();
+  } else {
+    res.sendStatus(401);
+  }
+};
+
+function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {}) {
+  const app = express();
+  jest.spyOn(app, 'use');
+  return {
+    app,
+    getAppConfig: jest.fn(),
+    models: {},
+    mongoose: {},
+    recordAuditEntry: jest.fn(async () => null),
+    purgeAuditLogEntries: jest.fn(async () => ({ deletedCount: 3 })),
+    requireJwtAuth,
+    readArtifact: jest.fn(),
+    holdConversationRetention: jest.fn(),
+    load: jest.fn((name: string) => {
+      if (!(name in addons)) {
+        throw new Error(`Cannot find module '${name}'`);
+      }
+      return addons[name];
+    }),
+    ...overrides,
+  } as AddonCore & {
+    load: jest.Mock;
+    recordAuditEntry: jest.Mock;
+    purgeAuditLogEntries: jest.Mock;
+  };
+}
+
+beforeEach(() => {
+  jest.spyOn(logger, 'error').mockImplementation(() => logger);
+  jest.spyOn(logger, 'info').mockImplementation(() => logger);
+});
+
+afterEach(() => {
+  process.env = { ...env };
+  for (const list of Object.values(hooks)) {
+    list.length = 0;
+  }
+  jest.restoreAllMocks();
+});
+
+test('without OMICSBASE_ADDONS nothing is loaded, mounted or logged', async () => {
+  delete process.env.OMICSBASE_ADDONS;
+  const server = core({});
+
+  await loadAddons(server);
+
+  expect(server.load).not.toHaveBeenCalled();
+  expect(server.app.use).not.toHaveBeenCalled();
+  expect(logger.info).not.toHaveBeenCalled();
+  expect(logger.error).not.toHaveBeenCalled();
+  expect(Object.values(hooks).every((list) => list.length === 0)).toBe(true);
+});
+
+test('OMICSBASE_ADDONS_DISABLED=1 loads none', async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff';
+  process.env.OMICSBASE_ADDONS_DISABLED = '1';
+  const register = jest.fn();
+  const server = core({ signoff: { register } });
+
+  await loadAddons(server);
+
+  expect(server.load).not.toHaveBeenCalled();
+  expect(register).not.toHaveBeenCalled();
+});
+
+test('awaits register(ctx) and mounts its router at /api/addons/<name> behind JWT', async () => {
+  process.env.OMICSBASE_ADDONS = ' signoff , ';
+  const guard = jest.fn(() => ({ allowed: true as const }));
+  const server = core({
+    signoff: {
+      register: async (ctx: AddonContext) => {
+        await new Promise((resolve) => setImmediate(resolve));
+        ctx.router.get('/status', (_req, res) => {
+          res.json({ name: ctx.name });
+        });
+        ctx.guards.beforeConversationWrite(guard);
+      },
+    },
+  });
+
+  await loadAddons(server);
+
+  expect(server.load).toHaveBeenCalledWith('signoff');
+  expect(hooks.writeGuards).toEqual([{ name: 'signoff', fn: guard }]);
+  await request(server.app).get('/api/addons/signoff/status').expect(401);
+  await request(server.app)
+    .get('/api/addons/signoff/status')
+    .set('Authorization', 'Bearer t')
+    .expect(200, { name: 'signoff' });
+});
+
+test('a failing add-on does not stop startup, and what it registered is dropped', async () => {
+  process.env.OMICSBASE_ADDONS = 'missing,throws,no-register,works';
+  const works = jest.fn();
+  const server = core({
+    throws: {
+      register: (ctx: AddonContext) => {
+        ctx.guards.beforeConversationWrite(() => ({ allowed: false, reason: 'x' }));
+        ctx.capabilities.register('review');
+        throw new Error('bad config');
+      },
+    },
+    'no-register': {},
+    works: { register: works },
+  });
+
+  await expect(loadAddons(server)).resolves.toBeUndefined();
+
+  expect(works).toHaveBeenCalledTimes(1);
+  expect(hooks.writeGuards).toHaveLength(0);
+  expect(isValidCapability('ext:throws:review')).toBe(false);
+  for (const name of ['missing', 'throws', 'no-register']) {
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(name), expect.any(Error));
+  }
+  expect(server.app.use).toHaveBeenCalledTimes(1);
+  expect(server.app.use).toHaveBeenCalledWith(
+    '/api/addons/works',
+    requireJwtAuth,
+    expect.any(Function),
+  );
+});
+
+test('the name is the exported name, else the last path segment without extension', async () => {
+  process.env.OMICSBASE_ADDONS = '@omicsbase/enterprise-librechat,/opt/addons/signoff.js';
+  const names: string[] = [];
+  const register = (ctx: AddonContext) => void names.push(ctx.name);
+  const server = core({
+    '@omicsbase/enterprise-librechat': { name: 'enterprise', register },
+    '/opt/addons/signoff.js': { register },
+  });
+
+  await loadAddons(server);
+
+  expect(names).toEqual(['enterprise', 'signoff']);
+  expect(server.app.use).toHaveBeenCalledWith(
+    '/api/addons/enterprise',
+    requireJwtAuth,
+    expect.any(Function),
+  );
+  expect(server.app.use).toHaveBeenCalledWith(
+    '/api/addons/signoff',
+    requireJwtAuth,
+    expect.any(Function),
+  );
+});
+
+test('an add-on with an invalid name is not loaded', async () => {
+  process.env.OMICSBASE_ADDONS = 'Sign_Off,exported';
+  const register = jest.fn();
+  const server = core({ Sign_Off: { register }, exported: { name: 'x'.repeat(33), register } });
+
+  await loadAddons(server);
+
+  expect(register).not.toHaveBeenCalled();
+  expect(server.app.use).not.toHaveBeenCalled();
+  expect(logger.error).toHaveBeenCalledTimes(2);
+});
+
+test('a second add-on with the same name is not loaded and an error is logged', async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff,./other/signoff.js';
+  const first = jest.fn((ctx: AddonContext) => {
+    ctx.guards.beforeConversationWrite(() => ({ allowed: true }));
+  });
+  const second = jest.fn();
+  const server = core({ signoff: { register: first }, './other/signoff.js': { register: second } });
+
+  await loadAddons(server);
+
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).not.toHaveBeenCalled();
+  expect(hooks.writeGuards).toHaveLength(1);
+  expect(server.app.use).toHaveBeenCalledTimes(1);
+  expect(logger.error).toHaveBeenCalledWith(
+    expect.stringContaining('./other/signoff.js'),
+    expect.objectContaining({ message: expect.stringContaining('already loaded') }),
+  );
+});
+
+test('the context registers every hook kind under the add-on name', async () => {
+  process.env.OMICSBASE_ADDONS = 'enterprise';
+  const fn = jest.fn();
+  let capability = '';
+  const server = core({
+    enterprise: {
+      register: (ctx: AddonContext) => {
+        ctx.notes.onEvent(fn);
+        ctx.spend.beforeRun(fn);
+        ctx.spend.afterTransaction(fn);
+        ctx.audit.addSink(fn);
+        ctx.auth.afterSignIn(fn);
+        capability = ctx.capabilities.register('signoff');
+        expect(isValidCapability(capability)).toBe(false);
+        expect(ctx.notes.readArtifact).toBe(server.readArtifact);
+        expect(ctx.models).toBe(server.models);
+        expect(ctx.mongoose).toBe(server.mongoose);
+        expect(ctx.getAppConfig).toBe(server.getAppConfig);
+        expect(ctx.app).toBe(server.app);
+        expect(ctx.logger).toBe(logger);
+      },
+    },
+  });
+
+  await loadAddons(server);
+
+  const entry = [{ name: 'enterprise', fn }];
+  expect(hooks.noteEvents).toEqual(entry);
+  expect(hooks.runAdmissions).toEqual(entry);
+  expect(hooks.transactionListeners).toEqual(entry);
+  expect(hooks.auditSinks).toEqual(entry);
+  expect(hooks.signInHandlers).toEqual(entry);
+  expect(capability).toBe('ext:enterprise:signoff');
+  expect(isValidCapability('ext:enterprise:signoff')).toBe(true);
+});
+
+test("audit.record writes only the add-on's own actions, in the extension category", async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff';
+  let ctx: AddonContext | undefined;
+  const server = core({ signoff: { register: (c: AddonContext) => void (ctx = c) } });
+  await loadAddons(server);
+  const entry = {
+    actor: { type: 'user' as const, id: 'alice', name: 'Alice' },
+    target: { type: 'conversation', id: 'c1' },
+  };
+
+  await ctx!.audit.record({ ...entry, action: 'ext.signoff.signed' });
+  await expect(ctx!.audit.record({ ...entry, action: 'ext.other.signed' })).rejects.toThrow(
+    'ext.signoff.',
+  );
+  await expect(ctx!.audit.record({ ...entry, action: 'grant.assigned' })).rejects.toThrow();
+
+  expect(server.recordAuditEntry).toHaveBeenCalledTimes(1);
+  expect(server.recordAuditEntry).toHaveBeenCalledWith({
+    ...entry,
+    action: 'ext.signoff.signed',
+    category: 'extension',
+  });
+});
+
+test('audit.purge confirms a platform purge and returns the number removed', async () => {
+  process.env.OMICSBASE_ADDONS = 'retention';
+  let ctx: AddonContext | undefined;
+  const server = core({ retention: { register: (c: AddonContext) => void (ctx = c) } });
+  await loadAddons(server);
+  const before = new Date('2026-01-01T00:00:00Z');
+
+  await expect(ctx!.audit.purge({ before })).resolves.toBe(3);
+
+  expect(server.purgeAuditLogEntries).toHaveBeenCalledWith(undefined, { before, confirm: true });
+});
+
+/** A mongoose-style query whose `select(...).lean()` resolves `doc`. */
+const found = (doc: unknown) => ({ select: () => ({ lean: async () => doc }) });
+
+test('notes.holdRetention holds as is and releases with the owner config', async () => {
+  process.env.OMICSBASE_ADDONS = 'signoff';
+  let ctx: AddonContext | undefined;
+  const interfaceConfig = { retentionMode: 'all' };
+  const Conversation = { findOne: jest.fn(() => found({ user: 'u1', tenantId: 't1' })) };
+  const User = { findById: jest.fn(() => found({ role: 'USER' })) };
+  const server = core(
+    { signoff: { register: (c: AddonContext) => void (ctx = c) } },
+    {
+      models: { Conversation, User } as unknown as AddonCore['models'],
+      getAppConfig: jest.fn(async () => ({ interfaceConfig }) as never),
+    },
+  );
+  await loadAddons(server);
+
+  await ctx!.notes.holdRetention('c1', true);
+  expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', true);
+  expect(Conversation.findOne).not.toHaveBeenCalled();
+
+  await ctx!.notes.holdRetention('c1', false);
+  expect(Conversation.findOne).toHaveBeenCalledWith({ conversationId: 'c1' });
+  expect(User.findById).toHaveBeenCalledWith('u1');
+  expect(server.getAppConfig).toHaveBeenCalledWith(
+    expect.objectContaining({ userId: 'u1', role: 'USER', tenantId: 't1' }),
+  );
+  expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', false, interfaceConfig);
+});

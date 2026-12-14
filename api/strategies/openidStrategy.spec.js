@@ -99,6 +99,7 @@ jest.mock('@librechat/api', () => {
         : params;
     }),
     resolveAppConfigForUser: jest.fn(async (_getAppConfig, _user) => ({})),
+    runAfterSignIn: jest.fn(async () => undefined),
   };
 });
 jest.mock('~/models', () => ({
@@ -444,6 +445,20 @@ describe('setupOpenId', () => {
       }),
       { enabled: false },
     );
+  });
+
+  it('passes the user and the claims with userinfo to add-on sign-in handlers', async () => {
+    const { runAfterSignIn } = require('@librechat/api');
+    require('openid-client').fetchUserInfo.mockResolvedValueOnce({ groups: ['lab-a'] });
+
+    const { user } = await validate(tokenset);
+
+    expect(runAfterSignIn).toHaveBeenCalledTimes(1);
+    expect(runAfterSignIn).toHaveBeenCalledWith({
+      user: expect.objectContaining({ _id: user._id, email: user.email }),
+      provider: 'openid',
+      profile: { ...tokenset.claims(), groups: ['lab-a'] },
+    });
   });
 
   it('should use username as username when preferred_username claim is missing', async () => {

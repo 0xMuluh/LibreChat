@@ -280,6 +280,26 @@ describe('DELETE /:conversationId/:messageId – route handler', () => {
     expect(deleteMessage).not.toHaveBeenCalled();
   });
 
+  it('asks the add-on write guard, and a refusal deletes nothing', async () => {
+    const { refuseConversationWrite } = require('@librechat/api');
+    refuseConversationWrite.mockImplementationOnce(async (_req, res) => {
+      res.status(423).json({ error: 'The note is signed off' });
+      return true;
+    });
+
+    const response = await request(app).delete('/api/messages/convo-1/msg-owned');
+
+    expect(response.status).toBe(423);
+    expect(response.body).toEqual({ error: 'The note is signed off' });
+    expect(refuseConversationWrite).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'convo-1',
+      'message.delete',
+    );
+    expect(deleteMessage).not.toHaveBeenCalled();
+  });
+
   it('should return 500 when deleteMessage throws', async () => {
     deleteMessage.mockRejectedValue(new Error('DB failure'));
 

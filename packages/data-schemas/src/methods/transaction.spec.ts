@@ -2073,3 +2073,63 @@ describe('initializeNullBalance admission CAS', () => {
     expect((await Balance.findById(second).lean())?.tokenCredits).toBeNull();
   });
 });
+
+describe('Transaction listener', () => {
+  const onTransaction = jest.fn();
+  let listened: ReturnType<typeof createTransactionMethods>;
+
+  beforeAll(() => {
+    listened = createTransactionMethods(mongoose, {
+      getMultiplier,
+      getCacheMultiplier,
+      onTransaction,
+    });
+  });
+  beforeEach(() => onTransaction.mockClear());
+
+  const txData = (user: mongoose.Types.ObjectId): TxData => ({
+    user,
+    conversationId: 'listened-conversation',
+    model: 'gpt-3.5-turbo',
+    context: 'test',
+    endpointTokenConfig: null,
+    rawAmount: -100,
+    tokenType: 'prompt',
+  });
+
+  test('is told of a transaction once it is written', async () => {
+    const user = new mongoose.Types.ObjectId();
+    await listened.createTransaction(txData(user));
+
+    expect(onTransaction).toHaveBeenCalledTimes(1);
+    const [written] = onTransaction.mock.calls[0];
+    expect(written.user.toString()).toBe(user.toString());
+    expect(await Transaction.exists({ _id: written._id })).toBeTruthy();
+  });
+
+  test('is told of a structured transaction once it is written', async () => {
+    const user = new mongoose.Types.ObjectId();
+    await listened.createStructuredTransaction({ ...txData(user), inputTokens: -10 });
+
+    expect(onTransaction).toHaveBeenCalledTimes(1);
+    expect(onTransaction.mock.calls[0][0].conversationId).toBe('listened-conversation');
+  });
+
+  test('is told of each transaction of a bulk insert', async () => {
+    const user = new mongoose.Types.ObjectId();
+    const doc = { user: user.toString(), tokenType: 'completion', model: 'm', rawAmount: -5 };
+    await listened.bulkInsertTransactions([
+      { ...doc, conversationId: 'a' },
+      { ...doc, conversationId: 'b' },
+    ]);
+
+    expect(onTransaction.mock.calls.map(([written]) => written.conversationId)).toEqual(['a', 'b']);
+  });
+
+  test('is not told of a transaction the config keeps from being written', async () => {
+    const user = new mongoose.Types.ObjectId();
+    await listened.createTransaction({ ...txData(user), transactions: { enabled: false } });
+
+    expect(onTransaction).not.toHaveBeenCalled();
+  });
+});

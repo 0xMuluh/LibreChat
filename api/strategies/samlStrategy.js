@@ -25,6 +25,7 @@ const {
   createSamlRelayBinding,
   withSamlRequestCorrelation,
   TRANSIENT_SAML_NAME_ID_FORMAT,
+  runAfterSignIn,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
@@ -381,6 +382,8 @@ function createSamlCallback(existingUsersOnly = false) {
           user = await updateUser(user._id, user);
         }
       }
+
+      await runAfterSignIn({ user, provider: 'saml', profile });
 
       logger.info(`[samlStrategy] Login success for user: ${user._id}`);
 

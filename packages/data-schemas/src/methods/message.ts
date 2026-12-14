@@ -48,6 +48,7 @@ import { tenantStorage } from '~/config/tenantContext';
 import { fixedScheduleClaim } from './fixedSchedule';
 import { referencedFileIds } from './fileReferences';
 import { createAclEntryMethods } from './aclEntry';
+import { isRetentionHeld } from './retentionHold';
 import { historyLeaseKey } from '~/utils/lease';
 import logger from '~/config/winston';
 
@@ -1530,6 +1531,12 @@ export function createMessageMethods(
         update.isTemporary = false;
         update.expiredAt = null;
       }
+      /** A message in a chat an add-on holds gets no deadline. */
+      const held = await isRetentionHeld(mongoose, conversationId, deps.saveSession);
+      if (held) {
+        delete update.expiredAt;
+        retentionOnInsert = undefined;
+      }
 
       /** Uploads this message references are made safe before it is saved, so a file sweep that
        *  already read one cannot delete it afterwards. A save that names no deadline writes a row
@@ -1763,6 +1770,7 @@ export function createMessageMethods(
 
       /** Reuse the saved row's chat type when callers omit it, preserving existing deadlines. */
       if (
+        !held &&
         interfaceConfig?.retentionMode === RetentionMode.ALL &&
         interfaceConfig.generalChatRetention !== undefined &&
         typeof isTemporary !== 'boolean' &&

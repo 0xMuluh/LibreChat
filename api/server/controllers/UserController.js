@@ -32,6 +32,7 @@ const {
   clearSessionHintCookie,
   compareSecret,
   sanitizeUserForResponse,
+  refuseConversationDelete,
 } = require('@librechat/api');
 const { Tools, Constants, FileSources } = require('librechat-data-provider');
 const { updateUserPluginAuth, deleteUserPluginAuth } = require('~/server/services/PluginService');
@@ -367,6 +368,10 @@ const deleteUserController = async (req, res) => {
   const deletionAttempt = createUserDeletionAttempt();
 
   try {
+    /** Asked before the 2FA check, which uses up a backup code, so a refusal changes nothing. */
+    if (await refuseConversationDelete(req, res, () => db.listConversationsToDelete(user.id, {}))) {
+      return;
+    }
     const existingUser = await db.getUserById(
       user.id,
       '+totpSecret +backupCodes _id twoFactorEnabled',

@@ -14,6 +14,8 @@ const {
   createFavoriteRuntime,
   getPersistenceConfig,
   createChannelStorageConfigReader,
+  notifyTransaction,
+  notifyAuditEntry,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 
@@ -39,6 +41,8 @@ const methods = createMethods(mongoose, {
   getChannelStorageConfig: channelStorageConfig.getConfig,
   getMCPAppMessageBudget: messageBudget.getBudget,
   allowSharedLinks: isSharedLinksEnabled(),
+  onTransaction: notifyTransaction,
+  onAuditEntry: notifyAuditEntry,
 });
 
 const seedDatabase = async () => {

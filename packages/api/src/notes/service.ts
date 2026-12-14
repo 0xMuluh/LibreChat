@@ -1,5 +1,6 @@
+import type { Readable } from 'stream';
 import type { NoteDependencies } from './serviceTypes';
-import { createAgentCellRunner, createNoteAgentLifecycle } from './agent';
+import { createAgentCellRunner, createNoteAgentLifecycle, isInsideNote } from './agent';
 import { isFileSnapshotKillSwitchActive } from '~/shared-links/config';
 import { cellRefsFilter, collectCellRefs } from './shareScope';
 import { createExecutionStore } from './executions';
@@ -25,8 +26,16 @@ export type NoteService = ReturnType<typeof createCellStore> &
     ): Promise<{ conversationId: string; userId: string; isShared?: boolean }>;
     resolveUserForConversation(conversationId: string): Promise<string | null>;
     getShareScope(shareId: string): Promise<NoteShareScope | null>;
+    readArtifact(file: { conversationId: string; path: string }): Promise<NoteArtifactFile>;
     serializeArtifact: typeof serializeArtifact;
   };
+
+/** A file in a note's folder; `bytes` is null when the engine sends it compressed. */
+export interface NoteArtifactFile {
+  stream: Readable;
+  contentType: string;
+  bytes: number | null;
+}
 
 /** What a share opens: the cells its messages reference, and their files if it includes them. */
 export interface NoteShareScope {
@@ -35,10 +44,10 @@ export interface NoteShareScope {
 }
 
 export function createNoteService(deps: NoteDependencies): NoteService {
-  const cells = createCellStore(deps.models, deps.getMessageConversation);
+  const cells = createCellStore(deps.models, deps.getMessageConversation, deps.onEvent);
   const events = createEventStore(deps.models);
   const runner = createEngineRunner(deps, events.appendEvent);
-  const agentLifecycle = createNoteAgentLifecycle(deps.models);
+  const agentLifecycle = createNoteAgentLifecycle(deps.models, deps.onEvent);
   const worker = createExecutionWorker(deps, events.appendEvent, runner, agentLifecycle.finish);
   const executions = createExecutionStore(
     deps,
@@ -106,6 +115,49 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     return convo?.user ? String(convo.user) : null;
   }
 
+  async function getArtifactContent(
+    conversationId: string,
+    userId: string,
+    cellId: string,
+    executionId: string,
+    artifactId: string,
+  ) {
+    const content = await executions.getArtifactContent(
+      conversationId,
+      userId,
+      cellId,
+      executionId,
+      artifactId,
+    );
+    deps.onEvent?.('note.artifact.read', {
+      conversationId,
+      userId,
+      cellId,
+      path: content.artifact.relativePath,
+      download: content.artifact.artifactType === 'file',
+    });
+    return content;
+  }
+
+  /**
+   * A file in the note's folder, for an add-on, which decides who may read it. The path only has
+   * to stay inside the note, and the note's id has to name one folder, since the engine resolves
+   * `.`, `..` and a decoded `/` in its URL; the engine answers 404 for a file that is not there.
+   */
+  async function readArtifact({ conversationId, path }: { conversationId: string; path: string }) {
+    if (['', '.', '..'].includes(conversationId) || conversationId.includes('/')) {
+      throw new NoteError('Not a note', 400);
+    }
+    if (!isInsideNote(path)) {
+      throw new NoteError('The path is outside the note', 400);
+    }
+    const { stream, contentType, contentLength } = await deps.streamArtifactFromEngine!(
+      conversationId,
+      path,
+    );
+    return { stream, contentType, bytes: contentLength == null ? null : Number(contentLength) };
+  }
+
   /** One read of the share's messages and one of its cells, per request. */
   async function getShareScope(shareId: string): Promise<NoteShareScope | null> {
     const source = await deps.getSharedLinkSource?.(shareId);
@@ -139,7 +191,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     getExecution: executions.getExecution,
     listExecutions: executions.listExecutions,
     cancelExecution: executions.cancelExecution,
-    getArtifactContent: executions.getArtifactContent,
+    getArtifactContent,
     appendEvent: events.appendEvent,
     listEvents: events.listEvents,
     enqueueExecution: worker.enqueueExecution,
@@ -155,11 +207,13 @@ export function createNoteService(deps: NoteDependencies): NoteService {
       engine: runner,
       cancelExecution: executions.cancelExecution,
       track: worker.trackExecution,
+      checkWrite: deps.checkWrite,
     }),
     readAgentCell: createAgentCellReader(deps.models),
     assertConversationAccess,
     resolveUserForConversation,
     getShareScope,
+    readArtifact,
     serializeArtifact,
   };
 }

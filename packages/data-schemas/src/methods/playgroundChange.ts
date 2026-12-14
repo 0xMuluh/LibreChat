@@ -39,8 +39,8 @@ export async function writePlayground(
     Conversation.findOne({ ...scope, ...activeExpirationFilter<IConversation>() })
       .select(
         retain
-          ? 'expiredAt isTemporary endpoint +playgroundReceipt'
-          : 'expiredAt isTemporary endpoint',
+          ? 'expiredAt isTemporary endpoint +retentionHeld +playgroundReceipt'
+          : 'expiredAt isTemporary endpoint +retentionHeld',
       )
       .lean(),
     Message.findOne({ ...scope, messageId: target, ...activeExpirationFilter<IMessage>() })
@@ -67,7 +67,8 @@ export async function writePlayground(
       forced = await retain();
     }
     if (forced) deadlines.push(forced);
-    if (config?.retentionMode === RetentionMode.ALL) {
+    /** A chat an add-on holds gets no deadline. */
+    if (config?.retentionMode === RetentionMode.ALL && !conversation.retentionHeld) {
       deadlines.push(createChatExpirationDate(config, conversation.isTemporary === true));
     }
     return await playgroundHistory(Conversation, Message, guardFixedSchedule).write(

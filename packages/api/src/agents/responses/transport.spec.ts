@@ -144,6 +144,20 @@ it.each([401, 403, 429, 503])(
   },
 );
 
+it.each([402, 423])(
+  "fails an admission an add-on refuses with %s for good, with the add-on's reason",
+  async (status) => {
+    const fetch: Fetch = async () => Response.json({ error: 'Group budget spent' }, { status });
+    await expect(scoped(() => transport(fetch)(record))).rejects.toMatchObject({
+      message: 'Background response admission rejected: Group budget spent',
+      code: 'response_admission_rejected',
+      status,
+      retryable: false,
+      certainty: 'definite',
+    });
+  },
+);
+
 it.each(['not JSON', JSON.stringify({ ...ack, id: 'other-response' }), JSON.stringify(ack)])(
   'does not accept an unproved or mismatched acknowledgement',
   async (body) => {

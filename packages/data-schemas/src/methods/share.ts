@@ -2061,6 +2061,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         _id: result._id?.toString(),
         success: true,
         shareId,
+        conversationId: result.conversationId,
         message: 'Share deleted successfully',
       };
     } catch (error) {

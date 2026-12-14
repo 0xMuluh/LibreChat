@@ -57,6 +57,9 @@ const {
   GenerationJobManager,
   isStopConfirmed,
   withToolCallPreviews,
+  refuseConversationDelete,
+  guardConversationWrite,
+  guardBulkConversationWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys, EModelEndpoint } = require('librechat-data-provider');
@@ -582,6 +585,13 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   try {
+    if (
+      await refuseConversationDelete(req, res, () =>
+        db.listConversationsToDelete(req.user.id, filter),
+      )
+    ) {
+      return;
+    }
     const tenantId =
       typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
         ? req.user.tenantId
@@ -693,6 +703,11 @@ router.delete('/', configMiddleware, async (req, res) => {
 
 router.delete('/all', configMiddleware, async (req, res) => {
   try {
+    if (
+      await refuseConversationDelete(req, res, () => db.listConversationsToDelete(req.user.id, {}))
+    ) {
+      return;
+    }
     const tenantId =
       typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
         ? req.user.tenantId
@@ -730,7 +745,13 @@ router.delete('/all', configMiddleware, async (req, res) => {
  * @param {boolean} req.body.arg.isArchived - Whether to archive (true) or unarchive (false).
  * @returns {object} 200 - The updated conversation object.
  */
-router.post('/archive', configMiddleware, validateConvoAccess, archiveHandler);
+router.post(
+  '/archive',
+  configMiddleware,
+  validateConvoAccess,
+  guardConversationWrite('convo.archive', (req) => req.body?.arg?.conversationId),
+  archiveHandler,
+);
 
 /**
  * Archives every conversation currently visible to the user.
@@ -739,7 +760,12 @@ router.post('/archive', configMiddleware, validateConvoAccess, archiveHandler);
  * @route POST /archive/all
  * @returns {object} 200 - The number of conversations archived.
  */
-router.post('/archive/all', configMiddleware, archiveAllHandler);
+router.post(
+  '/archive/all',
+  configMiddleware,
+  guardBulkConversationWrite('convo.archive', (req) => db.listConversationsToArchive(req.user.id)),
+  archiveAllHandler,
+);
 
 router.post('/pin', validateConvoAccess, async (req, res) => {
   const { conversationId, pinned } = req.body?.arg ?? {};
@@ -850,6 +876,13 @@ router.post(
   },
 );
 
+/** Asks the fork guard only about a conversation the requester owns. */
+const guardOwnFork = guardConversationWrite(
+  'convo.fork',
+  (req) => req.body?.conversationId,
+  (req, conversationId) => db.getConvoOwnership(req.user.id, conversationId),
+);
+
 /**
  * POST /fork
  * This route handles forking a conversation based on the TForkConvoRequest and responds with TForkConvoResponse.
@@ -858,39 +891,46 @@ router.post(
  * @param {express.Response<TForkConvoResponse>} res - Express response object.
  * @returns {Promise<void>} - The response after forking the conversation.
  */
-router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (req, res) => {
-  try {
-    /** @type {TForkConvoRequest} */
-    const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
-      req.body;
-    const result = await forkConversation({
-      requestUserId: req.user.id,
-      originalConvoId: conversationId,
-      targetMessageId: messageId,
-      latestMessageId,
-      records: true,
-      splitAtTarget,
-      option,
-      excludeFiles: excludeFiles === true,
-      interfaceConfig: req.config?.interfaceConfig,
-      filters: req.config?.filters,
-      ...(req.config?.messageFilter?.pii == null
-        ? {}
-        : { legacyPii: req.config.messageFilter.pii }),
-    });
+router.post(
+  '/fork',
+  forkIpLimiter,
+  forkUserLimiter,
+  configMiddleware,
+  guardOwnFork,
+  async (req, res) => {
+    try {
+      /** @type {TForkConvoRequest} */
+      const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
+        req.body;
+      const result = await forkConversation({
+        requestUserId: req.user.id,
+        originalConvoId: conversationId,
+        targetMessageId: messageId,
+        latestMessageId,
+        records: true,
+        splitAtTarget,
+        option,
+        excludeFiles: excludeFiles === true,
+        interfaceConfig: req.config?.interfaceConfig,
+        filters: req.config?.filters,
+        ...(req.config?.messageFilter?.pii == null
+          ? {}
+          : { legacyPii: req.config.messageFilter.pii }),
+      });
 
-    res.json(withToolCallPreviews(req, result));
-  } catch (error) {
-    if (isContentFilterError(error)) {
-      return res.status(error.statusCode).json(error.body);
+      res.json(withToolCallPreviews(req, result));
+    } catch (error) {
+      if (isContentFilterError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      if (isConversationImportError(error)) {
+        return res.status(error.statusCode).json(error.body);
+      }
+      logger.error('Error forking conversation:', error);
+      res.status(500).send('Error forking conversation');
     }
-    if (isConversationImportError(error)) {
-      return res.status(error.statusCode).json(error.body);
-    }
-    logger.error('Error forking conversation:', error);
-    res.status(500).send('Error forking conversation');
-  }
-});
+  },
+);
 
 router.post(
   '/duplicate',
@@ -898,6 +938,7 @@ router.post(
   forkUserLimiter,
   configMiddleware,
   filterConversationTitle,
+  guardOwnFork,
   async (req, res) => {
     const { conversationId, title } = req.body;
 

@@ -25,6 +25,7 @@ const mockShareIpLimiter = jest.fn((_req, _res, next) => next());
 const mockShareUserLimiter = jest.fn((_req, _res, next) => next());
 const mockParseSharedLinksPageSize = jest.fn(() => 10);
 const mockIsValidSharedLinksCursor = jest.fn(() => true);
+const mockEmitNoteEvent = jest.fn();
 const mockAssertConversationContentAllowed = jest.fn();
 const mockAssertModelBoundContent = jest.fn();
 const mockAssertSharedFileMetadataAllowed = jest.fn();
@@ -98,6 +99,7 @@ jest.mock('@librechat/api', () => ({
   buildSharedLinkStartupPayload: (...args) => mockBuildSharedLinkStartupPayload(...args),
   createSharedLinkConfigMiddleware: jest.fn(() => mockSharedLinkConfigMiddleware),
   deleteSharedLinkWithCleanup: jest.fn(),
+  emitNoteEvent: (...args) => mockEmitNoteEvent(...args),
   getSharedLinkExpiration: (...args) => mockGetSharedLinkExpiration(...args),
   isActiveExpirationDate: jest.fn((expiredAt) => expiredAt > new Date()),
   /* The list/query helpers are behaviour-tested in `@librechat/api`; the route only has
@@ -1386,6 +1388,48 @@ describe('share routes', () => {
     expect(response.status).toBe(200);
     expect(mockSharedLinksAccess).not.toHaveBeenCalled();
     expect(deleteSharedLinkWithCleanup).toHaveBeenCalledWith('user-123', 'share-123');
+  });
+
+  it('tells add-ons of a created and a removed share, and answers as before', async () => {
+    mockGetSharedLinkExpiration.mockResolvedValue(activeExpiration);
+    createSharedLink.mockResolvedValue({
+      _id: 'link-123',
+      shareId: 'share-123',
+      conversationId: 'convo-123',
+    });
+    const removed = {
+      _id: 'link-123',
+      success: true,
+      shareId: 'share-123',
+      message: 'Share deleted successfully',
+    };
+    deleteSharedLinkWithCleanup.mockResolvedValue({ ...removed, conversationId: 'convo-123' });
+
+    await request(buildApp()).post('/api/share/convo-123').send({}).expect(200);
+    const response = await request(buildApp()).delete('/api/share/share-123');
+
+    expect(response.body).toEqual(removed);
+    expect(mockEmitNoteEvent.mock.calls).toEqual([
+      [
+        'note.share.created',
+        { conversationId: 'convo-123', userId: 'user-123', shareId: 'share-123' },
+      ],
+      [
+        'note.share.removed',
+        { conversationId: 'convo-123', userId: 'user-123', shareId: 'share-123' },
+      ],
+    ]);
+  });
+
+  it('tells add-ons of no share when none was created or removed', async () => {
+    mockGetSharedLinkExpiration.mockResolvedValue(activeExpiration);
+    createSharedLink.mockResolvedValue(null);
+    deleteSharedLinkWithCleanup.mockResolvedValue(null);
+
+    await request(buildApp()).post('/api/share/convo-123').send({}).expect(404);
+    await request(buildApp()).delete('/api/share/share-123').expect(404);
+
+    expect(mockEmitNoteEvent).not.toHaveBeenCalled();
   });
 
   it('returns an internal error status when deletion fails', async () => {

@@ -81,6 +81,7 @@ jest.mock('@librechat/api', () => ({
   createSamlFederationGuard: jest.fn(() => 'federation guard'),
   getFederationSamlOptions: jest.fn(),
   TRANSIENT_SAML_NAME_ID_FORMAT: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
+  runAfterSignIn: jest.fn(async () => undefined),
 }));
 jest.mock('~/server/services/Config/EndpointService', () => ({
   config: {},
@@ -494,6 +495,22 @@ u7wlOSk+oFzDIO/UILIA
     expect(user.username).toBe(baseProfile.username);
     expect(user.name).toBe(`${baseProfile.given_name} ${baseProfile.family_name}`);
     expect(user.email).toBe(baseProfile.email);
+  });
+
+  it('hands the signed-in user and the SAML profile to add-on sign-in handlers', async () => {
+    const { runAfterSignIn } = require('@librechat/api');
+    const profile = { ...baseProfile };
+    const { user } = await validate(profile);
+
+    expect(runAfterSignIn).toHaveBeenCalledTimes(1);
+    expect(runAfterSignIn).toHaveBeenCalledWith({ user, provider: 'saml', profile });
+  });
+
+  it('does not call add-on sign-in handlers for a refused sign-in', async () => {
+    mockAccept.mockResolvedValueOnce(false);
+    await validate({ ...baseProfile });
+
+    expect(require('@librechat/api').runAfterSignIn).not.toHaveBeenCalled();
   });
 
   it('should preserve a matching NameID binding', async () => {

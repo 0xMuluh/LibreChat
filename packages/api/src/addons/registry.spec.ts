@@ -1,0 +1,421 @@
+import { logger } from '@librechat/data-schemas';
+import type { Request, Response } from 'express';
+import type { ServerRequest } from '~/types/http';
+import {
+  hooks,
+  emitNoteEvent,
+  notifyTransaction,
+  notifyAuditEntry,
+  runAfterSignIn,
+  checkConversationWrite,
+  refuseConversationWrite,
+  refuseConversationDelete,
+  guardConversationWrite,
+  guardBulkConversationWrite,
+  refuseRun,
+} from './registry';
+
+const request = (body: Record<string, unknown> = {}) =>
+  ({ user: { id: 'alice' }, body }) as unknown as ServerRequest & Request;
+
+function response() {
+  const res = { status: jest.fn(), json: jest.fn() };
+  res.status.mockReturnValue(res);
+  return res as typeof res & Response;
+}
+
+/** Lets handlers that were started without waiting run to their end. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+beforeEach(() => {
+  jest.spyOn(logger, 'error').mockImplementation(() => logger);
+});
+
+afterEach(() => {
+  for (const list of Object.values(hooks)) {
+    list.length = 0;
+  }
+  jest.restoreAllMocks();
+});
+
+describe('with no add-on', () => {
+  test('lets every write and run through and answers nothing', async () => {
+    const res = response();
+    expect(await refuseConversationWrite(request(), res, 'c1', 'message.edit')).toBe(false);
+    expect(await refuseRun(request({ conversationId: 'c1' }), res)).toBe(false);
+    expect(res.status).not.toHaveBeenCalled();
+    emitNoteEvent('note.cell.created', {
+      conversationId: 'c1',
+      userId: 'alice',
+      cellId: 'x',
+      language: 'r',
+    });
+    await runAfterSignIn({ user: {}, provider: 'saml', profile: {} });
+    await settle();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('write guard', () => {
+  test('passes the write to the guard and lets an allowed write through', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const req = request();
+    const res = response();
+
+    expect(await refuseConversationWrite(req, res, 'c1', 'note.execute')).toBe(false);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'c1',
+      kind: 'note.execute',
+    });
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  test('a refusal answers 423 with the reason', async () => {
+    hooks.writeGuards.push({
+      name: 'signoff',
+      fn: async () => ({ allowed: false, reason: 'The note is signed off' }),
+    });
+    const res = response();
+
+    expect(await refuseConversationWrite(request(), res, 'c1', 'message.delete')).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(423);
+    expect(res.json).toHaveBeenCalledWith({ error: 'The note is signed off' });
+  });
+
+  test("the agent's own cell writes are asked without a request and get the reason", async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'The note is signed off' }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const write = { userId: 'alice', conversationId: 'c1', kind: 'note.revise' as const };
+
+    expect(await checkConversationWrite(write)).toBe('The note is signed off');
+    expect(fn).toHaveBeenCalledWith(write);
+    hooks.writeGuards.length = 0;
+    expect(await checkConversationWrite(write)).toBeNull();
+  });
+
+  test('a guard that throws refuses, and is logged under its name', async () => {
+    hooks.writeGuards.push({
+      name: 'signoff',
+      fn: () => {
+        throw new Error('database down');
+      },
+    });
+    const res = response();
+
+    expect(await refuseConversationWrite(request(), res, 'c1', 'convo.delete')).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(423);
+    expect(res.json).toHaveBeenCalledWith({ error: expect.any(String) });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('signoff'),
+      expect.any(Error),
+    );
+  });
+
+  test('a guard that answers no decision refuses', async () => {
+    hooks.writeGuards.push({
+      name: 'broken',
+      fn: (() => undefined) as unknown as (typeof hooks.writeGuards)[number]['fn'],
+    });
+    const res = response();
+
+    expect(await refuseConversationWrite(request(), res, 'c1', 'convo.fork')).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(423);
+  });
+
+  test('guards run in registration order and the first refusal wins', async () => {
+    const later = jest.fn(() => ({ allowed: false as const, reason: 'second' }));
+    hooks.writeGuards.push(
+      { name: 'a', fn: () => ({ allowed: true }) },
+      { name: 'b', fn: () => ({ allowed: false, reason: 'first' }) },
+      { name: 'c', fn: later },
+    );
+    const res = response();
+
+    await refuseConversationWrite(request(), res, 'c1', 'convo.archive');
+    expect(res.json).toHaveBeenCalledWith({ error: 'first' });
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  test('as middleware, calls next only for an allowed write', async () => {
+    hooks.writeGuards.push({
+      name: 'signoff',
+      fn: ({ conversationId }) =>
+        conversationId === 'locked' ? { allowed: false, reason: 'locked' } : { allowed: true },
+    });
+    const guard = guardConversationWrite(
+      'note.revise',
+      (req) => (req.params as { conversationId?: string }).conversationId,
+    );
+    const run = async (conversationId: string) => {
+      const next = jest.fn();
+      const res = response();
+      const req = { ...request(), params: { conversationId } } as unknown as ServerRequest &
+        Request;
+      guard(req, res, next);
+      await settle();
+      return { next, res };
+    };
+
+    const open = await run('open');
+    expect(open.next).toHaveBeenCalledWith();
+    const locked = await run('locked');
+    expect(locked.next).not.toHaveBeenCalled();
+    expect(locked.res.status).toHaveBeenCalledWith(423);
+  });
+
+  test('as middleware, goes on without asking when there is no existing conversation', async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'locked' }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const guard = guardConversationWrite('message.create', (req) => req.body?.conversationId);
+
+    for (const body of [{}, { conversationId: 'new' }]) {
+      const next = jest.fn();
+      guard(request(body), response(), next);
+      await settle();
+      expect(next).toHaveBeenCalledWith();
+    }
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  test('as middleware, asks only about a conversation the requester owns', async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'signed off' }));
+    const owns = jest.fn(
+      async (_req: ServerRequest, conversationId: string) => conversationId === 'mine',
+    );
+    const guard = guardConversationWrite('convo.fork', (req) => req.body?.conversationId, owns);
+    const run = async (conversationId: string) => {
+      const next = jest.fn();
+      const res = response();
+      guard(request({ conversationId }), res, next);
+      await settle();
+      return { next, res };
+    };
+
+    expect((await run('mine')).next).toHaveBeenCalledWith();
+    expect(owns).not.toHaveBeenCalled();
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const foreign = await run('theirs');
+    const mine = await run('mine');
+
+    expect(foreign.next).toHaveBeenCalledWith();
+    expect(foreign.res.status).not.toHaveBeenCalled();
+    expect(mine.next).not.toHaveBeenCalled();
+    expect(mine.res.status).toHaveBeenCalledWith(423);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'mine' }));
+  });
+
+  test('a bulk write lists nothing without a guard', async () => {
+    const list = jest.fn(async () => ['a']);
+    const next = jest.fn();
+
+    expect(await refuseConversationDelete(request(), response(), list)).toBe(false);
+    guardBulkConversationWrite('convo.archive', list)(request(), response(), next);
+    await settle();
+
+    expect(list).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  test('a delete asks about each conversation and its note until a refusal', async () => {
+    const fn = jest.fn(({ conversationId, kind }: { conversationId: string; kind: string }) =>
+      conversationId === 'locked' && kind === 'note.delete'
+        ? { allowed: false as const, reason: 'locked' }
+        : { allowed: true as const },
+    );
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const res = response();
+
+    expect(await refuseConversationDelete(request(), res, async () => ['a', 'locked', 'c'])).toBe(
+      true,
+    );
+    expect(fn.mock.calls.map(([write]) => [write.kind, write.conversationId])).toEqual([
+      ['convo.delete', 'a'],
+      ['note.delete', 'a'],
+      ['convo.delete', 'locked'],
+      ['note.delete', 'locked'],
+    ]);
+    expect(res.status).toHaveBeenCalledTimes(1);
+    expect(res.json).toHaveBeenCalledWith({ error: 'locked' });
+  });
+
+  test('as middleware, a bulk write stops at a refusal and goes on when all are allowed', async () => {
+    const fn = jest.fn(({ conversationId }: { conversationId: string }) =>
+      conversationId === 'locked'
+        ? { allowed: false as const, reason: 'locked' }
+        : { allowed: true as const },
+    );
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const req = request();
+
+    const refused = { res: response(), next: jest.fn() };
+    guardBulkConversationWrite('convo.archive', async () => ['a', 'locked'])(
+      req,
+      refused.res,
+      refused.next,
+    );
+    const allowed = { res: response(), next: jest.fn() };
+    const list = jest.fn(async () => ['a', 'b']);
+    guardBulkConversationWrite('convo.archive', list)(req, allowed.res, allowed.next);
+    await settle();
+
+    expect(refused.next).not.toHaveBeenCalled();
+    expect(refused.res.status).toHaveBeenCalledWith(423);
+    expect(allowed.next).toHaveBeenCalledWith();
+    expect(list).toHaveBeenCalledWith(req);
+    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ kind: 'convo.archive' }));
+  });
+});
+
+describe('spend admission', () => {
+  test('takes the run fields from the caller when its body has another shape', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.runAdmissions.push({ name: 'budgets', fn });
+    const req = request({ model: 'agent-1', conversation_id: 'c1' });
+    const res = response();
+
+    expect(
+      await refuseRun(req, res, { conversationId: 'c1', model: 'gpt-4o', endpoint: 'agents' }),
+    ).toBe(false);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'c1',
+      model: 'gpt-4o',
+      endpoint: 'agents',
+    });
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  test("passes a chat run with its agent's model and answers 402 with the reason", async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'Group budget spent' }));
+    hooks.runAdmissions.push({ name: 'budgets', fn });
+    const req = request({
+      conversationId: 'c1',
+      endpoint: 'agents',
+      agent_id: 'agent_1',
+      endpointOption: { agent: Promise.resolve({ id: 'agent_1', model: 'gpt-4o' }) },
+    });
+    const res = response();
+
+    expect(await refuseRun(req, res)).toBe(true);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'c1',
+      model: 'gpt-4o',
+      endpoint: 'agents',
+    });
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
+  });
+
+  test('a field the caller passes replaces only that chat default', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.runAdmissions.push({ name: 'budgets', fn });
+    const req = request({
+      conversationId: 'new',
+      endpoint: 'agents',
+      endpointOption: { agent: Promise.resolve({ id: 'agent_1', model: 'gpt-4o' }) },
+    });
+
+    expect(await refuseRun(req, response(), { conversationId: 'made-for-the-run' })).toBe(false);
+    expect(fn).toHaveBeenCalledWith({
+      req,
+      userId: 'alice',
+      conversationId: 'made-for-the-run',
+      model: 'gpt-4o',
+      endpoint: 'agents',
+    });
+  });
+
+  test('an admission that throws is logged and skipped', async () => {
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: async () => {
+        throw new Error('no budget store');
+      },
+    });
+    const res = response();
+
+    expect(await refuseRun(request(), res)).toBe(false);
+    expect(res.status).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('budgets'),
+      expect.any(Error),
+    );
+  });
+});
+
+describe('listeners', () => {
+  test('note events reach every handler, and a failing one does not stop the others', async () => {
+    const seen = jest.fn();
+    hooks.noteEvents.push(
+      {
+        name: 'broken',
+        fn: () => {
+          throw new Error('boom');
+        },
+      },
+      { name: 'audit', fn: seen },
+    );
+    const payload = {
+      conversationId: 'c1',
+      userId: 'alice',
+      cellId: 'x',
+      path: 'a.csv',
+      download: true,
+    };
+
+    emitNoteEvent('note.artifact.read', payload);
+    await settle();
+
+    expect(seen).toHaveBeenCalledWith('note.artifact.read', payload);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.any(Error));
+  });
+
+  test('transactions and audit entries reach their listeners; a rejection is logged', async () => {
+    const onTransaction = jest.fn();
+    const onEntry = jest.fn(async () => {
+      throw new Error('siem down');
+    });
+    hooks.transactionListeners.push({ name: 'budgets', fn: onTransaction });
+    hooks.auditSinks.push({ name: 'siem', fn: onEntry });
+
+    notifyTransaction({ rawAmount: -5 } as never);
+    notifyAuditEntry({ action: 'ext.siem.sent' } as never);
+    await settle();
+
+    expect(onTransaction).toHaveBeenCalledWith({ rawAmount: -5 });
+    expect(onEntry).toHaveBeenCalledWith({ action: 'ext.siem.sent' });
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('siem'), expect.any(Error));
+  });
+
+  test('sign-in handlers are awaited in order; a failing one does not stop sign-in', async () => {
+    const order: string[] = [];
+    hooks.signInHandlers.push(
+      {
+        name: 'groups',
+        fn: async () => {
+          await settle();
+          order.push('groups');
+        },
+      },
+      {
+        name: 'broken',
+        fn: () => {
+          throw new Error('idp claim missing');
+        },
+      },
+      { name: 'last', fn: () => order.push('last') },
+    );
+
+    await expect(
+      runAfterSignIn({ user: { id: 'u' }, provider: 'openid', profile: {} }),
+    ).resolves.toBeUndefined();
+    expect(order).toEqual(['groups', 'last']);
+  });
+});

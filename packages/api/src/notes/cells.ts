@@ -1,17 +1,20 @@
 import { isValidObjectId } from 'mongoose';
-import { NoteError } from './errors';
+import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './serviceTypes';
+import type { SerializedCell, SerializedRevision } from './serialization';
 import {
   serializeCell,
   serializeRevision,
   serializeExecution,
   serializeArtifact,
 } from './serialization';
-import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './serviceTypes';
-
-import type { SerializedCell, SerializedRevision } from './serialization';
+import { NoteError } from './errors';
 export interface CellStore {
   createCell(input: CellInput): Promise<SerializedCell>;
-  findOrCreateCell(input: CellInput): Promise<SerializedCell>;
+  /** Finds the cell, or creates it unless `canCreate` says no, which returns null. */
+  findOrCreateCell(
+    input: CellInput,
+    canCreate?: () => Promise<boolean>,
+  ): Promise<SerializedCell | null>;
   /** All of the note's cells, or only `onlyCellIds` when given. */
   listCells(
     conversationId: string,
@@ -30,6 +33,7 @@ export interface CellStore {
 export function createCellStore(
   models: NoteModels,
   getMessageConversation?: NoteDependencies['getMessageConversation'],
+  onEvent?: NoteDependencies['onEvent'],
 ): CellStore {
   const { NoteCell, NoteCellRevision, NoteCellExecution, NoteExecutionArtifact } = models;
   async function createCell({
@@ -60,18 +64,27 @@ export function createCellStore(
 
     cell.latestRevisionId = revision._id;
     await cell.save();
+    onEvent?.('note.cell.created', {
+      conversationId,
+      userId,
+      cellId: String(cell._id),
+      language: revision.language,
+    });
 
     return serializeCell(cell, revision);
   }
 
-  async function findOrCreateCell({
-    conversationId,
-    userId,
-    cellId = null,
-    messageId = null,
-    blockKey = null,
-    content = '',
-  }: CellInput) {
+  async function findOrCreateCell(
+    {
+      conversationId,
+      userId,
+      cellId = null,
+      messageId = null,
+      blockKey = null,
+      content = '',
+    }: CellInput,
+    canCreate?: () => Promise<boolean>,
+  ) {
     if (cellId && isValidObjectId(cellId)) {
       const cell = await NoteCell.findOne({ _id: cellId, conversationId, user: userId });
       if (cell) {
@@ -106,6 +119,9 @@ export function createCellStore(
       }
     }
 
+    if (canCreate && !(await canCreate())) {
+      return null;
+    }
     return createCell({ conversationId, userId, content, messageId, blockKey });
   }
 
@@ -202,6 +218,13 @@ export function createCellStore(
     });
     cell.latestRevisionId = revision._id;
     await cell.save();
+    onEvent?.('note.cell.revised', {
+      conversationId,
+      userId,
+      cellId: String(cell._id),
+      revisionId: String(revision._id),
+      language: revision.language,
+    });
     return serializeRevision(revision);
   }
 

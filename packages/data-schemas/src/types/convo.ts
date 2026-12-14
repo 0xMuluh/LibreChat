@@ -402,6 +402,7 @@ export interface IConversation extends Document {
   excludedFiles?: string[];
   retentionAligned?: boolean;
   retentionDeadline?: Date;
+  retentionHeld?: boolean;
   retentionTags?: string[];
   expiredAt?: Date;
   createdAt?: Date;

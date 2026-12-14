@@ -1,5 +1,7 @@
 import type { FixedScheduleWrites } from './fixedSchedule';
+import type { ITransaction } from '~/schema/transaction';
 import type { RunBudgetMethods } from './runBudget';
+import type { AuditLog } from '~/types';
 import { createPermissionPrincipalMethods, type PermissionPrincipalStorage } from './provisioning';
 import { createPlaygroundMethods } from './playground';
 import { createRunBudgetMethods } from './runBudget';
@@ -146,6 +148,8 @@ import {
   type AuditLogMethods,
 } from './auditLog';
 import { createShareMethods, type ShareMethods } from './share';
+import { createRetentionHoldMethods, type RetentionHoldMethods } from './retentionHold';
+export { enableRetentionHolds } from './retentionHold';
 /* Tier 1 — Simple CRUD */
 import { createActionMethods, type ActionMethods } from './action';
 import { createLegacyMethods, type LegacyMethods } from './legacy';
@@ -374,6 +378,7 @@ export type AllMethods = {
   SystemGrantMethods &
   AuditLogMethods &
   ShareMethods &
+  RetentionHoldMethods &
   AccessRoleMethods &
   PluginAuthMethods &
   ActionMethods &
@@ -427,6 +432,10 @@ export interface CreateMethodsDeps extends FixedScheduleWrites {
   isExternalSkillId?: AgentDeps['isExternalSkillId'];
   /** Whether the deployment serves shared links; omitted means enabled. */
   allowSharedLinks?: boolean;
+  /** Told of every transaction once it is written. From the add-on registry. */
+  onTransaction?: (transaction: ITransaction) => void;
+  /** Told of every audit entry once it is written. From the add-on registry. */
+  onAuditEntry?: (entry: AuditLog) => void;
 }
 
 /**
@@ -449,6 +458,7 @@ export function createMethods(
   const transactionMethods = createTransactionMethods(mongoose, {
     getMultiplier: txMethods.getMultiplier,
     getCacheMultiplier: txMethods.getCacheMultiplier,
+    onTransaction: deps.onTransaction,
   });
 
   // Tier 3: spendTokens methods need transaction methods
@@ -647,8 +657,9 @@ export function createMethods(
     ...createPermissionPrincipalMethods(mongoose, userGroupMethods.invalidatePrincipalMemberships),
     ...aclEntryMethods,
     ...systemGrantMethods,
-    ...createAuditLogMethods(mongoose),
+    ...createAuditLogMethods(mongoose, { onEntry: deps.onAuditEntry }),
     ...createShareMethods(mongoose),
+    ...createRetentionHoldMethods(mongoose),
     ...createPluginAuthMethods(mongoose),
     /* Tier 1 */
     ...actionMethods,
@@ -734,6 +745,7 @@ export type {
   SystemGrantMethods,
   AuditLogMethods,
   ShareMethods,
+  RetentionHoldMethods,
   AccessRoleMethods,
   PluginAuthMethods,
   ActionMethods,
