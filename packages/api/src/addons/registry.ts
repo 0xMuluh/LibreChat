@@ -234,7 +234,7 @@ export async function refuseRun(
     req,
     userId: req.user?.id ?? '',
     conversationId: req.body?.conversationId,
-    model: (await req.body?.endpointOption?.agent)?.model,
+    model: (await req.body?.endpointOption?.agent)?.model ?? undefined,
     endpoint: req.body?.endpoint,
     ...fields,
   };
