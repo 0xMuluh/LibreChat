@@ -227,8 +227,7 @@ authed.post(
         blockKey: blockKey || null,
         content: content || '',
       },
-      async () =>
-        !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
+      async () => !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
     );
     if (cell) {
       res.status(201).json(cell);

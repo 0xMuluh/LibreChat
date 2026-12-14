@@ -1,10 +1,6 @@
 import path from 'node:path';
 import { Router } from 'express';
-import {
-  logger,
-  enableRetentionHolds,
-  registerExtensionCapability,
-} from '@librechat/data-schemas';
+import { logger, enableRetentionHolds, registerExtensionCapability } from '@librechat/data-schemas';
 import type { Express, RequestHandler } from 'express';
 import type {
   AppConfig,
@@ -59,12 +55,46 @@ async function holdRetention(core: AddonCore, conversationId: string, held: bool
 
 type Hooks = typeof hooks;
 type HookFn<K extends keyof Hooks> = Hooks[K][number]['fn'];
+type Register<K extends keyof Hooks> = (fn: HookFn<K>) => void;
+
+/** The `ctx` an add-on's `register(ctx)` receives (docs: the hook contract, section 2). */
+export interface AddonContext {
+  name: string;
+  router: Router;
+  app: Express;
+  logger: typeof logger;
+  getAppConfig: AddonCore['getAppConfig'];
+  models: AddonCore['models'];
+  mongoose: AddonCore['mongoose'];
+  notes: {
+    onEvent: Register<'noteEvents'>;
+    readArtifact: AddonCore['readArtifact'];
+    holdRetention: (conversationId: string, held: boolean) => Promise<unknown>;
+  };
+  guards: { beforeConversationWrite: Register<'writeGuards'> };
+  spend: {
+    beforeRun: Register<'runAdmissions'>;
+    afterTransaction: Register<'transactionListeners'>;
+  };
+  audit: {
+    record(
+      entry: Omit<RecordAuditEntryInput, 'action' | 'category'> & { action: string },
+    ): Promise<unknown>;
+    addSink: Register<'auditSinks'>;
+    purge(options: { before: Date }): Promise<number>;
+  };
+  capabilities: { register(capability: string): ExtensionCapability };
+  auth: { afterSignIn: Register<'signInHandlers'> };
+}
 
 /**
  * The `ctx` an add-on's `register(ctx)` receives. What it registers takes effect only once
  * `register` has finished, so an add-on that fails to load leaves nothing behind.
  */
-export function createAddonContext(name: string, core: AddonCore) {
+export function createAddonContext(
+  name: string,
+  core: AddonCore,
+): { ctx: AddonContext; commit: () => void } {
   const pending: Array<() => void> = [];
   let committed = false;
   const add = (apply: () => void) => {
@@ -79,7 +109,7 @@ export function createAddonContext(name: string, core: AddonCore) {
     (fn: HookFn<K>) =>
       add(() => (hooks[key] as Array<{ name: string; fn: HookFn<K> }>).push({ name, fn }));
 
-  const ctx = {
+  const ctx: AddonContext = {
     name,
     router: Router(),
     app: core.app,
@@ -127,8 +157,6 @@ export function createAddonContext(name: string, core: AddonCore) {
   };
   return { ctx, commit };
 }
-
-export type AddonContext = ReturnType<typeof createAddonContext>['ctx'];
 
 type Addon = { name?: unknown; register: (ctx: AddonContext) => unknown };
 

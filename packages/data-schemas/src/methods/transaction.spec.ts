@@ -2123,10 +2123,7 @@ describe('Transaction listener', () => {
       { ...doc, conversationId: 'b' },
     ]);
 
-    expect(onTransaction.mock.calls.map(([written]) => written.conversationId)).toEqual([
-      'a',
-      'b',
-    ]);
+    expect(onTransaction.mock.calls.map(([written]) => written.conversationId)).toEqual(['a', 'b']);
   });
 
   test('is not told of a transaction the config keeps from being written', async () => {

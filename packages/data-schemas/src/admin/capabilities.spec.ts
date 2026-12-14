@@ -1,8 +1,4 @@
-import {
-  SystemCapabilities,
-  isValidCapability,
-  registerExtensionCapability,
-} from './capabilities';
+import { SystemCapabilities, isValidCapability, registerExtensionCapability } from './capabilities';
 
 describe('isValidCapability', () => {
   it.each(Object.values(SystemCapabilities))('accepts base capability: %s', (cap) => {
