@@ -152,7 +152,8 @@ describe('write guard', () => {
     const run = async (conversationId: string) => {
       const next = jest.fn();
       const res = response();
-      const req = { ...request(), params: { conversationId } } as unknown as ServerRequest & Request;
+      const req = { ...request(), params: { conversationId } } as unknown as ServerRequest &
+        Request;
       guard(req, res, next);
       await settle();
       return { next, res };
