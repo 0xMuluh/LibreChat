@@ -19,6 +19,7 @@ jest.mock('@librechat/api', () => ({
   generateCheckAccess: () => mockPass,
   createMessageFilterPii: () => mockFollowingMiddleware,
   createOpenIDTokenRefresh: () => mockPass,
+  guardConversationWrite: jest.requireActual('@librechat/api').guardConversationWrite,
 }));
 jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
   createOpenIDSessionTokenProvider: jest.fn(),

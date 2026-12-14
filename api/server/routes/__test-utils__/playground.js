@@ -3,6 +3,8 @@ const { requestHistoryOptions, sendHistoryReadError } = jest.requireActual(
 );
 
 const unavailable = (_req, res) => res.sendStatus(404);
+/** No add-on is loaded here; a spec stands in for one by having this refuse. */
+const refuseConversationWrite = jest.fn(async () => false);
 
 module.exports = {
   requestHistoryOptions,
@@ -14,4 +16,11 @@ module.exports = {
   playgroundHandler: () => unavailable,
   sendHistoryReadError,
   createPlaygroundAuthor: () => unavailable,
+  refuseConversationWrite,
+  /** Asks the stand-in above, as the real middleware asks the add-ons. */
+  guardConversationWrite: (kind, getConversationId) => async (req, res, next) => {
+    if (!(await refuseConversationWrite(req, res, getConversationId(req), kind))) {
+      next();
+    }
+  },
 };

@@ -293,7 +293,13 @@ export async function updateSharedLinkPermissionsExpiration(
 export async function deleteSharedLinkWithCleanup(
   user: string,
   shareId: string,
-): Promise<{ _id?: string; success: boolean; shareId: string; message: string } | null> {
+): Promise<{
+  _id?: string;
+  success: boolean;
+  shareId: string;
+  conversationId: string;
+  message: string;
+} | null> {
   const result = await getMethods().deleteSharedLink(user, shareId);
   if (!result) {
     return null;

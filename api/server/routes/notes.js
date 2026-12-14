@@ -1,6 +1,6 @@
 const express = require('express');
 const { pipeline } = require('stream');
-const { NoteError } = require('@librechat/api');
+const { NoteError, guardConversationWrite, refuseConversationWrite } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
@@ -11,6 +11,9 @@ const { getMessages } = require('~/models');
 const router = express.Router({ mergeParams: true });
 
 const getUserId = (req) => req.user?.id ?? req.user?._id?.toString() ?? '';
+
+/** Lets an add-on refuse this write to the note. */
+const guardNoteWrite = (kind) => guardConversationWrite(kind, (req) => req.noteConversationId);
 
 const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
@@ -210,20 +213,27 @@ authed.get(
   }),
 );
 
+/** Finds a card's cell; an add-on is asked only when the cell would be added to the note. */
 authed.post(
   '/cells',
   asyncHandler(async (req, res) => {
     const { content, messageId, blockKey, cellId, language } = req.body || {};
-    const cell = await noteCells.findOrCreateCell({
-      conversationId: req.noteConversationId,
-      userId: req.noteUserId,
-      cellId,
-      messageId: messageId || null,
-      blockKey: blockKey || null,
-      content: content || '',
-      language,
-    });
-    res.status(201).json(cell);
+    const cell = await noteCells.findOrCreateCell(
+      {
+        conversationId: req.noteConversationId,
+        userId: req.noteUserId,
+        cellId,
+        messageId: messageId || null,
+        blockKey: blockKey || null,
+        content: content || '',
+        language,
+      },
+      async () =>
+        !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
+    );
+    if (cell) {
+      res.status(201).json(cell);
+    }
   }),
 );
 
@@ -245,6 +255,7 @@ authed.get(
 
 authed.post(
   '/cells/:cellId/revisions',
+  guardNoteWrite('note.revise'),
   asyncHandler(async (req, res) => {
     const revision = await noteCells.appendRevision({
       conversationId: req.noteConversationId,
@@ -259,6 +270,7 @@ authed.post(
 
 authed.post(
   '/cells/:cellId/execute',
+  guardNoteWrite('note.execute'),
   asyncHandler(async (req, res) => {
     const execution = await noteCells.executeCell({
       conversationId: req.noteConversationId,

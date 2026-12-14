@@ -11,6 +11,7 @@ import type {
   Status,
   NoteEngineResult,
 } from './contracts';
+import type { NoteDependencies, NoteEventListener } from './serviceTypes';
 import type { EngineRunner } from './runner';
 import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { multipleTestingNote } from './multipleTesting';
@@ -59,6 +60,11 @@ export function labelEngineFiles(markdown: string): string {
   return markdown
     .replace(MARKDOWN_LINK, (link, url: string) => (engineRunFile(url) ? label(url) : link))
     .replace(ENGINE_RUN_FILE_URLS, label);
+}
+
+/** Whether a path relative to a note's folder stays inside it once joined to the folder's URL. */
+export function isInsideNote(path: string): boolean {
+  return !path.startsWith('/') && !path.split('/').includes('..');
 }
 
 export function buildNoteArtifacts(
@@ -119,7 +125,7 @@ export function buildNoteArtifacts(
     // `path` is the raw name; `url` is percent-encoded, and the content route encodes once.
     const path = file.path || decodePath(relative(file.url));
     // Paths stay inside the note folder: the content route joins them to its URL.
-    if (!path || path.startsWith('/') || path.split('/').includes('..') || registered.has(path)) {
+    if (!path || !isInsideNote(path) || registered.has(path)) {
       continue;
     }
     registered.add(path);
@@ -163,13 +169,16 @@ interface AgentLifecycle {
   ): Promise<{ status: Status }>;
 }
 
-export function createNoteAgentLifecycle(models: {
-  NoteCell: Model<Cell>;
-  NoteCellRevision: Model<Revision>;
-  NoteCellExecution: Model<Execution>;
-  NoteExecutionArtifact: Model<Artifact>;
-  NoteExecutionEvent: Model<Event>;
-}): AgentLifecycle {
+export function createNoteAgentLifecycle(
+  models: {
+    NoteCell: Model<Cell>;
+    NoteCellRevision: Model<Revision>;
+    NoteCellExecution: Model<Execution>;
+    NoteExecutionArtifact: Model<Artifact>;
+    NoteExecutionEvent: Model<Event>;
+  },
+  onEvent?: NoteEventListener,
+): AgentLifecycle {
   const { appendEvent } = createEventStore(models);
   return {
     async start(
@@ -220,7 +229,7 @@ export function createNoteAgentLifecycle(models: {
       const revisionId = new Types.ObjectId();
       const executionId = new Types.ObjectId();
       const savedChoices = choices?.trim() || null;
-      await models.NoteCellRevision.create({
+      const revision = await models.NoteCellRevision.create({
         _id: revisionId,
         cellId,
         conversationId,
@@ -242,7 +251,7 @@ export function createNoteAgentLifecycle(models: {
         timeoutSeconds,
         startedAt: new Date(),
       });
-      await models.NoteCell.updateOne(
+      const { upsertedCount } = await models.NoteCell.updateOne(
         { _id: cellId },
         {
           $set: {
@@ -256,6 +265,18 @@ export function createNoteAgentLifecycle(models: {
         { upsert: true },
       );
       await appendEvent(executionId, conversationId, 'running', 'running');
+      const cell = {
+        conversationId,
+        userId: user,
+        cellId: String(cellId),
+        language: revision.language,
+      };
+      if (upsertedCount) {
+        onEvent?.('note.cell.created', cell);
+      } else {
+        onEvent?.('note.cell.revised', { ...cell, revisionId: String(revisionId) });
+      }
+      onEvent?.('note.cell.executed', { ...cell, executionId: String(executionId) });
       return {
         cellId: String(cellId),
         revisionId: String(revisionId),
@@ -321,6 +342,16 @@ export function createNoteAgentLifecycle(models: {
         },
       );
       await appendEvent(execution._id, conversationId, status, status, { error });
+      onEvent?.('note.execution.finished', {
+        conversationId,
+        userId: execution.user,
+        cellId: String(execution.cellId),
+        executionId,
+        status,
+        files: artifacts
+          .filter((artifact) => artifact.artifactType === 'file')
+          .map((artifact) => artifact.relativePath),
+      });
       return { status };
     },
   };
@@ -361,6 +392,7 @@ export function createAgentCellRunner(deps: {
   ) => Promise<unknown>;
   /** Registers the run as followed by this server, so the restart check leaves it alone. */
   track?: (executionId: string, job: Promise<unknown>) => void;
+  checkWrite?: NoteDependencies['checkWrite'];
 }): AgentCellRunner {
   async function runSavedCell(
     ids: AgentCellIds,
@@ -454,6 +486,13 @@ export function createAgentCellRunner(deps: {
         throw new Error('the note was not found');
       }
       user = found;
+      // The agent saves code into the note and runs it, so both writes are asked about.
+      for (const kind of ['note.revise', 'note.execute'] as const) {
+        const refusal = await deps.checkWrite?.({ userId: user, conversationId, kind });
+        if (refusal) {
+          throw new Error(refusal);
+        }
+      }
       ids = await deps.lifecycle.start(
         conversationId,
         user,

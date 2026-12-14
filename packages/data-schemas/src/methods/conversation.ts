@@ -71,6 +71,7 @@ import { prepareSubagentContentDeletion } from './subagentContent';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { holdFiles, holdRows, holdScope } from './fileHolds';
 import { createConversationRetention } from './retention';
+import { isRetentionHeld } from './retentionHold';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { FixedScheduleConflict } from './fixedSchedule';
@@ -324,7 +325,7 @@ async function refreshChatProjectStatsInBatches(
 
 type ArchiveCandidate = Pick<
   IConversation,
-  '_id' | 'chatProjectId' | 'conversationId' | 'expiredAt' | 'tenantId'
+  '_id' | 'chatProjectId' | 'conversationId' | 'expiredAt' | 'tenantId' | 'retentionHeld'
 >;
 
 /** The retention an archive-all sweep gives the chats it archives, resolved once per sweep. */
@@ -835,6 +836,10 @@ export interface ConversationMethods {
     user: string,
     interfaceConfig?: AppConfig['interfaceConfig'],
   ): Promise<{ archivedCount: number }>;
+  /** The conversations `deleteConvos(user, filter)` removes, subagent threads included. */
+  listConversationsToDelete(user: string, filter: QueryFilter<IConversation>): Promise<string[]>;
+  /** The conversations `archiveAllConvos(user)` archives. */
+  listConversationsToArchive(user: string): Promise<string[]>;
 }
 
 export interface ConversationMethodDeps
@@ -2786,6 +2791,12 @@ export function createConversationMethods(
         update.isTemporary = false;
         update.expiredAt = null;
       }
+      /** A chat an add-on holds gets no deadline. */
+      const held = await isRetentionHeld(mongoose, conversationId, deps?.saveSession);
+      if (held) {
+        delete update.expiredAt;
+        retentionOnInsert = undefined;
+      }
 
       const responseDeadline =
         update.expiredAt instanceof Date ? update.expiredAt : retentionOnInsert?.expiredAt;
@@ -3145,6 +3156,7 @@ export function createConversationMethods(
 
       /** Reuse the saved row's chat type when callers omit it, preserving existing deadlines. */
       if (
+        !held &&
         interfaceConfig?.retentionMode === RetentionMode.ALL &&
         interfaceConfig.generalChatRetention !== undefined &&
         typeof isTemporary !== 'boolean' &&
@@ -4921,13 +4933,24 @@ export function createConversationMethods(
    * Archives one batch of an archive-all sweep and resolves how many chats it archived. Under a
    * retention mode the archive write carries what archiving the chat alone would give it, so no
    * chat is archived without its retention, and the chat's responses take its deadline first, the
-   * order `saveConvo` keeps.
+   * order `saveConvo` keeps. A chat an add-on holds is archived without a deadline.
    */
   async function archiveBatch(
     { user, filter, archivedAt, retention }: ArchiveSweep,
     conversations: ArchiveCandidate[],
     ids: Types.ObjectId[],
   ): Promise<number> {
+    const held = retention ? conversations.filter(({ retentionHeld }) => retentionHeld) : [];
+    if (held.length > 0) {
+      const rest = conversations.filter(({ retentionHeld }) => !retentionHeld);
+      const archive = (sweep: ArchiveRetention | null, batch: ArchiveCandidate[]) =>
+        archiveBatch(
+          { user, filter, archivedAt, retention: sweep },
+          batch,
+          batch.map(({ _id }) => _id),
+        );
+      return (await archive(null, held)) + (await archive(retention, rest));
+    }
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     const claim = fixedScheduleClaim(deps);
     const retain = async (conversation: ArchiveCandidate, expiredAt: Date) => {
@@ -4999,6 +5022,43 @@ export function createConversationMethods(
     return archived + (result.modifiedCount ?? 0);
   }
 
+  /** The chats the user can see that are not archived yet. */
+  function archiveAllFilter(user: string): QueryFilter<IConversation> {
+    return {
+      user,
+      $and: [
+        { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+        getVisibleConversationRetentionFilter(),
+        getHumanConversationFilter(),
+      ],
+    };
+  }
+
+  async function listConversationsToArchive(user: string): Promise<string[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.distinct('conversationId', archiveAllFilter(user));
+  }
+
+  /** What `filter` matches, then wave by wave the subagent threads under it, as the delete
+   * cascades. */
+  async function listConversationsToDelete(
+    user: string,
+    filter: QueryFilter<IConversation>,
+  ): Promise<string[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const found = new Set<string>();
+    let wave: string[] = await Conversation.distinct('conversationId', { ...filter, user });
+    while (wave.length > 0) {
+      wave.forEach((conversationId) => found.add(conversationId));
+      const children: string[] = await Conversation.distinct('conversationId', {
+        user,
+        'subagentThread.parentConversationId': { $in: wave },
+      });
+      wave = children.filter((conversationId) => !found.has(conversationId));
+    }
+    return [...found];
+  }
+
   /**
    * Archives every conversation the user can currently see in one pass. Temporary and
    * retention-expired conversations are left alone: they are already hidden from the
@@ -5023,14 +5083,7 @@ export function createConversationMethods(
      * retry can find them again because they no longer match the sweep filter. */
     let attemptedArchiveWrite = false;
     try {
-      const filter = {
-        user,
-        $and: [
-          { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
-          getVisibleConversationRetentionFilter(),
-          getHumanConversationFilter(),
-        ],
-      };
+      const filter = archiveAllFilter(user);
 
       const snapshotBoundary = await Conversation.findOne(filter)
         .select('_id')
@@ -5047,7 +5100,7 @@ export function createConversationMethods(
           ? { $gt: lastConversationId, $lte: snapshotBoundary._id }
           : { $lte: snapshotBoundary._id };
         const conversations = await Conversation.find({ ...filter, _id: idRange })
-          .select('_id chatProjectId conversationId expiredAt tenantId')
+          .select('_id chatProjectId conversationId expiredAt tenantId +retentionHeld')
           .sort({ _id: 1 })
           .limit(ARCHIVE_CONVERSATION_BATCH_SIZE)
           .lean<ArchiveCandidate[]>();
@@ -5374,5 +5427,7 @@ export function createConversationMethods(
     stampConvoLastResponse,
     deleteConvos,
     archiveAllConvos,
+    listConversationsToDelete,
+    listConversationsToArchive,
   };
 }

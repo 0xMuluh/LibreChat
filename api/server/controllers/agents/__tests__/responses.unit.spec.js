@@ -354,6 +354,8 @@ jest.mock('@librechat/api', () => ({
   loadSkillStates: jest.fn().mockResolvedValue({ skillStates: {}, defaultActiveOnShare: false }),
   createSafeUser: jest.fn().mockReturnValue({ id: 'user-123' }),
   assertAgentModelAllowed: jest.fn().mockResolvedValue(undefined),
+  refuseConversationWrite: jest.fn().mockResolvedValue(false),
+  refuseRun: jest.fn().mockResolvedValue(false),
   initializeAgent: jest.fn().mockResolvedValue({
     id: 'agent-123',
     model: 'claude-3',
@@ -2875,6 +2877,46 @@ describe('createResponse controller', () => {
       expect(saveMessage).not.toHaveBeenCalled();
     });
 
+    it('answers an add-on write refusal of the continued conversation and saves nothing', async () => {
+      const api = require('@librechat/api');
+      const { getConvo, saveConvo, saveMessage } = require('~/models');
+      api.validateResponseRequest.mockReturnValueOnce({
+        request: {
+          model: 'agent-123',
+          input: 'Change the plot',
+          stream: false,
+          store: true,
+          previous_response_id: 'signed',
+        },
+      });
+      getConvo.mockResolvedValueOnce({ conversationId: 'signed', user: 'user-123' });
+      api.refuseConversationWrite.mockImplementationOnce(async (_req, response) => {
+        response.status(423).json({ error: 'The note is signed off' });
+        return true;
+      });
+
+      await createResponse(req, res);
+
+      expect(api.refuseConversationWrite).toHaveBeenCalledWith(
+        req,
+        res,
+        'signed',
+        'message.create',
+      );
+      expect(res.status).toHaveBeenCalledWith(423);
+      expect(res.json).toHaveBeenCalledWith({ error: 'The note is signed off' });
+      expect(api.refuseRun).not.toHaveBeenCalled();
+      expect(api.initializeAgent).not.toHaveBeenCalled();
+      expect(saveConvo).not.toHaveBeenCalled();
+      expect(saveMessage).not.toHaveBeenCalled();
+    });
+
+    it('does not ask the add-on write guard about a new conversation', async () => {
+      const { refuseConversationWrite } = require('@librechat/api');
+      await createResponse(req, res);
+      expect(refuseConversationWrite).not.toHaveBeenCalled();
+    });
+
     it('should return 500 when getConvo throws a DB error', async () => {
       const { validateResponseRequest, sendResponsesErrorResponse } = require('@librechat/api');
       const { getConvo } = require('~/models');
@@ -2896,6 +2938,26 @@ describe('createResponse controller', () => {
         expect.any(String),
       );
       expect(sendResponsesErrorResponse.mock.calls.at(-1)[3]).toBe('server_error');
+    });
+  });
+
+  describe('add-on run admission', () => {
+    it("passes the agent's model and the conversation, and a refusal starts no run", async () => {
+      const api = require('@librechat/api');
+      const { getAgent, saveConvo, saveMessage } = require('~/models');
+      getAgent.mockResolvedValueOnce({ id: 'agent-123', provider: 'anthropic', model: 'claude-3' });
+      api.refuseRun.mockResolvedValueOnce(true);
+
+      await createResponse(req, res);
+
+      expect(api.refuseRun).toHaveBeenCalledWith(req, res, {
+        conversationId: expect.any(String),
+        model: 'claude-3',
+        endpoint: 'agents',
+      });
+      expect(api.initializeAgent).not.toHaveBeenCalled();
+      expect(saveConvo).not.toHaveBeenCalled();
+      expect(saveMessage).not.toHaveBeenCalled();
     });
   });
 

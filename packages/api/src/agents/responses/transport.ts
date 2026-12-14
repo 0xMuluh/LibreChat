@@ -29,6 +29,9 @@ const expiredWorkerCredential = z.object({
   error: z.object({ code: z.literal(RESPONSE_WORKER_TOKEN_EXPIRED) }),
 });
 
+/** An add-on's refusal: 402 from run admission, 423 from the write guard. */
+const addonRefusal = z.object({ error: z.string().min(1) });
+
 const acknowledgement = z.object({
   id: z.string(),
   object: z.literal('response'),
@@ -163,19 +166,26 @@ function createResponseWorkerTransport(
       });
     }
     if (!response.ok) {
-      const expired =
-        response.status === 401 &&
-        expiredWorkerCredential.safeParse(await response.json().catch(() => null)).success;
-      // A 401 body has already been consumed; cancelling its locked reader would hide the
-      // classified authentication outcome with a stream error.
-      if (response.status !== 401) await response.body?.cancel();
-      throw new AgentTriggerExecutionError('Background response admission rejected', {
-        mode: 'fire',
-        certainty: response.status >= 500 ? 'ambiguous' : 'definite',
-        retryable: expired || response.status >= 500 || response.status === 429,
-        code: expired ? RESPONSE_WORKER_TOKEN_EXPIRED : 'response_admission_rejected',
-        status: response.status,
-      });
+      const refused = response.status === 402 || response.status === 423;
+      const answer =
+        response.status === 401 || refused ? await response.json().catch(() => null) : null;
+      const expired = response.status === 401 && expiredWorkerCredential.safeParse(answer).success;
+      const reason = refused ? addonRefusal.safeParse(answer).data?.error : undefined;
+      // A read body has already been consumed; cancelling its locked reader would hide the
+      // classified outcome with a stream error.
+      if (response.status !== 401 && !refused) await response.body?.cancel();
+      throw new AgentTriggerExecutionError(
+        reason
+          ? `Background response admission rejected: ${reason}`
+          : 'Background response admission rejected',
+        {
+          mode: 'fire',
+          certainty: response.status >= 500 ? 'ambiguous' : 'definite',
+          retryable: expired || response.status >= 500 || response.status === 429,
+          code: expired ? RESPONSE_WORKER_TOKEN_EXPIRED : 'response_admission_rejected',
+          status: response.status,
+        },
+      );
     }
     const body = acknowledgement.safeParse(await response.json().catch(() => null));
     if (

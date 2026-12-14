@@ -9,7 +9,7 @@ export interface IGroup extends Document {
   avatar?: string;
   /** Array of member IDs (stores idOnTheSource values, not ObjectIds) */
   memberIds?: string[];
-  source: 'local' | 'entra';
+  source: 'local' | 'entra' | 'extension';
   /** External ID (e.g., Entra ID) - required for non-local sources */
   idOnTheSource?: string;
   createdAt?: Date;
@@ -26,7 +26,7 @@ export interface CreateGroupRequest {
   email?: string;
   avatar?: string;
   memberIds?: string[];
-  source: 'local' | 'entra';
+  source: 'local' | 'entra' | 'extension';
   idOnTheSource?: string;
 }
 

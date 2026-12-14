@@ -508,6 +508,31 @@ describe('agent cells run through OmicsBase', () => {
     expect(await models.NoteCellExecution.countDocuments({})).toBe(0);
   });
 
+  test('a cell write an add-on refuses saves no cell and runs nothing', async () => {
+    const engine = { run: jest.fn(), setPhase: jest.fn() };
+    const checkWrite = jest.fn(async ({ kind }: { kind: string }) =>
+      kind === 'note.execute' ? 'The note is signed off' : null,
+    );
+    const guarded = createAgentCellRunner({
+      lifecycle,
+      resolveUser: async () => 'alice',
+      bridgeConversationFiles: bridge,
+      engine: engine as unknown as Parameters<typeof createAgentCellRunner>[0]['engine'],
+      cancelExecution,
+      checkWrite,
+    });
+
+    const text = await guarded({ conversationId: 'note', code: 'print(1)' });
+
+    expect(text).toBe('Could not save the code cell; R was not executed: The note is signed off');
+    expect(checkWrite.mock.calls.map(([write]) => write)).toEqual([
+      { userId: 'alice', conversationId: 'note', kind: 'note.revise' },
+      { userId: 'alice', conversationId: 'note', kind: 'note.execute' },
+    ]);
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(await models.NoteCell.countDocuments({})).toBe(0);
+  });
+
   test('files that cannot be copied close the cell without running R', async () => {
     bridge.mockRejectedValueOnce(new Error('Attachment permission denied'));
     const text = await run({ conversationId: 'note', code: 'print(1)' });

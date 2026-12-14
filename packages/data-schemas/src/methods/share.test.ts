@@ -2904,6 +2904,7 @@ describe('Share Methods', () => {
       expect(result).toBeDefined();
       expect(result?.success).toBe(true);
       expect(result?.shareId).toBe(shareId);
+      expect(result?.conversationId).toBe('conv123');
 
       // Verify deletion
       const deletedShare = await SharedLink.findOne({ shareId });

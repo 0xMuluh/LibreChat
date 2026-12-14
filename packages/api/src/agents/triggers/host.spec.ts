@@ -5,6 +5,7 @@ import type { AgentTriggerEnvelope } from './envelope';
 import {
   AgentTriggerExecutionError,
   createAgentTriggerExecutionHost,
+  getRunConversationId,
   getTrustedNewConversationId,
 } from './host';
 import {
@@ -27,6 +28,38 @@ describe('trusted new conversation reservation', () => {
       ).toBe(expected);
     },
   );
+});
+
+describe('the conversation a chat run writes to', () => {
+  const chat = (body: Record<string, unknown>, extra: { _isAgentTrigger?: boolean } = {}) => ({
+    body,
+    user: { id: 'user-1' },
+    ...extra,
+  });
+
+  it('is the requested conversation when there is one', () => {
+    expect(getRunConversationId(chat({ conversationId: 'c1' }))).toBe('c1');
+  });
+
+  it('is made once per request for a new chat', () => {
+    const req = chat({ conversationId: 'new' });
+    const id = getRunConversationId(req);
+    expect(id).not.toBe('new');
+    expect(getRunConversationId(req)).toBe(id);
+    expect(getRunConversationId(chat({}))).not.toBe(id);
+  });
+
+  it('derives the same id for a retry of the same submission', () => {
+    const first = getRunConversationId(chat({ clientRequestId: 'submit-1' }));
+    expect(getRunConversationId(chat({ clientRequestId: 'submit-1' }))).toBe(first);
+    expect(getRunConversationId(chat({ clientRequestId: 'submit-2' }))).not.toBe(first);
+  });
+
+  it('uses the id a trigger reserved, and only for a trigger', () => {
+    const body = { newConversationId: 'reserved', clientRequestId: 'submit-1' };
+    expect(getRunConversationId(chat(body, { _isAgentTrigger: true }))).toBe('reserved');
+    expect(getRunConversationId(chat(body))).not.toBe('reserved');
+  });
 });
 
 const createFireEnvelope = () =>
@@ -461,6 +494,26 @@ describe('createAgentTriggerExecutionHost fire adapter', () => {
         status: 403,
       });
     });
+  });
+
+  it('fails a run an add-on refuses at admission for good, with its reason', async () => {
+    expect.hasAssertions();
+    const fetcher = fetchMock(async () =>
+      response({ error: 'The group budget is spent' }, { status: 402 }),
+    );
+    const host = createAgentTriggerExecutionHost(deps(fetcher));
+
+    await host.dispatch(createFireEnvelope()).catch((error: unknown) => {
+      expectExecutionError(error, {
+        mode: 'fire',
+        certainty: 'definite',
+        retryable: false,
+        code: 'FIRE_REJECTED',
+        status: 402,
+      });
+      expect((error as Error).message).toContain('The group budget is spent');
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('retries an expired delivery token so the next attempt can remint it', async () => {

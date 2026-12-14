@@ -114,6 +114,8 @@ export function createTransactionMethods(
   txMethods: {
     getMultiplier: (params: MultiplierParams) => number;
     getCacheMultiplier: (params: CacheMultiplierParams) => number | null;
+    /** Told of every transaction once it is written. */
+    onTransaction?: (transaction: ITransaction) => void;
   },
 ): {
   updateBalance: ({
@@ -391,6 +393,7 @@ export function createTransactionMethods(
       });
       calculateTokenValue(transaction);
       await transaction.save();
+      txMethods.onTransaction?.(transaction);
     } catch (error) {
       if (!isDuplicateKeyError(error)) {
         logger.error('[Balance.reserve] Failed to record auto-refill transaction', error);
@@ -704,6 +707,7 @@ export function createTransactionMethods(
     calculateTokenValue(transaction);
 
     await transaction.save();
+    txMethods.onTransaction?.(transaction);
     if (!balance?.enabled) {
       return;
     }
@@ -744,6 +748,7 @@ export function createTransactionMethods(
     calculateStructuredTokenValue(transaction);
 
     await transaction.save();
+    txMethods.onTransaction?.(transaction);
 
     if (!balance?.enabled) {
       return;
@@ -910,7 +915,8 @@ export function createTransactionMethods(
     }
     try {
       const Transaction = mongoose.models.Transaction;
-      await Transaction.insertMany(docs);
+      const written = await Transaction.insertMany(docs);
+      written.forEach((transaction: ITransaction) => txMethods.onTransaction?.(transaction));
     } catch (error) {
       logger.error('[bulkInsertTransactions] Error inserting transaction docs:', error);
       throw error;

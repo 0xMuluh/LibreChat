@@ -69,16 +69,21 @@ type ConfigSectionCapability = `manage:configs:${ConfigSection}` | `read:configs
 /** Principal-scoped config assignment capabilities. */
 type ConfigAssignCapability = `assign:configs:${ConfigAssignTarget}`;
 
+/** Capabilities an add-on registers: `ext:<add-on>:<capability>`. */
+export type ExtensionCapability = `ext:${string}:${string}`;
+
 /**
  * Union of all valid capability strings:
  * - Base capabilities from SystemCapabilities
  * - Section-level config capabilities (manage:configs:<section>, read:configs:<section>)
  * - Config assignment capabilities (assign:configs:<user|group|role>)
+ * - Add-on capabilities (ext:<add-on>:<capability>), once registered
  */
 export type SystemCapability =
   | BaseSystemCapability
   | ConfigSectionCapability
-  | ConfigAssignCapability;
+  | ConfigAssignCapability
+  | ExtensionCapability;
 
 /** UI grouping of capabilities for the admin panel's capability editor. */
 export type CapabilityCategory = {
@@ -111,14 +116,23 @@ export const CapabilityImplications: Partial<Record<BaseSystemCapability, BaseSy
 const baseCapabilitySet = new Set<string>(Object.values(SystemCapabilities));
 const sectionCapPattern = /^(?:manage|read):configs:\w+$/;
 const assignCapPattern = /^assign:configs:(?:user|group|role)$/;
+const extensionCapabilitySet = new Set<string>();
+
+/** Makes an add-on's capability valid, so it can be granted and checked like a core one. */
+export function registerExtensionCapability(capability: ExtensionCapability): void {
+  extensionCapabilitySet.add(capability);
+}
 
 /**
- * Runtime validator for the full `SystemCapability` union:
- * base capabilities, section-level config capabilities, and config assignment capabilities.
+ * Runtime validator for the full `SystemCapability` union: base capabilities, section-level
+ * config capabilities, config assignment capabilities, and registered add-on capabilities.
  */
 export function isValidCapability(value: string): value is SystemCapability {
   return (
-    baseCapabilitySet.has(value) || sectionCapPattern.test(value) || assignCapPattern.test(value)
+    baseCapabilitySet.has(value) ||
+    sectionCapPattern.test(value) ||
+    assignCapPattern.test(value) ||
+    extensionCapabilitySet.has(value)
   );
 }
 

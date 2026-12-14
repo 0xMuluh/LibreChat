@@ -62,8 +62,8 @@ jest.mock('@librechat/api', () => ({
     jest.requireActual('@librechat/api').partialAssistantFields(...args),
   projectsAccessFor: () => async () => true,
   toEphemeralRun: (...args) => jest.requireActual('@librechat/api').toEphemeralRun(...args),
-  getTrustedNewConversationId: (...args) =>
-    jest.requireActual('@librechat/api').getTrustedNewConversationId(...args),
+  getRunConversationId: (...args) =>
+    jest.requireActual('@librechat/api').getRunConversationId(...args),
   buildGenerationStartedResponse: (...args) =>
     jest.requireActual('@librechat/api').buildGenerationStartedResponse(...args),
   describeCreatedTurn: (...args) =>

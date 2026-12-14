@@ -62,13 +62,13 @@ afterEach(async () => {
 });
 
 test('preserves cell identity, revisions, durable results and console artifact access', async () => {
-  const cell = await service.findOrCreateCell({
+  const cell = (await service.findOrCreateCell({
     conversationId: 'chat',
     userId: 'alice',
     messageId: 'msg',
     blockKey: 'block',
     content: 'print(42)',
-  });
+  }))!;
   const same = await service.findOrCreateCell({
     conversationId: 'chat',
     userId: 'alice',
@@ -76,7 +76,7 @@ test('preserves cell identity, revisions, durable results and console artifact a
     blockKey: 'block',
     content: 'ignored',
   });
-  expect(same.id).toBe(cell.id);
+  expect(same?.id).toBe(cell.id);
   const revision = await service.appendRevision({
     conversationId: 'chat',
     userId: 'alice',
@@ -124,7 +124,7 @@ test('a cell keeps its language through revisions and runs in it', async () => {
   setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
   const owner = { conversationId: 'chat', userId: 'alice' };
   expect((await service.createCell({ ...owner, content: '1' })).revision?.language).toBe('r');
-  const cell = await service.findOrCreateCell({ ...owner, content: 'x = 1', language: 'python' });
+  const cell = (await service.findOrCreateCell({ ...owner, content: 'x = 1', language: 'python' }))!;
   expect(cell.revision?.language).toBe('python');
   const kept = await service.appendRevision({ ...owner, cellId: cell.id, content: 'x = 2' });
   expect(kept.language).toBe('python');
@@ -218,6 +218,46 @@ test('a download refuses a file a later cell replaced and serves one it did not'
   served.lastModified = 'Wed, 09 Dec 2026 08:00:00 GMT';
   served.contentLength = '30'; // rewritten within the same second
   await expect(download()).rejects.toMatchObject({ status: 410 });
+});
+
+test('an add-on reads a file by its path in the note, and never one outside it', async () => {
+  const { Readable } = await import('stream');
+  const body = Readable.from(['a,b\n']);
+  const stream = jest.fn(async () => ({
+    stream: body,
+    contentType: 'text/csv',
+    contentLength: '4' as string | null,
+  }));
+  const files = createNoteService({
+    models,
+    getConversationModel: () => undefined,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    streamArtifactFromEngine: stream,
+    signalCancel: cancel,
+  });
+
+  await expect(
+    files.readArtifact({ conversationId: 'chat', path: 'results/summary.csv' }),
+  ).resolves.toEqual({ stream: body, contentType: 'text/csv', bytes: 4 });
+  expect(stream).toHaveBeenCalledWith('chat', 'results/summary.csv');
+  stream.mockResolvedValueOnce({ stream: body, contentType: 'text/csv', contentLength: null });
+  await expect(files.readArtifact({ conversationId: 'chat', path: 'a.csv' })).resolves.toEqual(
+    expect.objectContaining({ bytes: null }),
+  );
+  for (const path of ['../other/secret.csv', 'runs/../../other/x', '/etc/passwd']) {
+    await expect(files.readArtifact({ conversationId: 'chat', path })).rejects.toMatchObject({
+      status: 400,
+    });
+  }
+  for (const conversationId of ['', '.', '..', 'chat/../other-chat']) {
+    await expect(
+      files.readArtifact({ conversationId, path: 'other-chat/results/x.csv' }),
+    ).rejects.toMatchObject({ status: 400 });
+  }
+  expect(stream).toHaveBeenCalledTimes(2);
 });
 
 test('cancellation remains authoritative when engine success arrives afterward', async () => {
@@ -641,14 +681,15 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
     fetchArtifactFromEngine: artifact,
     signalCancel: cancel,
   });
-  const create = (conversationId: string, messageId: string) =>
-    guarded.findOrCreateCell({
-      conversationId,
-      userId: 'alice',
-      messageId,
-      blockKey: 'tool-call_1',
-      content: 'x',
-    });
+  const input = (conversationId: string, messageId: string) => ({
+    conversationId,
+    userId: 'alice',
+    messageId,
+    blockKey: 'tool-call_1',
+    content: 'x',
+  });
+  const create = async (conversationId: string, messageId: string) =>
+    (await guarded.findOrCreateCell(input(conversationId, messageId)))!;
 
   it("refuses a cell for another note's message and creates nothing", async () => {
     await expect(create('note-b', 'msg-a')).rejects.toMatchObject({
@@ -679,4 +720,75 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
     expect(same.id).toBe(cell.id);
     expect(getMessageConversation).not.toHaveBeenCalled();
   });
+
+  it('creates a missing cell only when canCreate agrees, and finds one without asking', async () => {
+    const refuse = jest.fn(async () => false);
+
+    expect(await guarded.findOrCreateCell(input('note-a', 'msg-a'), refuse)).toBeNull();
+    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(await models.NoteCell.countDocuments({})).toBe(0);
+
+    const cell = await create('note-a', 'msg-a');
+    refuse.mockClear();
+
+    const found = await guarded.findOrCreateCell(input('note-a', 'msg-a'), refuse);
+    expect(found?.id).toBe(cell.id);
+    expect(refuse).not.toHaveBeenCalled();
+  });
+});
+
+test('reports each change to a note through onEvent, by the page and by the agent', async () => {
+  const onEvent = jest.fn();
+  status.mockImplementation(async () =>
+    finished({ success: true, stdout: '42', files: [{ path: 'results/out.csv', bytes: 3 }] }),
+  );
+  const ownedByAlice = {
+    findOne: () => ({ select: () => ({ lean: async () => ({ _id: 'c1', user: 'alice' }) }) }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const notes = createNoteService({
+    models,
+    getConversationModel: () => ownedByAlice,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    pollSleep: () => new Promise((resolve) => setImmediate(resolve)),
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+    onEvent,
+  });
+  const owner = { conversationId: 'chat', userId: 'alice' };
+
+  const cell = await notes.createCell({ ...owner, content: 'x <- 1' });
+  const revision = await notes.appendRevision({ ...owner, cellId: cell.id, content: 'x <- 2' });
+  const execution = await notes.executeCell({ ...owner, cellId: cell.id });
+  await notes.waitForExecution(execution.id);
+  const { artifacts } = await notes.getExecution('chat', 'alice', cell.id, execution.id);
+  const output = artifacts.find((item) => item.artifactType === 'console')!;
+  await notes.getArtifactContent('chat', 'alice', cell.id, execution.id, output.id);
+
+  const ids = { ...owner, cellId: cell.id };
+  expect(onEvent.mock.calls).toEqual([
+    ['note.cell.created', { ...ids, language: 'r' }],
+    ['note.cell.revised', { ...ids, revisionId: revision.id, language: 'r' }],
+    ['note.cell.executed', { ...ids, executionId: execution.id, language: 'r' }],
+    [
+      'note.execution.finished',
+      { ...ids, executionId: execution.id, status: 'completed', files: ['results/out.csv'] },
+    ],
+    ['note.artifact.read', { ...ids, path: output.relativePath, download: false }],
+  ]);
+
+  onEvent.mockClear();
+  await notes.runAgentCell({ conversationId: 'chat', code: 'print(1)', toolCallId: 'call_1' });
+  const agentCell = await notes.getCellByBlockKey('chat', 'alice', 'tool-call_1');
+  await notes.runAgentCell({ conversationId: 'chat', code: 'print(2)', cellId: agentCell.id });
+
+  expect(onEvent.mock.calls.map(([event, payload]) => [event, payload.cellId])).toEqual([
+    ['note.cell.created', agentCell.id],
+    ['note.cell.executed', agentCell.id],
+    ['note.execution.finished', agentCell.id],
+    ['note.cell.revised', agentCell.id],
+    ['note.cell.executed', agentCell.id],
+    ['note.execution.finished', agentCell.id],
+  ]);
 });

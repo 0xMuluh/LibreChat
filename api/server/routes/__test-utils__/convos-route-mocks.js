@@ -63,8 +63,14 @@ const renameConversationHandler = jest.fn((_req, res) => res.status(204).end());
 const renameHandlerInputs = [];
 const archiveConversationHandler = jest.fn((_req, res) => res.status(200).json({}));
 const archiveHandlerInputs = [];
+/** No add-on is loaded here; a spec stands in for one by having this refuse. */
+const refuseConversationWrite = jest.fn(async () => false);
+/** Whether the stand-in add-on guards writes; without one a bulk write lists nothing. */
+const writeGuardLoaded = jest.fn(() => false);
 
 module.exports = {
+  refuseConversationWrite,
+  writeGuardLoaded,
   archiveAllHandler,
   archiveConversationHandler,
   archiveHandlerInputs,
@@ -254,6 +260,41 @@ module.exports = {
     deleteOwnedAgentCheckpoints,
     openCheckpointDeletion,
     isConversationImportError: jest.fn((error) => error?.name === 'ConversationImportError'),
+    refuseConversationWrite,
+    /** Mirror the real helpers over the mocks above. */
+    refuseConversationDelete: jest.fn(async (req, res, list) => {
+      if (!writeGuardLoaded()) {
+        return false;
+      }
+      for (const conversationId of await list()) {
+        for (const kind of ['convo.delete', 'note.delete']) {
+          if (await refuseConversationWrite(req, res, conversationId, kind)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }),
+    guardBulkConversationWrite: jest.fn((kind, list) => async (req, res, next) => {
+      if (!writeGuardLoaded()) {
+        return next();
+      }
+      for (const conversationId of await list(req)) {
+        if (await refuseConversationWrite(req, res, conversationId, kind)) {
+          return;
+        }
+      }
+      next();
+    }),
+    guardConversationWrite: jest.fn((kind, getConversationId, owns) => async (req, res, next) => {
+      const conversationId = getConversationId(req);
+      if (owns && writeGuardLoaded() && !(await owns(req, conversationId))) {
+        return next();
+      }
+      if (!(await refuseConversationWrite(req, res, conversationId, kind))) {
+        next();
+      }
+    }),
     ...overrides,
   }),
 
@@ -303,6 +344,9 @@ module.exports = {
     deleteConvos: jest.fn(),
     deleteMessages: jest.fn().mockResolvedValue({ deletedCount: 0 }),
     archiveAllConvos: jest.fn(),
+    listConversationsToDelete: jest.fn(),
+    listConversationsToArchive: jest.fn(),
+    getConvoOwnership: jest.fn(),
     saveConvo: jest.fn(),
     getConvoRetention: jest.fn(),
     setConvoPinned: jest.fn(),

@@ -6,6 +6,7 @@ import {
   AUDIT_CATEGORIES,
   AUDIT_OUTCOMES,
   AUDIT_SEVERITIES,
+  isExtensionAuditAction,
 } from '~/types/admin';
 
 /** Sentinel `chainKey` for platform-level (non-tenant) audit entries. */
@@ -13,6 +14,8 @@ export const PLATFORM_CHAIN_KEY = '__platform__';
 
 /** Genesis link: the `prevHash` of the first entry in any chain. */
 export const GENESIS_HASH: string = '0'.repeat(64);
+
+const CORE_ACTIONS = new Set<string>(AUDIT_ACTIONS);
 
 const actorSchema = new Schema(
   {
@@ -59,11 +62,15 @@ const auditLogSchema: Schema<IAuditLog> = new Schema<IAuditLog>({
     required: true,
     immutable: true,
   },
+  /** A core action, or an add-on's own `ext.<add-on>.<verb>`. */
   action: {
     type: String,
-    enum: [...AUDIT_ACTIONS],
     required: true,
     immutable: true,
+    validate: {
+      validator: (v: string) => CORE_ACTIONS.has(v) || isExtensionAuditAction(v),
+      message: 'Unknown audit action: "{VALUE}"',
+    },
   },
   outcome: {
     type: String,

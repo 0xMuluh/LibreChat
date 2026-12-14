@@ -119,6 +119,39 @@ describe('auditLog methods', () => {
       }
     });
 
+    it('accepts an add-on action in the extension category', async () => {
+      await methods.recordAuditEntry(baseInput({ action: 'ext.signoff.signed' }), {
+        failClosed: true,
+      });
+      const persisted = await AuditLog.findOne({ chainKey: CK_A }).lean();
+      expect(persisted).toMatchObject({ action: 'ext.signoff.signed', category: 'extension' });
+    });
+
+    it('rejects an action that is neither registered nor an add-on action', async () => {
+      await expect(
+        methods.recordAuditEntry(baseInput({ action: 'signoff.signed' as t.AuditAction }), {
+          failClosed: true,
+        }),
+      ).rejects.toThrow();
+      expect(await AuditLog.countDocuments()).toBe(0);
+    });
+
+    it('tells the entry listener of each written entry, single and batched', async () => {
+      const onEntry = jest.fn();
+      const listened = createAuditLogMethods(mongoose, { onEntry });
+      await listened.recordAuditEntry(baseInput());
+      await listened.recordAuditEntries([baseInput(), baseInput()]);
+      expect(onEntry.mock.calls.map(([entry]) => entry.seq)).toEqual([1, 2, 3]);
+      expect(onEntry.mock.calls[0][0]).toMatchObject({ action: 'grant.assigned', chainKey: CK_A });
+    });
+
+    it('does not tell the entry listener of an entry that failed to write', async () => {
+      const onEntry = jest.fn();
+      const listened = createAuditLogMethods(mongoose, { onEntry });
+      await listened.recordAuditEntry(baseInput({ action: 'nope' as t.AuditAction }));
+      expect(onEntry).not.toHaveBeenCalled();
+    });
+
     it('derives a warning severity for non-success outcomes', async () => {
       await methods.recordAuditEntry(baseInput({ outcome: 'denied' }));
       const persisted = await AuditLog.findOne({ chainKey: CK_A }).lean();

@@ -27,6 +27,7 @@ const {
   isEnabled,
   issueCsp,
   apiNotFound,
+  loadAddons,
   applyCspNonce,
   createCspPolicy,
   shellCacheHeaders,
@@ -122,10 +123,13 @@ const {
   startPlaygroundRecovery,
   closeFavorites,
   recordAuditEntry,
+  purgeAuditLogEntries,
+  holdConversationRetention,
   sweepOrphanedPreviews,
 } = require('~/models');
 const { checkMigrations } = require('./services/start/migration');
 const initializeMCPs = require('./services/initializeMCPs');
+const noteCells = require('./services/NoteCells/service');
 const configureSocialLogins = require('./socialLogins');
 const createSpaFallback = require('./utils/fallback');
 const { attachAuditPolicy, getAppConfig, loadCustomConfig } = require('./services/Config');
@@ -813,6 +817,20 @@ if (cluster.isMaster) {
     app.use('/api/mcp', routes.mcp);
 
     app.use('/api', routes.openapi);
+
+    /** OmicsBase add-ons named in OMICSBASE_ADDONS, mounted ahead of the API 404. */
+    await loadAddons({
+      app,
+      getAppConfig,
+      models: mongoose.models,
+      mongoose,
+      recordAuditEntry,
+      purgeAuditLogEntries,
+      requireJwtAuth,
+      readArtifact: noteCells.readArtifact,
+      holdConversationRetention,
+      load: require,
+    });
 
     /** 404 for unmatched API routes */
     app.use('/api', apiNotFound);

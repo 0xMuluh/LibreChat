@@ -165,6 +165,8 @@ export interface DeleteShareResult {
   _id?: string;
   success: boolean;
   shareId: string;
+  /** The conversation the deleted link shared. */
+  conversationId: string;
   message: string;
 }
 

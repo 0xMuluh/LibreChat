@@ -1,4 +1,6 @@
 export * from './app';
+/* OmicsBase add-ons */
+export * from './addons';
 export * from './acl/accessControlService';
 export * from './acl/insightsPermissions';
 export * from './acl/audit';
