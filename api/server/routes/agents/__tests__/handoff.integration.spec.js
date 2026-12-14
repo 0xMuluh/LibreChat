@@ -603,24 +603,30 @@ describe('add-on hooks', () => {
     const { conversationId, root, anchor } = await seedSource();
     refusals.fork = 'The note is signed off';
 
-    await post(`${base}/proposals`, {
+    const res = await post(`${base}/proposals`, {
       conversationId,
       anchor,
       lineage: [root, anchor],
       targetAgent: agentId,
       input: text,
-    }).expect(423, { error: 'The note is signed off' });
+    });
+
+    expect(res.status).toBe(423);
+    expect(res.body).toEqual({ error: 'The note is signed off' });
   });
 
   it("gives another user's proposal the core's answer without asking the add-on", async () => {
     const { conversationId, root, anchor } = await seedSource();
     refusals.fork = 'The note is signed off';
 
-    await post(
+    const res = await post(
       `${base}/proposals`,
       { conversationId, anchor, lineage: [root, anchor], targetAgent: agentId, input: text },
       other,
-    ).expect(403, { code: 'HANDOFF_DENIED' });
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ code: 'HANDOFF_DENIED' });
   });
 
   it("answers 402 with the reason when the add-on refuses the run of the agent's model", async () => {

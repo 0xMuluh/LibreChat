@@ -9,8 +9,13 @@ import { hooks } from './registry';
 const env = { ...process.env };
 
 /** Lets through only requests that carry a token, as the core's JWT auth does. */
-const requireJwtAuth: RequestHandler = (req, res, next) =>
-  req.headers.authorization ? next() : res.sendStatus(401);
+const requireJwtAuth: RequestHandler = (req, res, next) => {
+  if (req.headers.authorization) {
+    next();
+  } else {
+    res.sendStatus(401);
+  }
+};
 
 function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {}) {
   const app = express();

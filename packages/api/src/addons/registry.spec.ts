@@ -1,5 +1,5 @@
 import { logger } from '@librechat/data-schemas';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import type { ServerRequest } from '~/types/http';
 import {
   hooks,
@@ -16,7 +16,7 @@ import {
 } from './registry';
 
 const request = (body: Record<string, unknown> = {}) =>
-  ({ user: { id: 'alice' }, body }) as unknown as ServerRequest;
+  ({ user: { id: 'alice' }, body }) as unknown as ServerRequest & Request;
 
 function response() {
   const res = { status: jest.fn(), json: jest.fn() };
@@ -145,11 +145,14 @@ describe('write guard', () => {
       fn: ({ conversationId }) =>
         conversationId === 'locked' ? { allowed: false, reason: 'locked' } : { allowed: true },
     });
-    const guard = guardConversationWrite('note.revise', (req) => req.params.conversationId);
+    const guard = guardConversationWrite(
+      'note.revise',
+      (req) => (req.params as { conversationId?: string }).conversationId,
+    );
     const run = async (conversationId: string) => {
       const next = jest.fn();
       const res = response();
-      const req = { ...request(), params: { conversationId } } as unknown as ServerRequest;
+      const req = { ...request(), params: { conversationId } } as unknown as ServerRequest & Request;
       guard(req, res, next);
       await settle();
       return { next, res };
