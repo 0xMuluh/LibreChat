@@ -71,12 +71,12 @@ import { prepareSubagentContentDeletion } from './subagentContent';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { holdFiles, holdRows, holdScope } from './fileHolds';
 import { createConversationRetention } from './retention';
-import { isRetentionHeld } from './retentionHold';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { FixedScheduleConflict } from './fixedSchedule';
 import { decrementTagCounts } from './conversationTag';
 import { fixedScheduleClaim } from './fixedSchedule';
+import { isRetentionHeld } from './retentionHold';
 import logger from '~/config/winston';
 
 const ACTOR_CHECKPOINT_FIELDS = [

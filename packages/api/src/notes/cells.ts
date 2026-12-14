@@ -1,14 +1,13 @@
 import { isValidObjectId } from 'mongoose';
-import { NoteError } from './errors';
+import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './serviceTypes';
+import type { SerializedCell, SerializedRevision } from './serialization';
 import {
   serializeCell,
   serializeRevision,
   serializeExecution,
   serializeArtifact,
 } from './serialization';
-import type { NoteModels, NoteDependencies, CellInput, RevisionInput } from './serviceTypes';
-
-import type { SerializedCell, SerializedRevision } from './serialization';
+import { NoteError } from './errors';
 export interface CellStore {
   createCell(input: CellInput): Promise<SerializedCell>;
   /** Finds the cell, or creates it unless `canCreate` says no, which returns null. */
