@@ -1,8 +1,8 @@
 import { logger } from '@librechat/data-schemas';
-import { errorMessage } from './errors';
 import type { NoteEngineResult, NoteEngineStatus, Phase } from './contracts';
 import type { NoteDependencies } from './serviceTypes';
 import type { createEventStore } from './events';
+import { errorMessage } from './errors';
 
 export const POLL_INTERVAL_MS = 1500;
 /** The engine's own limits for starting R (with restore) and for queueing, plus a margin. */

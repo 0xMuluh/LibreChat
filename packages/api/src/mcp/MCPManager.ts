@@ -65,11 +65,6 @@ import {
   type MCPAppBindingSubject,
   type MCPAppRuntimeTarget,
 } from './apps/binding';
-import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
-import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
-import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
-import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
-import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
 import {
   bindNoteThread,
   isAgentCellTool,
@@ -77,6 +72,11 @@ import {
   isAgentCellReadTool,
   isNoteBoundServerTool,
 } from '~/notes/mcp';
+import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
+import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
+import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
+import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
+import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { hasEmptyStringArg, omitEmptyOptionalToolArgs } from './arguments';
 import { formatToolContent, selectResolvedAppResource } from './parsers';

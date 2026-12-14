@@ -17,10 +17,10 @@ import type { MCPClientCapabilityProfile } from './capabilities';
 import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } from './utils';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
-import { withCellLanguage } from '~/notes/mcp';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
+import { withCellLanguage } from '~/notes/mcp';
 import { isToolHiddenFromModel } from './apps';
 
 type DynamicStructuredToolFields = ConstructorParameters<typeof DynamicStructuredTool>[0];

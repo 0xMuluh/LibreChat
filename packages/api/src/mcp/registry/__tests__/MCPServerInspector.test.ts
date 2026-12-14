@@ -1,10 +1,10 @@
 import type { MCPConnection } from '~/mcp/connection';
 import type * as t from '~/mcp/types';
 import { MCPServerInspector } from '~/mcp/registry/MCPServerInspector';
-import { setNotesConfig } from '~/notes/mcp';
 import { createMockConnection } from './mcpConnectionsMock.helper';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
 import { detectOAuthRequirement } from '~/mcp/oauth';
+import { setNotesConfig } from '~/notes/mcp';
 
 // Mock external dependencies
 jest.mock('../../oauth/detectOAuth');

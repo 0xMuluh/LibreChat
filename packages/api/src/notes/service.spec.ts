@@ -124,7 +124,11 @@ test('a cell keeps its language through revisions and runs in it', async () => {
   setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
   const owner = { conversationId: 'chat', userId: 'alice' };
   expect((await service.createCell({ ...owner, content: '1' })).revision?.language).toBe('r');
-  const cell = (await service.findOrCreateCell({ ...owner, content: 'x = 1', language: 'python' }))!;
+  const cell = (await service.findOrCreateCell({
+    ...owner,
+    content: 'x = 1',
+    language: 'python',
+  }))!;
   expect(cell.revision?.language).toBe('python');
   const kept = await service.appendRevision({ ...owner, cellId: cell.id, content: 'x = 2' });
   expect(kept.language).toBe('python');

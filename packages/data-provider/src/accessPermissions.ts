@@ -184,7 +184,7 @@ export type TPrincipalSearchResult = {
   username?: string; // for users
   avatar?: string; // for users and groups
   provider?: string; // for users
-  source: 'local' | 'entra';
+  source: 'local' | 'entra' | 'extension';
   memberCount?: number; // for groups
   description?: string; // for groups
   idOnTheSource?: string; // Entra ID for users (maps to openidId) and groups (maps to idOnTheSource)

@@ -115,7 +115,7 @@ describe('auditLog methods', () => {
       const persisted = await AuditLog.find({ chainKey: CK_A }).sort({ seq: 1 }).lean();
       expect(persisted.map((entry) => entry.action)).toEqual([...AUDIT_ACTIONS]);
       for (const entry of persisted) {
-        expect(entry.category).toBe(AUDIT_ACTION_CATEGORY[entry.action]);
+        expect(entry.category).toBe(AUDIT_ACTION_CATEGORY[entry.action as t.AuditAction]);
       }
     });
 

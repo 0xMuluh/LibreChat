@@ -4,7 +4,6 @@ const { NoteError } = require('@librechat/api');
 
 const mockViewer = { current: null };
 const mockNoteCells = {
-  appendRevision: jest.fn(),
   assertConversationAccess: jest.fn(),
   getCell: jest.fn(),
   getCellByBlockKey: jest.fn(),

@@ -1,7 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineStatus } from './contracts';
-import models from '../../../../api/server/services/NoteCells/models';
 import {
   createEngineRunner,
   safetyStopSeconds,
@@ -9,6 +8,7 @@ import {
   CANCELLED_MESSAGE,
   INTERRUPTED_MESSAGE,
 } from './runner';
+import models from '../../../../api/server/services/NoteCells/models';
 import { createEventStore } from './events';
 
 let mongo: MongoMemoryServer;

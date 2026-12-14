@@ -16,9 +16,9 @@ import type {
   VerifyAuditChainOptions,
 } from '~/types';
 import type { IndexBuildOptions } from '~/utils/retry';
+import { AUDIT_ACTION_CATEGORY, isExtensionAuditAction } from '~/types/admin';
 import { GENESIS_HASH, PLATFORM_CHAIN_KEY } from '~/schema/auditLog';
 import { createIndexesWithRetry } from '~/utils/retry';
-import { AUDIT_ACTION_CATEGORY, isExtensionAuditAction } from '~/types/admin';
 import logger from '~/config/winston';
 
 const DEFAULT_LIMIT = 100;

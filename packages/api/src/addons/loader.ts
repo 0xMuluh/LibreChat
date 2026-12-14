@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { Router } from 'express';
 import { logger, enableRetentionHolds, registerExtensionCapability } from '@librechat/data-schemas';
-import type { Express, RequestHandler } from 'express';
 import type {
   AppConfig,
   AuditLogMethods,
@@ -10,6 +9,7 @@ import type {
   RecordAuditEntryInput,
   RetentionHoldMethods,
 } from '@librechat/data-schemas';
+import type { Express, RequestHandler } from 'express';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
 import { getAppConfigOptionsFromUser } from '~/app/service';

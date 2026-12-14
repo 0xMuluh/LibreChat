@@ -80,8 +80,7 @@ describe('formatQuarto', () => {
         tool_call: {
           name: 'execute_r_cell',
           args: JSON.stringify({ code: 'import scanpy as sc', cell_id: 'c1' }),
-          output:
-            '<!-- noteCell cellId=c1 executionId=e1 language=python status=completed -->\nok',
+          output: '<!-- noteCell cellId=c1 executionId=e1 language=python status=completed -->\nok',
         },
       } as unknown as TMessageContentParts;
 
