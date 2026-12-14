@@ -50,13 +50,15 @@ const MAX_TRAILER_CHARS = 2_048;
 /**
  * Tools whose cards show their full record without going through a card disclosure, so a
  * preview would be what the reader sees: the question-and-answer record reads both fields
- * directly, and an image card's details dialog shows the prompt from its arguments.
+ * directly, an image card's details dialog shows the prompt from its arguments, and a note's
+ * R cell shows the code from its arguments.
  */
 const FULL_CONTENT_TOOLS: ReadonlySet<string> = new Set([
   'ask_user_question',
   'image_gen_oai',
   'image_edit_oai',
   'gemini_image_gen',
+  'execute_r_cell_mcp_notethreads',
 ]);
 
 /**

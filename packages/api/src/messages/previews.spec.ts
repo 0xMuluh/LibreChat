@@ -309,6 +309,15 @@ describe('previewToolCall', () => {
     }
   });
 
+  it('leaves note R cells whole, since the cell shows the code from its arguments', () => {
+    const cell = toolPart({
+      name: 'execute_r_cell_mcp_notethreads',
+      args: JSON.stringify({ code: 'x <- 1\n'.repeat(400), choices: 'c'.repeat(1_000) }),
+      output: 'o'.repeat(4_000),
+    }).tool_call;
+    expect(previewToolCall(cell, limits)).toBe(cell);
+  });
+
   it('sends a background-task result whole when no valid JSON preview fits', () => {
     const tasks = Array.from({ length: 200 }, (_, i) => ({
       task_id: `task_${i}`,
