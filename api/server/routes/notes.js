@@ -228,8 +228,7 @@ authed.post(
         content: content || '',
         language,
       },
-      async () =>
-        !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
+      async () => !(await refuseConversationWrite(req, res, req.noteConversationId, 'note.revise')),
     );
     if (cell) {
       res.status(201).json(cell);

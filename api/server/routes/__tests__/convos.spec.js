@@ -2447,8 +2447,9 @@ describe('Convos Routes', () => {
   });
 
   describe('add-on write guard', () => {
-    const { refuseConversationWrite, writeGuardLoaded, archiveConversationHandler } =
-      require(MOCKS);
+    const { refuseConversationWrite, writeGuardLoaded, archiveConversationHandler } = require(
+      MOCKS,
+    );
     const { forkConversation, duplicateConversation } = require('~/server/utils/import/fork');
     const {
       archiveAllConvos,
