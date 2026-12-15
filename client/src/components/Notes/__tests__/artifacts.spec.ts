@@ -5,8 +5,17 @@ import { loadPages, loadStructures } from '../artifacts';
 
 jest.mock('axios');
 
+/** jsdom's Blob has no text(); FileReader reads it. */
+const read = (blob: Blob) =>
+  new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(blob);
+  });
+
 const artifact = (over: Partial<NoteArtifact>): NoteArtifact => ({
   id: 'a1',
+  executionId: 'e1',
   artifactType: 'file',
   relativePath: 'out.txt',
   mimeType: 'text/plain',
@@ -47,7 +56,7 @@ describe('loadPages', () => {
     await loadPages([artifact({ artifactType: 'widget', relativePath: 'runs/c/widgets/w.html' })]);
 
     const blob = (global.URL.createObjectURL as jest.Mock).mock.calls[0][0] as Blob;
-    const html = await blob.text();
+    const html = await read(blob);
     expect(blob.type).toBe('text/html');
     expect(html).toContain(NOTE_FRAME_CSP);
     expect(html.indexOf(NOTE_FRAME_CSP)).toBeLessThan(html.indexOf('cdn.example.org'));
