@@ -4,6 +4,7 @@ import type { IScheduleRun } from '@librechat/data-schemas';
 import type { ScheduleEngineDeps, JobState } from './types';
 import { hasAbortInFlight, hasResumeHandoffInFlight, retainedOutcome } from './types';
 import { isShutdownInProgress, registerShutdownTask } from '~/app/shutdown';
+import { publicReceiptStatus } from '~/agents/triggers/service';
 import { fireSchedule, BALANCE_SKIP_DISABLE_THRESHOLD } from './fire';
 import { withDetachedTelemetry } from '~/protection/detached';
 import { cancelUnstartedFixedOccurrence } from './occurrence';
@@ -281,10 +282,12 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
                 );
                 continue;
               }
-              const deliveryStatus = delivery?.status;
+              // The queue's own states (`capability_dead`, `capability_pending`, ...) read as
+              // the public ones, or a dead letter of a delivery to a capability worker would
+              // look settled and hold the run, and its capacity, until the orphan age.
+              const deliveryStatus = delivery ? publicReceiptStatus(delivery.status) : undefined;
               if (
                 deliveryStatus === 'staging' ||
-                deliveryStatus === 'batched' ||
                 deliveryStatus === 'pending' ||
                 deliveryStatus === 'leased'
               ) {

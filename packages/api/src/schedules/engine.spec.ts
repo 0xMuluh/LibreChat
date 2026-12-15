@@ -400,6 +400,41 @@ describe('reconciliation consults the durable trigger delivery', () => {
     );
   });
 
+  it('settles a refused fixed run whose dead letter a capability worker held', async () => {
+    const methods = makeMethods(makeClaimedSchedule());
+    methods.cancelFixedScheduleRun.mockResolvedValue(true);
+    const run = { ...joblessRun(YOUNG()), fixedScheduleTarget: 'conv-1' };
+    (methods.getRunsForReconciliation as jest.Mock).mockResolvedValue([run]);
+    const refused = 'Agent trigger fire was rejected (423): This note is waiting for review.';
+    await tickOnce(
+      makeDeps(methods, {
+        getJobStatus: async () => null,
+        getTriggerDelivery: async () => ({
+          status: 'capability_dead',
+          lastError: {
+            code: 'FIRE_REJECTED',
+            message: refused,
+            certainty: 'definite' as const,
+            retryable: false,
+            attemptedAt: new Date(),
+          },
+        }),
+      }),
+    );
+    expect(methods.cancelFixedScheduleRun).toHaveBeenCalled();
+    expect(methods.recordRunOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduleId: 's1', status: 'error', error: refused }),
+    );
+  });
+
+  it.each(['capability_pending', 'capability_leased', 'capability_staging', 'joining'] as const)(
+    'does NOT orphan a %s delivery past the cutoff',
+    async (status) => {
+      const methods = await runReconcile(joblessRun(OLD()), async () => ({ status }));
+      expect(methods.recordRunOutcome).not.toHaveBeenCalled();
+    },
+  );
+
   it('does NOT orphan a PENDING delivery past the cutoff (Retry-After may still fire it)', async () => {
     const methods = await runReconcile(joblessRun(OLD()), async () => ({ status: 'pending' }));
     expect(methods.recordRunOutcome).not.toHaveBeenCalled();
