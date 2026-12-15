@@ -50,12 +50,33 @@ await page.getByText('Diversity is higher').first().waitFor({ timeout: 60_000 })
 
 const frame = page.frameLocator('[data-testid="note-cell-interactive-frame"]');
 
+/** A real pointer gesture in the figure, retried: the note scrolls while its outputs load. */
+async function gesture(action, text) {
+  for (let attempt = 1; ; attempt++) {
+    await action();
+    try {
+      await frame.getByText(text).waitFor({ timeout: 5_000 });
+      return;
+    } catch (error) {
+      if (attempt === 4) {
+        throw error;
+      }
+      await page.getByTestId('note-cell-interactive-frame').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(1000);
+    }
+  }
+}
+
 await step('01-interactive-figure', async () => {
   await frame.locator('#plot').waitFor({ timeout: 30_000 });
-  await frame.locator('circle[data-id="S5"]').hover();
-  await frame.getByText('Sample S5: Shannon 3.81').waitFor();
-  await frame.locator('circle[data-id="S3"]').click();
-  await frame.getByText('Selected S3').waitFor();
+  // Let the structure below load first, so the page stops moving under the pointer.
+  await page.getByTestId('note-cell-structure-canvas').locator('canvas').first().waitFor({
+    timeout: 60_000,
+  });
+  await page.getByTestId('note-cell-interactive-frame').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1500);
+  await gesture(() => frame.locator('circle[data-id="S5"]').hover(), 'Sample S5: Shannon 3.81');
+  await gesture(() => frame.locator('circle[data-id="S3"]').click(), 'Selected S3');
   await shot('01-interactive-figure', page.getByTestId('note-cell-interactive'));
 });
 
