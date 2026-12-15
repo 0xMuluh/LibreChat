@@ -5938,7 +5938,8 @@ export const notesConfigSchema = z
     languages: z.array(z.string().min(1)).min(1).default(['r']),
     /** MCP servers whose tools act on the note they are called from: a tool with a `thread_id`
      *  input always gets the note's id, whatever the model sends, and a call whose input schema
-     *  cannot be read, or that has no note, is refused. */
+     *  cannot be read, or that has no note, is refused. The notes server, `notethreads`, is
+     *  always bound this way and need not be listed. */
     boundServers: z.array(z.string().min(1)).default([]),
   })
   .strict()

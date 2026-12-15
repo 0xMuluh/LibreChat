@@ -1298,7 +1298,6 @@ describe('MCPManager', () => {
     it.each([
       ['notethreads', 'execute_r_cell', 'current-chat'],
       ['another-server', 'execute_r_cell', 'model-supplied'],
-      ['notethreads', 'another-tool', 'model-supplied'],
     ])(
       'binds only NoteThreads R execution to its chat: %s/%s',
       async (name, toolName, expectedThread) => {
@@ -1435,6 +1434,77 @@ describe('MCPManager', () => {
         }
       },
     );
+
+    it.each([
+      ['a tool with a thread_id', 'stage_out', { thread_id: 'note-b' }, { thread_id: 'note-a' }],
+      ['a tool without one', 'r_help', { topic: 'lm' }, { topic: 'lm' }],
+    ])(
+      'binds %s on the notes server to its note with no configuration',
+      async (_case, toolName, toolArguments, expectedArguments) => {
+        const manager = new MCPManager();
+        const connection = createConnection();
+        Object.assign(connection, {
+          createdAt: 1,
+          toolListVersion: 0,
+          fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({
+            tools: [
+              {
+                name: 'stage_out',
+                inputSchema: {
+                  type: 'object',
+                  properties: { path: { type: 'string' }, thread_id: { type: 'string' } },
+                },
+              },
+              {
+                name: 'r_help',
+                inputSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+              },
+            ],
+            complete: true,
+          }),
+        });
+        jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+        await manager.callTool({
+          user: mockUser,
+          serverName: 'notethreads',
+          serverConfig,
+          toolName,
+          toolArguments,
+          requestBody: { conversationId: 'note-a' },
+          provider: 'openai',
+          flowManager: mockFlowManager,
+        });
+        expect(connection.client.request).toHaveBeenCalledWith(
+          expect.objectContaining({ params: { name: toolName, arguments: expectedArguments } }),
+          expect.anything(),
+          expect.anything(),
+        );
+      },
+    );
+
+    it('refuses a notes server tool whose schema cannot be read', async () => {
+      const manager = new MCPManager();
+      const connection = createConnection();
+      Object.assign(connection, {
+        createdAt: 1,
+        toolListVersion: 0,
+        fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({ tools: [], complete: false }),
+      });
+      jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+      await expect(
+        manager.callTool({
+          user: mockUser,
+          serverName: 'notethreads',
+          serverConfig,
+          toolName: 'stage_out',
+          toolArguments: { path: 'x', thread_id: 'note-b' },
+          requestBody: { conversationId: 'note-a' },
+          provider: 'openai',
+          flowManager: mockFlowManager,
+        }),
+      ).rejects.toThrow('stage_out is refused: its input schema could not be read.');
+      expect(connection.client.request).not.toHaveBeenCalled();
+    });
 
     it('hands the agent cell its language', async () => {
       const agentCellRunner = jest.fn(async () => 'ran');

@@ -1,6 +1,7 @@
 import {
   bindNoteThread,
   setNotesConfig,
+  isNamedNoteTool,
   withCellLanguage,
   isNoteBoundServer,
   isNoteBoundServerTool,
@@ -71,6 +72,43 @@ test('no server is bound beyond the note tools by default', () => {
     code: 'x = 1',
     thread_id: 'host-chat',
   });
+});
+
+test('the notes server binds every tool with a thread_id, with no configuration', () => {
+  // An add-on tool on the engine, such as storage, must never act on a note the model names.
+  const stageOut = {
+    type: 'object',
+    properties: {
+      place: { type: 'string' },
+      path: { type: 'string' },
+      thread_id: { type: 'string' },
+    },
+  };
+  const otherNote = { place: 'results', path: 'counts.csv', thread_id: 'note-b' };
+  expect(isNoteBoundServer('notethreads')).toBe(true);
+  expect(isNoteBoundServerTool('notethreads', stageOut)).toBe(true);
+  expect(bindNoteThread('notethreads', 'stage_out', otherNote, 'note-a', stageOut)).toEqual({
+    place: 'results',
+    path: 'counts.csv',
+    thread_id: 'note-a',
+  });
+  expect(() => bindNoteThread('notethreads', 'stage_out', otherNote, 'note-a')).toThrow(
+    'stage_out is refused: its input schema could not be read.',
+  );
+  expect(() => bindNoteThread('notethreads', 'stage_out', otherNote, '', stageOut)).toThrow(
+    'stage_out acts on a note, and this request belongs to none.',
+  );
+  const noThread = { type: 'object', properties: { topic: { type: 'string' } } };
+  expect(bindNoteThread('notethreads', 'r_help', { topic: 'lm' }, 'note-a', noThread)).toEqual({
+    topic: 'lm',
+  });
+});
+
+test('the core note tools are the named ones', () => {
+  expect(isNamedNoteTool('notethreads', 'execute_r_cell')).toBe(true);
+  expect(isNamedNoteTool('notethreads', 'search_literature')).toBe(true);
+  expect(isNamedNoteTool('notethreads', 'stage_out')).toBe(false);
+  expect(isNamedNoteTool('scverse', 'execute_r_cell')).toBe(false);
 });
 
 test('the cell tool input is unchanged while notes run only R', () => {
