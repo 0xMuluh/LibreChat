@@ -16,8 +16,8 @@ export interface AddonRunTrigger {
   mode: 'fire' | 'continue';
   /**
    * Who the run acts for: `schedule`, `subscription`, `remote_api_key` or `channel`, by its
-   * id; `internal` for a delivery the server made for itself that acts for nobody, and
-   * `unreadable` for a trigger request the server will refuse.
+   * id. For a delivery that acts for nobody, the source its event names (such as `discord`),
+   * else `internal`; `unreadable` for a trigger request the server will refuse.
    */
   source: { type: string; id: string };
   /** The event the delivery carried, such as `{ type: 'schedule.occurrence', id: ... }`. */
@@ -73,9 +73,27 @@ export function addonTriggerOf(
   };
 }
 
+type Fields = Record<string, unknown>;
+
+function fields(value: unknown): Fields {
+  return value != null && typeof value === 'object' ? (value as Fields) : {};
+}
+
 function modeOf(body: unknown): AddonRunTrigger['mode'] {
-  const fields = body != null && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-  return fields.agentTrigger != null ? 'fire' : 'continue';
+  return fields(body).agentTrigger != null ? 'fire' : 'continue';
+}
+
+/**
+ * The source the trigger host named on the event of a delivery that acts for no subject, such
+ * as Discord's `/ask`. Only the trigger host makes these requests, so the field is the server's.
+ */
+function namedSource(body: unknown): AddonRunTrigger['source'] | undefined {
+  const { agentTrigger, agentEventDelivery, agentEvent } = fields(body);
+  const event = fields(agentTrigger).event ?? fields(agentEventDelivery).event ?? agentEvent;
+  const { type, id } = fields(fields(event).source);
+  return typeof type === 'string' && type && type !== 'internal'
+    ? { type, id: typeof id === 'string' ? id : '' }
+    : undefined;
 }
 
 /**
@@ -105,7 +123,9 @@ export function readAddonRunTrigger(req?: TriggerRequest): AddonRunTrigger | und
     const context = createTriggerExecutionContext(
       req as Parameters<typeof createTriggerExecutionContext>[0],
     );
-    return addonTriggerOf(context, modeOf(req.body));
+    const trigger = addonTriggerOf(context, modeOf(req.body));
+    const named = trigger?.source.type === 'internal' ? namedSource(req.body) : undefined;
+    return named && trigger ? { ...trigger, source: named } : trigger;
   } catch {
     return {
       mode: modeOf(req.body),

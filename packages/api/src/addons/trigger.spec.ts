@@ -69,6 +69,17 @@ describe('readAddonRunTrigger', () => {
     ).toMatchObject({ source: { type: 'remote_api_key', id: 'key1' } });
   });
 
+  it("names a delivery that acts for nobody by its event's source, such as Discord", () => {
+    const ask = event('discord.ask', 'e3', { type: 'discord', id: 'd1' });
+    const body = { clientRequestId: 'k3', agentTrigger: { version: 1, event: ask } };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+      mode: 'fire',
+      source: { type: 'discord', id: 'd1' },
+      event: { type: 'discord.ask', id: 'e3' },
+      deliveryId: 'k3',
+    });
+  });
+
   it('gives a turn that reports earlier work the trigger of the run that began it', () => {
     const began = { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 };
     const body = {
