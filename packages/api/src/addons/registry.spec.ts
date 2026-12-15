@@ -114,13 +114,14 @@ describe('write guard', () => {
   test("a trigger's own request is asked with its trigger", async () => {
     const fn = jest.fn(() => ({ allowed: false as const, reason: 'In review' }));
     hooks.writeGuards.push({ name: 'signoff', fn });
-    const event = { id: 'evt_1', type: 'schedule.fired', source: { type: 'schedule', id: 's1' } };
-    const body = { agentTrigger: { version: 1, deliveryId: 'd1', event } };
+    const source = { type: 'schedule', id: 's1' };
+    const event = { id: 'evt_1', type: 'schedule.occurrence', occurredAt: 1, source };
+    const body = { clientRequestId: 'd1', agentTrigger: { version: 1, event } };
     const req = Object.assign(request(body), { _isAgentTrigger: true });
 
     expect(await refuseConversationWrite(req, response(), 'c1', 'message.create')).toBe(true);
     expect(fn).toHaveBeenCalledWith(
-      expect.objectContaining({ trigger: expect.objectContaining({ source: event.source }) }),
+      expect.objectContaining({ trigger: expect.objectContaining({ source, deliveryId: 'd1' }) }),
     );
   });
 
