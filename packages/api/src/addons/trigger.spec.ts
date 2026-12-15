@@ -97,6 +97,8 @@ describe('readAddonRunTrigger for channels', () => {
   });
 
   it('reads nothing from a key bound to something else', () => {
-    expect(readAddonRunTrigger({ body: {}, apiKeyBinding: { kind: 'other', id: 'x' } })).toBeUndefined();
+    expect(
+      readAddonRunTrigger({ body: {}, apiKeyBinding: { kind: 'other', id: 'x' } }),
+    ).toBeUndefined();
   });
 });

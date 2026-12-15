@@ -50,13 +50,11 @@ function readEvent(value: unknown): Pick<AddonRunTrigger, 'source' | 'event'> | 
  * (`apiKeyBinding`, set by the key check). `undefined` for a person's request, whatever its body
  * holds.
  */
-export function readAddonRunTrigger(
-  req?: {
-    body?: unknown;
-    _isAgentTrigger?: boolean;
-    apiKeyBinding?: { kind: string; id: string };
-  },
-): AddonRunTrigger | undefined {
+export function readAddonRunTrigger(req?: {
+  body?: unknown;
+  _isAgentTrigger?: boolean;
+  apiKeyBinding?: { kind: string; id: string };
+}): AddonRunTrigger | undefined {
   const binding = req?.apiKeyBinding;
   if (binding?.kind === 'channel_run') {
     // A Slack or Discord channel's run, which its gateway posts with a key bound to the run.
