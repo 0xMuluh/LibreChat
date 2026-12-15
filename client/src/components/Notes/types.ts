@@ -10,12 +10,17 @@ export interface TablePreview {
 export interface InteractivePage {
   id: string;
   name: string;
-  /** The page itself, as a blob the frame loads; absent when it could not be read. */
-  url?: string;
+  /** The page, with the frame's policy first, as the frame's document; absent when not shown. */
+  html?: string;
   /** Why the page is not shown: it is too large, or reading it failed. */
   unavailable?: 'too_large' | 'failed';
-  bytes: number;
   downloadUrl?: string;
+}
+
+/** What a run saved that the cell shows, and how many more it left as downloads. */
+export interface Shown<T> {
+  items: T[];
+  skipped: number;
 }
 
 /** A molecular structure a run wrote, shown in the note's viewer. */

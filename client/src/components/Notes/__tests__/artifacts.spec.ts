@@ -5,14 +5,6 @@ import { loadPages, loadStructures } from '../artifacts';
 
 jest.mock('axios');
 
-/** jsdom's Blob has no text(); FileReader reads it. */
-const read = (blob: Blob) =>
-  new Promise<string>((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.readAsText(blob);
-  });
-
 const artifact = (over: Partial<NoteArtifact>): NoteArtifact => ({
   id: 'a1',
   executionId: 'e1',
@@ -24,63 +16,85 @@ const artifact = (over: Partial<NoteArtifact>): NoteArtifact => ({
   ...over,
 });
 
-describe('loadPages', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    global.URL.createObjectURL = jest.fn(() => 'blob:page');
+const widget = (id: string, over: Partial<NoteArtifact> = {}) =>
+  artifact({ id, artifactType: 'widget', relativePath: `runs/c/widgets/${id}.html`, ...over });
+
+type Config = { signal: AbortSignal; onDownloadProgress: (event: { loaded: number }) => void };
+
+/** axios as a browser runs it: progress as the body arrives, then the body, or the abort. */
+const respond = (body: string, chunk = body.length) =>
+  (axios.get as jest.Mock).mockImplementation(async (_url: string, config: Config) => {
+    for (let loaded = chunk; loaded <= body.length; loaded += chunk) {
+      config.onDownloadProgress({ loaded });
+      if (config.signal.aborted) {
+        throw new Error('canceled');
+      }
+    }
+    return { data: body };
   });
 
-  it('reads the engine’s interactive output and the HTML a cell saved itself', async () => {
-    (axios.get as jest.Mock).mockResolvedValue({ data: '<html><head></head></html>' });
+describe('loadPages', () => {
+  beforeEach(() => jest.clearAllMocks());
 
-    const pages = await loadPages([
-      artifact({
-        id: 'w1',
-        artifactType: 'widget',
-        relativePath: 'runs/c/widgets/widget_001.html',
-      }),
+  it('reads the engine’s interactive output and the HTML a cell saved itself', async () => {
+    respond('<html><head></head></html>');
+
+    const { items, skipped } = await loadPages([
+      widget('w1'),
       artifact({ id: 'f1', relativePath: 'figures/umap.html' }),
       artifact({ id: 'f2', relativePath: 'figures/umap.png' }),
     ]);
 
-    expect(pages.map((page) => page.name)).toEqual(['widget_001.html', 'umap.html']);
-    expect(pages.every((page) => page.url === 'blob:page')).toBe(true);
-    expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(items.map((page) => page.name)).toEqual(['w1.html', 'umap.html']);
+    expect(items.every((page) => page.html?.includes(NOTE_FRAME_CSP))).toBe(true);
+    expect(skipped).toBe(0);
   });
 
-  it('puts the frame’s policy into the page before the frame loads it', async () => {
-    (axios.get as jest.Mock).mockResolvedValue({
-      data: '<html><head><script src="https://cdn.example.org/plotly.js"></script></head></html>',
-    });
+  it('puts the frame’s policy ahead of everything in the page, as the browser parses it', async () => {
+    respond('<!--<head>--><script>fetch("https://x.org")</script><head></head>');
 
-    await loadPages([artifact({ artifactType: 'widget', relativePath: 'runs/c/widgets/w.html' })]);
+    const { items } = await loadPages([widget('w1')]);
 
-    const blob = (global.URL.createObjectURL as jest.Mock).mock.calls[0][0] as Blob;
-    const html = await read(blob);
-    expect(blob.type).toBe('text/html');
-    expect(html).toContain(NOTE_FRAME_CSP);
-    expect(html.indexOf(NOTE_FRAME_CSP)).toBeLessThan(html.indexOf('cdn.example.org'));
+    const doc = new DOMParser().parseFromString(items[0].html!, 'text/html');
+    const first = doc.head.firstElementChild!;
+    expect(first.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+    expect(
+      first.compareDocumentPosition(doc.querySelector('script')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
-  it('offers a page too large to show for download instead of reading it', async () => {
-    const pages = await loadPages([
-      artifact({ artifactType: 'widget', relativePath: 'runs/c/widgets/w.html', byteSize: 9e7 }),
-    ]);
+  it('shows four figures and counts the rest', async () => {
+    respond('<p>fig</p>');
 
-    expect(pages[0].unavailable).toBe('too_large');
-    expect(pages[0].url).toBeUndefined();
+    const { items, skipped } = await loadPages(
+      ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => widget(id)),
+    );
+
+    expect(items).toHaveLength(4);
+    expect(skipped).toBe(2);
+    expect(axios.get).toHaveBeenCalledTimes(4);
+  });
+
+  it('offers a page too large to show for download, by its stored size or by what arrives', async () => {
+    const stored = await loadPages([widget('w1', { byteSize: 9e7 })]);
+    expect(stored.items[0].unavailable).toBe('too_large');
     expect(axios.get).not.toHaveBeenCalled();
+
+    // A stored size of 0, or a stale one, is not trusted: the read stops past the cap.
+    respond('x'.repeat(30_000_000), 5_000_000);
+    const read = await loadPages([widget('w2', { byteSize: 0 })]);
+    expect(read.items[0].unavailable).toBe('too_large');
+    expect(read.items[0].html).toBeUndefined();
   });
 
   it('marks a page it could not read, and keeps its download', async () => {
     (axios.get as jest.Mock).mockRejectedValue(new Error('410'));
 
-    const pages = await loadPages([
-      artifact({ artifactType: 'widget', relativePath: 'runs/c/widgets/w.html' }),
-    ]);
+    const { items } = await loadPages([widget('w1')]);
 
-    expect(pages[0].unavailable).toBe('failed');
-    expect(pages[0].downloadUrl).toBeTruthy();
+    expect(items[0].unavailable).toBe('failed');
+    expect(items[0].downloadUrl).toBeTruthy();
   });
 });
 
@@ -88,29 +102,34 @@ describe('loadStructures', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('reads PDB and CIF files a cell wrote, in their own format', async () => {
-    (axios.get as jest.Mock).mockResolvedValue({ data: 'ATOM      1  N   MET A   1' });
+    respond('ATOM      1  N   MET A   1');
 
-    const structures = await loadStructures([
+    const { items } = await loadStructures([
       artifact({ id: 's1', relativePath: 'fold/ranked_0.pdb' }),
       artifact({ id: 's2', relativePath: 'fold/model.cif' }),
       artifact({ id: 'f1', relativePath: 'fold/scores.csv' }),
     ]);
 
-    expect(structures.map((s) => [s.name, s.format])).toEqual([
+    expect(items.map((s) => [s.name, s.format])).toEqual([
       ['ranked_0.pdb', 'pdb'],
       ['model.cif', 'cif'],
     ]);
-    expect(structures[0].data).toContain('ATOM');
+    expect(items[0].data).toContain('ATOM');
   });
 
-  it('leaves a structure too large to draw as a download, and survives a failed read', async () => {
+  it('counts each structure it does not draw: too large, past the first four, or unreadable', async () => {
+    respond('ATOM');
+    const many = await loadStructures([
+      artifact({ id: 'big', relativePath: 'fold/huge.pdb', byteSize: 9e7 }),
+      ...[1, 2, 3, 4, 5].map((i) => artifact({ id: `s${i}`, relativePath: `fold/m${i}.pdb` })),
+    ]);
+    expect(many.items.map((s) => s.id)).toEqual(['s1', 's2', 's3', 's4']);
+    expect(many.skipped).toBe(2);
+
     (axios.get as jest.Mock).mockRejectedValue(new Error('404'));
-
-    expect(
-      await loadStructures([artifact({ relativePath: 'fold/huge.pdb', byteSize: 9e7 })]),
-    ).toEqual([]);
-    expect(axios.get).not.toHaveBeenCalled();
-
-    expect(await loadStructures([artifact({ relativePath: 'fold/model.pdb' })])).toEqual([]);
+    expect(await loadStructures([artifact({ relativePath: 'fold/model.pdb' })])).toEqual({
+      items: [],
+      skipped: 1,
+    });
   });
 });

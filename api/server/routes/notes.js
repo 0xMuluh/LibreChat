@@ -42,6 +42,8 @@ function withArtifactUrls(conversationId, cellId, executionId, payload) {
 
 /** Artifacts this route never renders itself: the page fetches them and shows them. */
 const SAVED = new Set(['file', 'widget']);
+/** Content a browser would run scripts in, were it to render the response. */
+const MARKUP = /^\s*(text\/html|application\/xhtml\+xml|image\/svg\+xml)\b/i;
 
 /**
  * Names the download. A file the run wrote is saved, never shown in the page; so is an
@@ -363,8 +365,9 @@ authed.get(
     res.setHeader('Content-Disposition', contentDisposition(content.artifact));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Belt and braces for a page of the user's own code: were a browser to render this response
-    // anyway, `sandbox` leaves it on an opaque origin, with no reach into the app.
-    if (content.artifact.artifactType === 'widget') {
+    // anyway, `sandbox` leaves it on an opaque origin, with no reach into the app. Keyed on the
+    // type as well, so a page a cell saved as a plain file gets it too.
+    if (content.artifact.artifactType === 'widget' || MARKUP.test(content.contentType)) {
       res.setHeader('Content-Security-Policy', `sandbox; ${NOTE_FRAME_CSP}`);
     }
     if (!content.stream) {

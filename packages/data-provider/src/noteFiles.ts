@@ -59,19 +59,21 @@ export const NOTE_FRAME_CSP = [
   "base-uri 'none'",
 ].join('; ');
 
-const HEAD_OPEN = /<head\b[^>]*>/i;
+/** A byte order mark, then blank space and a doctype: all a page keeps before the policy. */
+const LEAD = /^\uFEFF?(\s*<!doctype[^>]*>)?/i;
 
 /**
- * The page with the frame's policy as its first head element. Policies only ever intersect, so
- * a page that carries one of its own cannot widen this, and a page without a `<head>` gets one.
+ * The page with the frame's policy before anything in it. The policy is the first tag the
+ * parser sees, so it opens the document's head itself, and no comment, script or look-alike tag
+ * of the page's can come first: the page's own `<html>` and `<head>` then only add to the
+ * elements the policy opened. Policies only ever intersect, so a page that carries one of its
+ * own cannot widen this.
  */
 export function withFramePolicy(html: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}">`;
-  const head = HEAD_OPEN.exec(html);
-  if (!head) {
-    return `<head>${meta}</head>${html}`;
-  }
+  const [lead, doctype = ''] = LEAD.exec(html) ?? [''];
   return (
-    html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length)
+    doctype +
+    `<meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}">` +
+    html.slice(lead.length)
   );
 }

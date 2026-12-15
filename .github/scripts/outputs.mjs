@@ -22,6 +22,16 @@ const login = await context.request.post('/api/auth/login', {
 if (!login.ok()) {
   throw new Error(`the note's owner cannot sign in: ${login.status()}`);
 }
+// Every request bound for the leak host or a CDN is recorded and answered here, so nothing
+// leaves the runner. A request the browser refused (policy or sandbox) is never made at all.
+const requested = new Set();
+await context.route(/^https:\/\/(example\.org|cdn\.jsdelivr\.net)\//, (route) => {
+  const where = new URL(route.request().url());
+  requested.add(where.hostname === 'example.org' ? where.pathname.replace('/leak/', '') : 'cdn');
+  return route.fulfill({ contentType: 'text/html', body: '<h1>Someone else’s page</h1>' });
+});
+const popups = [];
+context.on('page', (opened) => popups.push(opened.url()));
 const page = await context.newPage();
 page.on('console', (message) => {
   if (message.type() === 'error') {
@@ -45,10 +55,23 @@ const shot = async (name, locator) => {
   await (locator ?? page).screenshot({ path: `screens/${name}.png` });
 };
 
+const widgetResponses = [];
+page.on('response', (response) => {
+  if (/\/artifacts\/[^/]+\/content$/.test(response.url()) && response.status() === 200) {
+    response.allHeaders().then((headers) => {
+      if ((headers['content-type'] ?? '').startsWith('text/html')) {
+        widgetResponses.push(response);
+      }
+    });
+  }
+});
+
 await page.goto(`/c/${seed.note}`);
 await page.getByText('Diversity is higher').first().waitFor({ timeout: 60_000 });
 
-const frame = page.frameLocator('[data-testid="note-cell-interactive-frame"]');
+const figure = page.locator('iframe[title="Interactive figure: widget_001.html"]');
+const frame = page.frameLocator('iframe[title="Interactive figure: widget_001.html"]');
+const card = page.getByTestId('note-cell-interactive').filter({ has: figure });
 
 /** A real pointer gesture in the figure, retried: the note scrolls while its outputs load. */
 async function gesture(action, text) {
@@ -61,7 +84,7 @@ async function gesture(action, text) {
       if (attempt === 4) {
         throw error;
       }
-      await page.getByTestId('note-cell-interactive-frame').scrollIntoViewIfNeeded();
+      await figure.scrollIntoViewIfNeeded();
       await page.waitForTimeout(1000);
     }
   }
@@ -73,11 +96,11 @@ await step('01-interactive-figure', async () => {
   await page.getByTestId('note-cell-structure-canvas').locator('canvas').first().waitFor({
     timeout: 60_000,
   });
-  await page.getByTestId('note-cell-interactive-frame').scrollIntoViewIfNeeded();
+  await figure.scrollIntoViewIfNeeded();
   await page.waitForTimeout(1500);
   await gesture(() => frame.locator('circle[data-id="S5"]').hover(), 'Sample S5: Shannon 3.81');
   await gesture(() => frame.locator('circle[data-id="S3"]').click(), 'Selected S3');
-  await shot('01-interactive-figure', page.getByTestId('note-cell-interactive'));
+  await shot('01-interactive-figure', card);
 });
 
 await step('02-figure-reaches-nothing', async () => {
@@ -85,38 +108,101 @@ await step('02-figure-reaches-nothing', async () => {
   await frame.getByText('fetch blocked, cdn blocked, parent blocked, storage blocked').waitFor({
     timeout: 30_000,
   });
-  const sandbox = await page.getByTestId('note-cell-interactive-frame').getAttribute('sandbox');
+  const sandbox = await figure.getAttribute('sandbox');
   if (sandbox !== 'allow-scripts allow-downloads') {
     throw new Error(`the frame's sandbox is "${sandbox}"`);
   }
+  // The page is the frame's own document: there is no address to open it at, in a new tab or
+  // anywhere else, outside the sandbox.
+  if ((await figure.getAttribute('src')) !== null || !(await figure.getAttribute('srcdoc'))) {
+    throw new Error('the figure is not the frame’s own document');
+  }
+  // The route the app reads it from hands it over as a sandboxed download, never as a page.
+  const served = widgetResponses[0];
+  if (!served) {
+    throw new Error('the app never read the figure');
+  }
+  const headers = await served.allHeaders();
+  if (!/^attachment;/.test(headers['content-disposition'] ?? '')) {
+    throw new Error(`the figure is served as "${headers['content-disposition']}"`);
+  }
+  if (!/^sandbox;/.test(headers['content-security-policy'] ?? '')) {
+    throw new Error(`the figure is served with policy "${headers['content-security-policy']}"`);
+  }
 });
 
-await step('03-structure-viewer', async () => {
+await step('03-escapes-refused', async () => {
+  const left = (name) => page.getByText(`${name} tried to open another page`);
+  // The two pages that move their own frame: give them time to try, then look at everything.
+  await Promise.all(
+    ['navigate.html', 'refresh.html'].map((name) =>
+      left(name)
+        .waitFor({ timeout: 20_000 })
+        .catch(() => {}),
+    ),
+  );
+  await page.waitForTimeout(3000);
+  // Each page's script did run, so what it tried was refused rather than never attempted.
+  for (const name of ['comment', 'script-first', 'head-x', 'bom']) {
+    await page
+      .frameLocator(`iframe[title="Interactive figure: ${name}.html"]`)
+      .locator('html[data-ran="yes"]')
+      .waitFor({ state: 'attached', timeout: 10_000 });
+  }
+  const seen = [...requested].sort();
+  console.log(`requests that left a frame: ${seen.join(', ') || 'none'}`);
+  // Only a frame moving itself may make a request; anything else got through the frame.
+  const through = seen.filter((what) => what !== 'navigate' && what !== 'refresh');
+  if (through.length) {
+    throw new Error(`these got past the frame: ${through.join(', ')}`);
+  }
+  if (popups.length) {
+    throw new Error(`a page opened a window: ${popups.join(', ')}`);
+  }
+  if (!page.url().endsWith(`/c/${seed.note}`)) {
+    throw new Error(`the note itself was moved to ${page.url()}`);
+  }
+  // A frame may still navigate itself, and that request does leave (the sandbox allows it and
+  // no policy can stop it); what must not happen is the other page showing in the note.
+  for (const name of ['navigate.html', 'refresh.html']) {
+    const what = name.replace('.html', '');
+    const gone = await left(name).isVisible();
+    console.log(
+      `${name}: request ${requested.has(what) ? 'made' : 'not made'}, figure ${gone ? 'taken down' : 'still shown'}`,
+    );
+    if (requested.has(what) && !gone) {
+      throw new Error(`${name} moved its frame to another page and the note still shows it`);
+    }
+  }
+  await shot('03-escapes-refused', page.getByTestId('note-cell-interactive').last());
+});
+
+await step('04-structure-viewer', async () => {
   const canvas = page.getByTestId('note-cell-structure-canvas');
   await canvas.waitFor({ timeout: 60_000 });
   await canvas.locator('canvas').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(2000);
-  await shot('03-structure-viewer', page.getByTestId('note-cell-structures'));
+  await shot('04-structure-viewer', page.getByTestId('note-cell-structures'));
   // A viewer that drew nothing is a flat white rectangle, and compresses to almost nothing.
-  const drawn = statSync('screens/03-structure-viewer.png').size;
+  const drawn = statSync('screens/04-structure-viewer.png').size;
   if (drawn < 8000) {
     throw new Error(`the viewer drew nothing (${drawn} bytes)`);
   }
 });
 
-await step('04-structure-turned', async () => {
+await step('05-structure-turned', async () => {
   const box = await page.getByTestId('note-cell-structure-canvas').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 160, box.y + box.height / 2 + 60, { steps: 12 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'Sticks' }).click();
-  await shot('04-structure-turned', page.getByTestId('note-cell-structures'));
+  await shot('05-structure-turned', page.getByTestId('note-cell-structures'));
 });
 
-await step('05-note', async () => {
+await step('06-note', async () => {
   await page.getByRole('button', { name: 'Cartoon' }).click();
-  await shot('05-note');
+  await shot('06-note');
 });
 
 await context.close();

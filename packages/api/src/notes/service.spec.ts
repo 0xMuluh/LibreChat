@@ -224,6 +224,80 @@ test('a download refuses a file a later cell replaced and serves one it did not'
   await expect(download()).rejects.toMatchObject({ status: 410 });
 });
 
+test('an interactive page is streamed, never larger than the engine keeps, and only as the run saved it', async () => {
+  const { Readable } = await import('stream');
+  const served: { contentLength: string | null; body: () => InstanceType<typeof Readable> } = {
+    contentLength: '9',
+    body: () => Readable.from([Buffer.from('<p>fig</>')]),
+  };
+  const stream = jest.fn(async () => ({
+    stream: served.body(),
+    contentType: 'text/html',
+    contentLength: served.contentLength,
+  }));
+  const pages = createNoteService({
+    models,
+    getConversationModel: () => undefined,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    streamArtifactFromEngine: stream,
+    signalCancel: cancel,
+  });
+  const cell = await pages.createCell({ conversationId: 'chat', userId: 'alice', content: '1' });
+  const execution = await models.NoteCellExecution.create({
+    cellId: cell.id,
+    revisionId: cell.latestRevisionId,
+    conversationId: 'chat',
+    user: 'alice',
+    status: 'completed',
+  });
+  const widget = await models.NoteExecutionArtifact.create({
+    executionId: execution._id,
+    conversationId: 'chat',
+    user: 'alice',
+    artifactType: 'widget',
+    relativePath: 'runs/cell_1/widgets/widget_001.html',
+    mimeType: 'text/html',
+    byteSize: 9,
+  });
+  const read = () =>
+    pages.getArtifactContent('chat', 'alice', cell.id, String(execution._id), String(widget._id));
+  const drain = async (source: InstanceType<typeof Readable>) => {
+    let bytes = 0;
+    for await (const chunk of source) {
+      bytes += (chunk as Buffer).length;
+    }
+    return bytes;
+  };
+
+  const content = await read();
+  expect('stream' in content && (await drain(content.stream))).toBe(9);
+  expect(stream).toHaveBeenCalledWith('chat', 'runs/cell_1/widgets/widget_001.html');
+
+  served.contentLength = '3000000000'; // a later cell wrote a huge page at the same path
+  await expect(read()).rejects.toMatchObject({ status: 410 });
+
+  await models.NoteExecutionArtifact.updateOne({ _id: widget._id }, { byteSize: 0 });
+  await expect(read()).rejects.toMatchObject({ status: 413 });
+
+  // A length the engine does not state: the stream itself ends past the cap.
+  served.contentLength = null;
+  served.body = () =>
+    Readable.from(
+      (function* () {
+        for (let i = 0; i < 30; i++) {
+          yield Buffer.alloc(1_000_000);
+        }
+      })(),
+    );
+  const unsized = await read();
+  await expect('stream' in unsized ? drain(unsized.stream) : 0).rejects.toMatchObject({
+    status: 413,
+  });
+});
+
 test('an add-on reads a file by its path in the note, and never one outside it', async () => {
   const { Readable } = await import('stream');
   const body = Readable.from(['a,b\n']);

@@ -11,6 +11,8 @@ on:
       - packages/api/src/notes/**
       - packages/data-provider/src/noteFiles.ts
       - api/server/routes/notes.js
+      - api/server/services/NoteCells/**
+      - client/package.json
       - .github/scripts/outputs.*
       - .github/workflows/omicsbase-outputs.yml
   workflow_dispatch:

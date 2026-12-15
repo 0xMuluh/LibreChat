@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Download, Atom } from 'lucide-react';
 import { Spinner, TooltipAnchor } from '@librechat/client';
-import type { NoteStructure } from './types';
+import type { NoteStructure, Shown } from './types';
 import { useDownload } from './useDownload';
 import { useLocalize } from '~/hooks';
 
@@ -9,17 +9,17 @@ import { useLocalize } from '~/hooks';
 const Viewer = lazy(() => import('./Viewer'));
 
 /** Each structure a run wrote, full width under the cell, in a viewer the reader can turn. */
-export function Structures({ structures }: { structures: NoteStructure[] }) {
+export function Structures({ shown }: { shown: Shown<NoteStructure> }) {
   const localize = useLocalize();
   const { download, pending } = useDownload();
 
-  if (structures.length === 0) {
+  if (shown.items.length === 0 && shown.skipped === 0) {
     return null;
   }
 
   return (
     <div className="mb-2.5 space-y-3" data-testid="note-cell-structures">
-      {structures.map((structure) => (
+      {shown.items.map((structure) => (
         <div
           key={structure.id}
           className="border-border-light dark:border-border-heavy overflow-hidden rounded-xl border bg-white p-2 shadow-sm dark:bg-black"
@@ -62,6 +62,11 @@ export function Structures({ structures }: { structures: NoteStructure[] }) {
           </Suspense>
         </div>
       ))}
+      {shown.skipped > 0 && (
+        <p className="text-text-secondary px-1 text-xs" data-testid="note-cell-structures-skipped">
+          {localize('com_ui_note_structure_skipped', { 0: shown.skipped })}
+        </p>
+      )}
     </div>
   );
 }

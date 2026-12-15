@@ -61,18 +61,35 @@ describe('withFramePolicy', () => {
     expect(NOTE_FRAME_CSP).not.toMatch(/https?:/);
   });
 
-  it('puts the policy before anything the page loads', () => {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}">`;
+
+  it('puts the policy right after the doctype, before anything the page loads', () => {
     const page =
       '<!DOCTYPE html><html><head><script src="plotly.js"></script></head><body></body></html>';
-    const framed = withFramePolicy(page);
-    expect(framed.indexOf('Content-Security-Policy')).toBeLessThan(framed.indexOf('plotly.js'));
-    expect(framed).toContain(`content="${NOTE_FRAME_CSP}"`);
+    expect(withFramePolicy(page)).toBe(`<!DOCTYPE html>${meta}${page.slice(15)}`);
   });
 
-  it('gives a page without a head one', () => {
-    expect(withFramePolicy('<div id="widget"></div>')).toBe(
-      `<head><meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}"></head><div id="widget"></div>`,
+  it('puts the policy first in a page without a doctype or head', () => {
+    expect(withFramePolicy('<div id="widget"></div>')).toBe(`${meta}<div id="widget"></div>`);
+  });
+
+  it.each([
+    ['a head inside a comment', '<!--<head>--><script>fetch("https://x.org")</script>'],
+    ['a script before the head', '<script>fetch("https://x.org")</script><head></head>'],
+    [
+      'a tag that only starts like head',
+      '<head-x></head-x><script>fetch("https://x.org")</script>',
+    ],
+    ['a comment before the doctype', '<!-- x --><!DOCTYPE html><script>fetch(1)</script>'],
+  ])('cannot be put after the page’s own code by %s', (_, page) => {
+    expect(withFramePolicy(page)).toBe(meta + page);
+  });
+
+  it('drops a byte order mark and keeps blank space and the doctype ahead of the policy', () => {
+    expect(withFramePolicy('\uFEFF\n  <!doctype html>\n<script>1</script>')).toBe(
+      `\n  <!doctype html>${meta}\n<script>1</script>`,
     );
+    expect(withFramePolicy('\uFEFF<script>1</script>')).toBe(`${meta}<script>1</script>`);
   });
 
   it('cannot be widened by a policy the page carries itself', () => {

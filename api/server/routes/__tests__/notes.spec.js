@@ -319,6 +319,17 @@ describe('note routes: serving an artifact', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
   });
 
+  it('sandboxes any page a cell saved, whatever kind of output it is', async () => {
+    for (const mimeType of ['text/html; charset=utf-8', 'image/svg+xml']) {
+      const res = await get(
+        { artifactType: 'file', relativePath: 'figures/volcano.html', mimeType },
+        '<script>1</script>',
+      ).expect(200);
+      expect(res.headers['content-disposition']).toMatch(/^attachment;/);
+      expect(res.headers['content-security-policy']).toMatch(/^sandbox;/);
+    }
+  });
+
   it('leaves a plot shown in the page as it was', async () => {
     const res = await get(
       { artifactType: 'plot', relativePath: 'runs/r1/plots/1.png', mimeType: 'image/png' },

@@ -1,3 +1,4 @@
+import { pipeline, Transform } from 'stream';
 import { logger } from '@librechat/data-schemas';
 import type { Readable } from 'stream';
 import type { SerializedExecution, SerializedArtifact } from './serialization';
@@ -14,6 +15,27 @@ export type ArtifactContent = { contentType: string; artifact: SerializedArtifac
   | { buffer: Buffer }
   | { stream: Readable; contentLength?: string | null }
 );
+
+/**
+ * The largest interactive page passed on, as the engine keeps none larger. Every reader's
+ * browser asks for a cell's pages when the note opens, so a page a later cell made huge is
+ * refused rather than streamed to all of them.
+ */
+const MAX_WIDGET_BYTES = 25_000_000;
+
+/** Ends a stream with an error once more than `max` bytes have passed through it. */
+function capped(stream: Readable, max: number): Readable {
+  let seen = 0;
+  const limit = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      seen += chunk.length;
+      done(seen > max ? new NoteError('Interactive output too large', 413) : null, chunk);
+    },
+  });
+  // A failure on either side ends both, so the reader's request never hangs.
+  pipeline(stream, limit, () => {});
+  return limit;
+}
 
 /** A run this young is still being handed to its job; older ones without a job were orphaned. */
 const RECONCILE_GRACE_MS = 5000;
@@ -230,6 +252,29 @@ export function createExecutionStore(
       return {
         buffer: Buffer.from(execution.stdout, 'utf8'),
         contentType: 'text/plain; charset=utf-8',
+        artifact: serializeArtifact(artifact),
+      };
+    }
+
+    if (artifact.artifactType === 'widget' && streamArtifactFromEngine) {
+      const { stream, contentType, contentLength } = await streamArtifactFromEngine(
+        conversationId,
+        artifact.relativePath,
+      );
+      // The engine reports each page's size; a page of another size is no longer the run's.
+      const length = contentLength != null ? Number(contentLength) : null;
+      if (length != null && artifact.byteSize > 0 && length !== artifact.byteSize) {
+        stream.destroy();
+        throw new NoteError('A later cell replaced this output; run this cell again', 410);
+      }
+      if (length != null && length > MAX_WIDGET_BYTES) {
+        stream.destroy();
+        throw new NoteError('Interactive output too large', 413);
+      }
+      return {
+        stream: capped(stream, MAX_WIDGET_BYTES),
+        contentLength,
+        contentType: artifact.mimeType || contentType,
         artifact: serializeArtifact(artifact),
       };
     }

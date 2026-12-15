@@ -1,6 +1,7 @@
 import React from 'react';
 import axios from 'axios';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { InteractivePage } from '../types';
 import { triggerDownload } from '~/utils';
 import { Output } from '../Output';
 
@@ -30,6 +31,8 @@ jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
 const url = '/api/notes/c1/cells/a/executions/b/artifacts/t1/content';
 const table = { file: 'counts.csv', rows: 2, cols: 3, markdown: '| a |', url };
 
+const none = { items: [], skipped: 0 };
+
 const renderOutput = () =>
   render(
     <Output
@@ -37,8 +40,8 @@ const renderOutput = () =>
       stdout=""
       executionError={null}
       authPlotUrls={[]}
-      pages={[]}
-      structures={[]}
+      pages={none}
+      structures={none}
       tables={[table]}
     />,
   );
@@ -87,8 +90,8 @@ describe('Output console', () => {
         stdout={stdout}
         executionError={null}
         authPlotUrls={[]}
-        pages={[]}
-        structures={[]}
+        pages={none}
+        structures={none}
         tables={[]}
       />,
     );
@@ -125,39 +128,55 @@ describe('Output console', () => {
 });
 
 describe('Output interactive figures', () => {
-  const show = (page: Parameters<typeof Output>[0]['pages'][number]) =>
+  const show = (page: InteractivePage, skipped = 0) =>
     render(
       <Output
         execution={null}
         stdout=""
         executionError={null}
         authPlotUrls={[]}
-        pages={[page]}
-        structures={[]}
+        pages={{ items: [page], skipped }}
+        structures={none}
         tables={[]}
       />,
     );
 
-  it('shows the page in a frame that runs scripts and has no origin of its own', () => {
-    show({ id: 'w1', name: 'widget_001.html', url: 'blob:figure', bytes: 400_000 });
+  it('shows the page as the frame’s own document, running scripts with no origin of its own', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' });
 
     const frame = screen.getByTestId('note-cell-interactive-frame');
-    expect(frame).toHaveAttribute('src', 'blob:figure');
+    expect(frame).toHaveAttribute('srcdoc', '<p>figure</p>');
+    expect(frame).not.toHaveAttribute('src');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-downloads');
-    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
+  });
+
+  it('takes the figure down once its page navigates the frame away', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>', downloadUrl: url });
+
+    fireEvent.load(screen.getByTestId('note-cell-interactive-frame'));
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+    fireEvent.load(screen.getByTestId('note-cell-interactive-frame'));
+
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByTestId('note-cell-interactive-left')).toHaveTextContent(
+      'tried to open another page',
+    );
+    expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
   });
 
   it('says so, and keeps the download, when the page is too large to show', () => {
-    show({
-      id: 'w1',
-      name: 'widget_001.html',
-      bytes: 90_000_000,
-      unavailable: 'too_large',
-      downloadUrl: url,
-    });
+    show({ id: 'w1', name: 'widget_001.html', unavailable: 'too_large', downloadUrl: url });
 
     expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
     expect(screen.getByText(/too large to show here/)).toBeInTheDocument();
     expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
+  });
+
+  it('says how many figures past the first four are not shown', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' }, 3);
+
+    expect(screen.getByTestId('note-cell-interactive-skipped')).toHaveTextContent(
+      'past the first four: 3',
+    );
   });
 });

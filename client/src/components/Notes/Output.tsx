@@ -85,8 +85,8 @@ export function Output({
         executionError ||
         endingNotice ||
         authPlotUrls.length > 0 ||
-        pages.length > 0 ||
-        structures.length > 0 ||
+        pages.items.length + pages.skipped > 0 ||
+        structures.items.length + structures.skipped > 0 ||
         tables.length > 0 ||
         files.length > 0) && (
         <div className="border-border-light bg-surface-secondary/30 dark:border-border-heavy dark:bg-surface-secondary/10 border-t p-3">
@@ -206,8 +206,8 @@ export function Output({
             </div>
           )}
 
-          <Interactive pages={pages} />
-          <Structures structures={structures} />
+          <Interactive shown={pages} />
+          <Structures shown={structures} />
 
           {authPlotUrls.length > 0 && (
             <div className="space-y-3">
