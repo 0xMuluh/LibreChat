@@ -225,6 +225,67 @@ describe('loadPlugin', () => {
     });
   });
 
+  describe('Claude Code manifest', () => {
+    it('loads a plugin whose only manifest is .claude-plugin/plugin.json', async () => {
+      await write(
+        '.claude-plugin/plugin.json',
+        JSON.stringify({
+          name: 'demo',
+          version: '1.2.0',
+          description: 'Demo tools.',
+          author: 'Demo Lab',
+          repository: { type: 'git', url: 'https://example.org/demo.git' },
+          commands: ['./commands/run.md'],
+          hooks: './hooks/hooks.json',
+        }),
+      );
+      await write('skills/summarize/SKILL.md', skillDocument('summarize'));
+      const result = await load();
+      expect(result.status).toBe('loaded');
+      if (result.status !== 'loaded') {
+        return;
+      }
+      expect(result.plugin.manifest).toMatchObject({
+        name: 'demo',
+        version: '1.2.0',
+        description: 'Demo tools.',
+        author: { name: 'Demo Lab' },
+        repository: 'https://example.org/demo.git',
+      });
+      expect(result.plugin.skills.map((skill) => skill.name)).toEqual(['summarize']);
+      expect(result.plugin.diagnostics).toEqual([]);
+    });
+
+    it('reads plugin.json when the plugin has both manifests', async () => {
+      await writeManifest({ description: 'Agent Plugins manifest' });
+      await write(
+        '.claude-plugin/plugin.json',
+        JSON.stringify({ name: 'other', description: 'Claude Code manifest' }),
+      );
+      const result = await load();
+      expect(result.status === 'loaded' && result.plugin.manifest).toMatchObject({
+        name: 'demo',
+        description: 'Agent Plugins manifest',
+      });
+    });
+
+    it('rejects a plugin whose Claude Code manifest is not valid JSON, naming that file', async () => {
+      await write('.claude-plugin/plugin.json', '{ nope');
+      const result = await load();
+      expect(result.status).toBe('rejected');
+      expect(result.status === 'rejected' && result.diagnostics[0]).toMatchObject({
+        code: 'manifest_invalid_json',
+        location: '.claude-plugin/plugin.json',
+      });
+    });
+
+    it('rejects a Claude Code manifest whose name this client refuses', async () => {
+      await write('.claude-plugin/plugin.json', JSON.stringify({ name: 'Demo Tools' }));
+      const result = await load();
+      expect(result.status).toBe('rejected');
+    });
+  });
+
   describe('rejection', () => {
     it('rejects a plugin with no manifest', async () => {
       const result = await load();

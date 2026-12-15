@@ -293,7 +293,7 @@ describe('loadDeploymentSkillsFromDirectory', () => {
     });
   });
 
-  it('rejects case-colliding recognized frontmatter keys at startup', async () => {
+  it('skips a skill with case-colliding recognized frontmatter keys and logs it', async () => {
     const root = await makeTempRoot();
     await writeDeploymentSkill(root, {
       name: 'case-collision-frontmatter',
@@ -311,12 +311,22 @@ describe('loadDeploymentSkillsFromDirectory', () => {
       ].join('\n'),
     });
 
-    await expect(
-      loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), { projectRoot: root }),
-    ).rejects.toThrow(/both resolve to "allowed-tools"/);
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+
+    const registry = await loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), {
+      projectRoot: root,
+    });
+
+    expect(registry.list()).toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Skill folder skill\/case-collision-frontmatter was skipped: .*both resolve to "allowed-tools"/,
+      ),
+    );
+    error.mockRestore();
   });
 
-  it('rejects malformed SKILL.md frontmatter at startup', async () => {
+  it('skips a skill with malformed SKILL.md frontmatter and loads the others', async () => {
     const root = await makeTempRoot();
     await writeDeploymentSkill(root, {
       name: 'bad-frontmatter',
@@ -330,30 +340,82 @@ describe('loadDeploymentSkillsFromDirectory', () => {
         'Body',
       ].join('\n'),
     });
+    await writeDeploymentSkill(root, { name: 'good-skill' });
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
 
-    await expect(
-      loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), { projectRoot: root }),
-    ).rejects.toThrow(/frontmatter\.user-invocable/);
+    const registry = await loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), {
+      projectRoot: root,
+    });
+
+    expect(registry.list().map((skill) => skill.name)).toEqual(['good-skill']);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Skill folder skill\/bad-frontmatter was skipped: .*frontmatter\.user-invocable/,
+      ),
+    );
+    error.mockRestore();
   });
 
-  it('validates bundled file paths at startup', async () => {
+  it('skips a skill whose SKILL.md has no front matter or no description', async () => {
+    const root = await makeTempRoot();
+    await writeDeploymentSkill(root, { name: 'no-frontmatter', frontmatter: '# Just a body\n' });
+    await writeDeploymentSkill(root, {
+      name: 'no-description',
+      frontmatter: ['---', 'name: no-description', '---', '', 'Body'].join('\n'),
+    });
+    await writeDeploymentSkill(root, { name: 'good-skill' });
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+
+    const registry = await loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), {
+      projectRoot: root,
+    });
+
+    expect(registry.list().map((skill) => skill.name)).toEqual(['good-skill']);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('Skill folder skill/no-frontmatter was skipped'),
+    );
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('Skill folder skill/no-description was skipped'),
+    );
+    error.mockRestore();
+  });
+
+  it('skips a skill with an invalid bundled file path and logs it', async () => {
     const root = await makeTempRoot();
     const skillDir = await writeDeploymentSkill(root, { name: 'bad-path' });
     await fs.promises.writeFile(path.join(skillDir, 'references', 'bad path.txt'), 'bad');
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
 
-    await expect(
-      loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), { projectRoot: root }),
-    ).rejects.toThrow(/relativePath: Relative path contains invalid characters/);
+    const registry = await loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), {
+      projectRoot: root,
+    });
+
+    expect(registry.list()).toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Skill folder skill\/bad-path was skipped: .*relativePath: Relative path contains invalid characters/,
+      ),
+    );
+    error.mockRestore();
   });
 
-  it('rejects duplicate deployment skill names', async () => {
+  it('loads the first of two folders with the same skill name and skips the later one', async () => {
     const root = await makeTempRoot();
-    await writeDeploymentSkill(root, { folder: 'one', name: 'duplicate-name' });
     await writeDeploymentSkill(root, { folder: 'two', name: 'duplicate-name' });
+    await writeDeploymentSkill(root, { folder: 'one', name: 'duplicate-name' });
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => logger);
 
-    await expect(
-      loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), { projectRoot: root }),
-    ).rejects.toThrow(/Duplicate deployment skill name "duplicate-name"/);
+    const registry = await loadDeploymentSkillsFromDirectory(path.join(root, 'skill'), {
+      projectRoot: root,
+    });
+
+    expect(registry.list().map((skill) => skill.sourceMetadata?.directory)).toEqual(['skill/one']);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'Skill folder skill/two was skipped: duplicate deployment skill name "duplicate-name", already loaded from skill/one',
+      ),
+    );
+    error.mockRestore();
   });
 });
 
