@@ -9,8 +9,8 @@ import {
   type NoteCellExecution,
   type NoteArtifact,
 } from '~/data-provider/Notes/notesCellsApi';
-import { loadPages, loadStructures } from './artifacts';
 import { parseCellMeta, parseMarkdownOutput } from './parsing';
+import { loadPages, loadStructures } from './artifacts';
 import { addonRefusalOf } from '~/addons/refusal';
 import { useShareContext } from '~/Providers';
 

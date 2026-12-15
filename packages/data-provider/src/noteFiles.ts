@@ -48,10 +48,10 @@ export const NOTE_FRAME_CSP = [
   "default-src 'none'",
   "script-src 'unsafe-inline' 'unsafe-eval' blob: data:",
   "style-src 'unsafe-inline' data:",
-  "img-src data: blob:",
-  "font-src data:",
-  "media-src data: blob:",
-  "worker-src blob:",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+  'worker-src blob:',
   "connect-src 'none'",
   "form-action 'none'",
   "frame-src 'none'",
@@ -71,5 +71,7 @@ export function withFramePolicy(html: string): string {
   if (!head) {
     return `<head>${meta}</head>${html}`;
   }
-  return html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length);
+  return (
+    html.slice(0, head.index + head[0].length) + meta + html.slice(head.index + head[0].length)
+  );
 }

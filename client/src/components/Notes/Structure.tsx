@@ -54,7 +54,7 @@ export function Structures({ structures }: { structures: NoteStructure[] }) {
           <Suspense
             fallback={
               <div className="flex h-[500px] w-full items-center justify-center rounded-lg bg-white">
-                <Spinner className="text-text-secondary size-5" />
+                <Spinner className="size-5" />
               </div>
             }
           >

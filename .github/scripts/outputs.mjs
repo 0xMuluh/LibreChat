@@ -64,9 +64,7 @@ await step('02-figure-reaches-nothing', async () => {
   await frame.getByText('fetch blocked, cdn blocked, parent blocked, storage blocked').waitFor({
     timeout: 30_000,
   });
-  const sandbox = await page
-    .getByTestId('note-cell-interactive-frame')
-    .getAttribute('sandbox');
+  const sandbox = await page.getByTestId('note-cell-interactive-frame').getAttribute('sandbox');
   if (sandbox !== 'allow-scripts allow-downloads') {
     throw new Error(`the frame's sandbox is "${sandbox}"`);
   }

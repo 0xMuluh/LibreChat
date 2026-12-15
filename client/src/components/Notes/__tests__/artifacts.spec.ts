@@ -25,7 +25,11 @@ describe('loadPages', () => {
     (axios.get as jest.Mock).mockResolvedValue({ data: '<html><head></head></html>' });
 
     const pages = await loadPages([
-      artifact({ id: 'w1', artifactType: 'widget', relativePath: 'runs/c/widgets/widget_001.html' }),
+      artifact({
+        id: 'w1',
+        artifactType: 'widget',
+        relativePath: 'runs/c/widgets/widget_001.html',
+      }),
       artifact({ id: 'f1', relativePath: 'figures/umap.html' }),
       artifact({ id: 'f2', relativePath: 'figures/umap.png' }),
     ]);

@@ -135,7 +135,9 @@ test('registers each interactive output the run saved', () => {
 
 test('tells the agent the figure is under the cell rather than at an engine URL', () => {
   expect(
-    labelEngineFiles('[Interactive output](http://engine/projects/c/runs/r1/widgets/widget_001.html)'),
+    labelEngineFiles(
+      '[Interactive output](http://engine/projects/c/runs/r1/widgets/widget_001.html)',
+    ),
   ).toBe('Interactive figure (shown under the cell)');
 });
 

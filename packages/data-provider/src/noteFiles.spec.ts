@@ -62,7 +62,8 @@ describe('withFramePolicy', () => {
   });
 
   it('puts the policy before anything the page loads', () => {
-    const page = '<!DOCTYPE html><html><head><script src="plotly.js"></script></head><body></body></html>';
+    const page =
+      '<!DOCTYPE html><html><head><script src="plotly.js"></script></head><body></body></html>';
     const framed = withFramePolicy(page);
     expect(framed.indexOf('Content-Security-Policy')).toBeLessThan(framed.indexOf('plotly.js'));
     expect(framed).toContain(`content="${NOTE_FRAME_CSP}"`);
@@ -75,7 +76,8 @@ describe('withFramePolicy', () => {
   });
 
   it('cannot be widened by a policy the page carries itself', () => {
-    const page = '<html><head></head><body><meta http-equiv="Content-Security-Policy" content="default-src *"></body></html>';
+    const page =
+      '<html><head></head><body><meta http-equiv="Content-Security-Policy" content="default-src *"></body></html>';
     const framed = withFramePolicy(page);
     expect(framed.indexOf(NOTE_FRAME_CSP)).toBeLessThan(framed.indexOf('default-src *'));
   });

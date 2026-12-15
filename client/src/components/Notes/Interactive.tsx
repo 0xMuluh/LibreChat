@@ -1,5 +1,5 @@
-import { Download, MousePointerClick } from 'lucide-react';
 import { TooltipAnchor } from '@librechat/client';
+import { Download, MousePointerClick } from 'lucide-react';
 import type { InteractivePage } from './types';
 import { useDownload } from './useDownload';
 import { useLocalize } from '~/hooks';

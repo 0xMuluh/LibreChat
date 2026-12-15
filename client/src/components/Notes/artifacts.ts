@@ -1,7 +1,12 @@
 import axios from 'axios';
-import { isStructure, withFramePolicy, structureFormat, isInteractivePage } from 'librechat-data-provider';
-import type { InteractivePage, NoteStructure } from './types';
+import {
+  isStructure,
+  withFramePolicy,
+  structureFormat,
+  isInteractivePage,
+} from 'librechat-data-provider';
 import type { NoteArtifact } from '~/data-provider/Notes/notesCellsApi';
+import type { InteractivePage, NoteStructure } from './types';
 
 /**
  * A page larger than this is offered for download instead of shown: it is the reader's browser
