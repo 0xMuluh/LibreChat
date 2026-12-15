@@ -1,0 +1,82 @@
+import {
+  isStructure,
+  engineRunFile,
+  NOTE_FRAME_CSP,
+  withFramePolicy,
+  structureFormat,
+  isInteractivePage,
+} from './noteFiles';
+
+const engineUrl = (kind: string, file: string) =>
+  `http://engine:8001/projects/note-1/runs/cell_ab/${kind}/${file}`;
+
+describe('engineRunFile', () => {
+  it('names a run’s plots, tables and interactive outputs', () => {
+    expect(engineRunFile(engineUrl('plots', 'plot_001.png'))).toEqual({
+      kind: 'plot',
+      file: 'plot_001.png',
+    });
+    expect(engineRunFile(engineUrl('tables', 'table_001.csv'))).toEqual({
+      kind: 'table',
+      file: 'table_001.csv',
+    });
+    expect(engineRunFile(engineUrl('widgets', 'widget_001.html'))).toEqual({
+      kind: 'widget',
+      file: 'widget_001.html',
+    });
+  });
+
+  it('leaves every other URL alone', () => {
+    expect(engineRunFile('https://example.org/widgets/widget_001.html')).toBeNull();
+    expect(engineRunFile(null)).toBeNull();
+  });
+});
+
+describe('what a cell’s own files are shown as', () => {
+  it('shows a page as an interactive figure', () => {
+    expect(isInteractivePage('figures/volcano.html')).toBe(true);
+    expect(isInteractivePage('figures/volcano.HTM')).toBe(true);
+    expect(isInteractivePage('figures/volcano.png')).toBe(false);
+    expect(isInteractivePage('html')).toBe(false);
+  });
+
+  it('shows PDB and the CIF family in the viewer, and reads each in its own format', () => {
+    expect(isStructure('fold/ranked_0.pdb')).toBe(true);
+    expect(isStructure('fold/model.cif')).toBe(true);
+    expect(isStructure('fold/model.mmcif')).toBe(true);
+    expect(isStructure('fold/model.pdb.gz')).toBe(false);
+    expect(isStructure('notes.txt')).toBe(false);
+    expect(structureFormat('fold/ranked_0.pdb')).toBe('pdb');
+    expect(structureFormat('fold/model.ent')).toBe('pdb');
+    expect(structureFormat('fold/model.mmcif')).toBe('cif');
+  });
+});
+
+describe('withFramePolicy', () => {
+  it('reaches nothing: no network, no other origin, no plugin', () => {
+    expect(NOTE_FRAME_CSP).toContain("default-src 'none'");
+    expect(NOTE_FRAME_CSP).toContain("connect-src 'none'");
+    expect(NOTE_FRAME_CSP).toContain("frame-src 'none'");
+    expect(NOTE_FRAME_CSP).toContain("base-uri 'none'");
+    expect(NOTE_FRAME_CSP).not.toMatch(/https?:/);
+  });
+
+  it('puts the policy before anything the page loads', () => {
+    const page = '<!DOCTYPE html><html><head><script src="plotly.js"></script></head><body></body></html>';
+    const framed = withFramePolicy(page);
+    expect(framed.indexOf('Content-Security-Policy')).toBeLessThan(framed.indexOf('plotly.js'));
+    expect(framed).toContain(`content="${NOTE_FRAME_CSP}"`);
+  });
+
+  it('gives a page without a head one', () => {
+    expect(withFramePolicy('<div id="widget"></div>')).toBe(
+      `<head><meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}"></head><div id="widget"></div>`,
+    );
+  });
+
+  it('cannot be widened by a policy the page carries itself', () => {
+    const page = '<html><head></head><body><meta http-equiv="Content-Security-Policy" content="default-src *"></body></html>';
+    const framed = withFramePolicy(page);
+    expect(framed.indexOf(NOTE_FRAME_CSP)).toBeLessThan(framed.indexOf('default-src *'));
+  });
+});

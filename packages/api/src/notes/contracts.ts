@@ -87,7 +87,7 @@ export interface Artifact {
   executionId: Types.ObjectId;
   conversationId: string;
   user: string;
-  artifactType: 'console' | 'plot' | 'table' | 'file';
+  artifactType: 'console' | 'plot' | 'table' | 'file' | 'widget';
   relativePath: string;
   mimeType: string;
   byteSize: number;
@@ -108,6 +108,8 @@ export interface NoteEngineResult {
   engine_run_dir?: string;
   run_dir?: string;
   plots?: string[];
+  /** Interactive outputs the run saved, one self-contained HTML page each. */
+  widgets?: { url?: string; file?: string; bytes?: number }[];
   tables?: { url?: string; file?: string; markdown?: string; rows?: number; cols?: number }[];
   /** Files the run wrote, relative to the note folder (at most 50). */
   files?: { path?: string; bytes?: number; mtime_ns?: number; url?: string }[];

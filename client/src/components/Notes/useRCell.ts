@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { useToastContext } from '@librechat/client';
-import type { RCellBlockProps, TablePreview } from './types';
+import type { RCellBlockProps, TablePreview, InteractivePage, NoteStructure } from './types';
 import {
   noteCellsApi,
   TERMINAL_STATUSES,
@@ -9,6 +9,7 @@ import {
   type NoteCellExecution,
   type NoteArtifact,
 } from '~/data-provider/Notes/notesCellsApi';
+import { loadPages, loadStructures } from './artifacts';
 import { parseCellMeta, parseMarkdownOutput } from './parsing';
 import { addonRefusalOf } from '~/addons/refusal';
 import { useShareContext } from '~/Providers';
@@ -65,6 +66,8 @@ export function useRCell(
   const [history, setHistory] = useState<NoteCellExecution[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [authPlotUrls, setAuthPlotUrls] = useState<string[]>([]);
+  const [pages, setPages] = useState<InteractivePage[]>([]);
+  const [structures, setStructures] = useState<NoteStructure[]>([]);
   const [tables, setTables] = useState<TablePreview[]>(initialTables);
   const [legacyStdout, setLegacyStdout] = useState<string | null>(null);
 
@@ -110,6 +113,17 @@ export function useRCell(
       const arts = exec.artifacts || [];
       const plotArts = arts.filter((a) => a.artifactType === 'plot' && a.contentUrl);
       const tableArts = arts.filter((a) => a.artifactType === 'table');
+      const [nextPages, nextStructures] = await Promise.all([
+        loadPages(arts),
+        loadStructures(arts),
+      ]);
+      for (const page of nextPages) {
+        if (page.url) {
+          blobUrlsRef.current.push(page.url);
+        }
+      }
+      setPages(nextPages);
+      setStructures(nextStructures);
 
       const plotUrls: string[] = [];
       for (const art of plotArts) {
@@ -459,6 +473,8 @@ export function useRCell(
       setRunCode(null);
       setExecution(exec);
       setAuthPlotUrls([]);
+      setPages([]);
+      setStructures([]);
       setTables([]);
       setLegacyStdout(null);
       startPolling(cellId, exec.id);
@@ -523,6 +539,8 @@ export function useRCell(
     showHistory,
     setShowHistory,
     authPlotUrls,
+    pages,
+    structures,
     tables,
     isDirty,
     execStatus,

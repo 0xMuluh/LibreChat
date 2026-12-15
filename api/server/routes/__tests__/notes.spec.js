@@ -12,6 +12,7 @@ const mockNoteCells = {
   listCells: jest.fn(),
   appendRevision: jest.fn(),
   executeCell: jest.fn(),
+  getArtifactContent: jest.fn(),
 };
 
 jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
@@ -274,5 +275,57 @@ describe('note routes: an add-on write guard', () => {
 
     expect(guard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'note.execute' }));
     expect(mockNoteCells.executeCell).not.toHaveBeenCalled();
+  });
+});
+
+describe('note routes: serving an artifact', () => {
+  let app;
+
+  beforeAll(() => {
+    app = express();
+    app.use('/api/notes', require('../notes'));
+  });
+
+  beforeEach(() => {
+    mockViewer.current = { id: 'owner' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'convo-b',
+      userId: 'owner',
+    });
+  });
+
+  const get = (artifact, buffer) => {
+    mockNoteCells.getArtifactContent.mockResolvedValue({
+      buffer: Buffer.from(buffer),
+      contentType: artifact.mimeType,
+      artifact,
+    });
+    return request(app).get('/api/notes/convo-b/cells/c1/executions/e1/artifacts/a1/content');
+  };
+
+  it('keeps an interactive output off this origin: it is saved, sandboxed and reaches nothing', async () => {
+    const res = await get(
+      {
+        artifactType: 'widget',
+        relativePath: 'runs/r1/widgets/widget_001.html',
+        mimeType: 'text/html',
+      },
+      '<html><script>fetch("/api/user")</script></html>',
+    ).expect(200);
+
+    expect(res.headers['content-disposition']).toMatch(/^attachment;/);
+    expect(res.headers['content-security-policy']).toMatch(/^sandbox;/);
+    expect(res.headers['content-security-policy']).toContain("connect-src 'none'");
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('leaves a plot shown in the page as it was', async () => {
+    const res = await get(
+      { artifactType: 'plot', relativePath: 'runs/r1/plots/1.png', mimeType: 'image/png' },
+      'PNG',
+    ).expect(200);
+
+    expect(res.headers['content-disposition']).toMatch(/^inline;/);
+    expect(res.headers['content-security-policy']).toBeUndefined();
   });
 });

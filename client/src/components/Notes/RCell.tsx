@@ -53,6 +53,8 @@ export default function RCell(props: RCellBlockProps) {
     showHistory,
     setShowHistory,
     authPlotUrls,
+    pages,
+    structures,
     tables,
     isDirty,
     execStatus,
@@ -412,6 +414,8 @@ export default function RCell(props: RCellBlockProps) {
             : executionError
         }
         authPlotUrls={authPlotUrls}
+        pages={pages}
+        structures={structures}
         tables={tables}
         endingNotice={endingNotice(execution, localize)}
       />

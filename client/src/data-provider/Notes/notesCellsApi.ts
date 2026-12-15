@@ -11,7 +11,7 @@ export type NoteCellExecutionStatus =
 export type NoteArtifact = {
   id: string;
   executionId: string;
-  artifactType: 'plot' | 'table' | 'console' | 'file';
+  artifactType: 'plot' | 'table' | 'console' | 'file' | 'widget';
   relativePath: string;
   mimeType: string;
   byteSize: number;

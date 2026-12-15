@@ -32,7 +32,15 @@ const table = { file: 'counts.csv', rows: 2, cols: 3, markdown: '| a |', url };
 
 const renderOutput = () =>
   render(
-    <Output execution={null} stdout="" executionError={null} authPlotUrls={[]} tables={[table]} />,
+    <Output
+      execution={null}
+      stdout=""
+      executionError={null}
+      authPlotUrls={[]}
+      pages={[]}
+      structures={[]}
+      tables={[table]}
+    />,
   );
 
 describe('Output table download', () => {
@@ -79,6 +87,8 @@ describe('Output console', () => {
         stdout={stdout}
         executionError={null}
         authPlotUrls={[]}
+        pages={[]}
+        structures={[]}
         tables={[]}
       />,
     );
@@ -111,5 +121,43 @@ describe('Output console', () => {
     expect(consoleText()).toContain('line 100');
     expect(consoleText()).not.toContain('line 60\n');
     expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Output interactive figures', () => {
+  const show = (page: Parameters<typeof Output>[0]['pages'][number]) =>
+    render(
+      <Output
+        execution={null}
+        stdout=""
+        executionError={null}
+        authPlotUrls={[]}
+        pages={[page]}
+        structures={[]}
+        tables={[]}
+      />,
+    );
+
+  it('shows the page in a frame that runs scripts and has no origin of its own', () => {
+    show({ id: 'w1', name: 'widget_001.html', url: 'blob:figure', bytes: 400_000 });
+
+    const frame = screen.getByTestId('note-cell-interactive-frame');
+    expect(frame).toHaveAttribute('src', 'blob:figure');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-downloads');
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
+  });
+
+  it('says so, and keeps the download, when the page is too large to show', () => {
+    show({
+      id: 'w1',
+      name: 'widget_001.html',
+      bytes: 90_000_000,
+      unavailable: 'too_large',
+      downloadUrl: url,
+    });
+
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByText(/too large to show here/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
   });
 });
