@@ -16,8 +16,8 @@ export interface AddonRunTrigger {
   mode: 'fire' | 'continue';
   /**
    * Who the run acts for: `schedule`, `subscription`, `remote_api_key` or `channel`, by its
-   * id. For a delivery that acts for nobody, the source its event names (such as `discord`),
-   * else `internal`; `unreadable` for a trigger request the server will refuse.
+   * id. For a delivery that acts for no subject, the source its event names (such as
+   * `discord`); `unreadable` for a trigger request the server will refuse.
    */
   source: { type: string; id: string };
   /** The event the delivery carried, such as `{ type: 'schedule.occurrence', id: ... }`. */
@@ -48,23 +48,31 @@ const SUBJECT_SOURCES = {
 
 const UNKNOWN_EVENT = { type: 'unknown', id: '' };
 
-/** The add-on view of a run's execution context. Undefined for a run no trigger started. */
+/**
+ * The add-on view of a run's execution context. Undefined for a run no trigger started, and for
+ * a person's own turn the trigger host delivers. `named` is the source the delivery's event
+ * names, for one that acts for no subject.
+ */
 export function addonTriggerOf(
   context: ExecutionContext | undefined,
   mode: AddonRunTrigger['mode'],
+  named?: AddonRunTrigger['source'],
 ): AddonRunTrigger | undefined {
   const source = context?.source;
   if (source?.type !== 'trigger') return;
   const { subject, delivery, origin } = source;
+  // A delivery that acts for no subject is a person's own turn (a queued turn, a session start,
+  // the result of their own task) unless its event names an outside source. Work a schedule,
+  // subscription or key began keeps that subject, so its lineage is not lost here.
+  const from = subject ? { type: SUBJECT_SOURCES[subject.kind], id: subject.id } : named;
+  if (!from) return;
   const event = delivery
     ? { type: delivery.event.type, id: delivery.event.id }
     : { ...UNKNOWN_EVENT };
   const began = origin?.delivery?.event;
   return {
     mode: source.resumed ? 'continue' : mode,
-    source: subject
-      ? { type: SUBJECT_SOURCES[subject.kind], id: subject.id }
-      : { type: 'internal', id: delivery?.key ?? event.id },
+    source: from,
     event,
     ...(delivery?.key && { deliveryId: delivery.key }),
     ...(source.manual && { manual: true }),
@@ -123,9 +131,7 @@ export function readAddonRunTrigger(req?: TriggerRequest): AddonRunTrigger | und
     const context = createTriggerExecutionContext(
       req as Parameters<typeof createTriggerExecutionContext>[0],
     );
-    const trigger = addonTriggerOf(context, modeOf(req.body));
-    const named = trigger?.source.type === 'internal' ? namedSource(req.body) : undefined;
-    return named && trigger ? { ...trigger, source: named } : trigger;
+    return addonTriggerOf(context, modeOf(req.body), namedSource(req.body));
   } catch {
     return {
       mode: modeOf(req.body),

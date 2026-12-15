@@ -103,6 +103,37 @@ describe('readAddonRunTrigger', () => {
     });
   });
 
+  it("gives a person's own turns the trigger host delivers no trigger", () => {
+    const internal = (type: string, id: string) => event(type, id, { type: 'internal', id });
+    const queued = { clientRequestId: 'k4', agentEvent: internal('queued_turn', 'queued') };
+    const started = {
+      clientRequestId: 'k5',
+      agentTrigger: { version: 1, event: internal('session.start', 'session') },
+    };
+    const woken = {
+      clientRequestId: 'k6',
+      agentEvent: internal('subagent.completion', 'task-2'),
+      agentCompletion: { version: 1, sourceId: 'task-2' },
+    };
+    for (const body of [queued, started, woken]) {
+      expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toBeUndefined();
+    }
+  });
+
+  it("gives the wake-up for a task a person's queued turn began no trigger", () => {
+    const began = { id: 'e0', type: 'queued_turn', occurredAt: 1 };
+    const body = {
+      clientRequestId: 'k7',
+      agentEvent: event('subagent.completion', 'e7', { type: 'internal', id: 'task-3' }),
+      agentCompletion: {
+        version: 1,
+        sourceId: 'task-3',
+        trigger: { origin: { agentId: 'a1', delivery: { key: 'k0', event: began } } },
+      },
+    };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toBeUndefined();
+  });
+
   it('reads nothing from a request the trigger host did not sign', () => {
     const body = {
       clientRequestId: 'k1',

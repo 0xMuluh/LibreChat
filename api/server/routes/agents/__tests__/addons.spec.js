@@ -303,6 +303,33 @@ describe('runs a trigger started', () => {
     );
   });
 
+  it("gives a person's queued turn, which the trigger host delivers, no trigger", async () => {
+    const { emitNoteEvent } = require('@librechat/api');
+    mockAgentController.mockImplementationOnce(async (_req, res) => {
+      emitNoteEvent('note.cell.executed', { conversationId: 'c1', userId: 'user-1', cellId: 'c' });
+      res.sendStatus(202);
+    });
+    await request(triggerApp())
+      .post('/api/agents/chat/agents')
+      .set('x-test-trigger', '1')
+      .send({
+        agent_id: 'agent_1',
+        endpoint: 'agents',
+        conversationId: 'c1',
+        clientRequestId: 'k4',
+        agentEvent: {
+          id: 'q1',
+          type: 'queued_turn',
+          occurredAt: 2,
+          source: { type: 'internal', id: 'queued' },
+        },
+      })
+      .expect(202);
+
+    expect(admission.mock.calls[0][0].trigger).toBeUndefined();
+    expect(noteEvents[0].payload.trigger).toBeUndefined();
+  });
+
   it('gives a person who copies the trigger fields into their request no trigger', async () => {
     await request(triggerApp())
       .post('/api/agents/chat/agents')
