@@ -12,6 +12,8 @@ export {
   guardConversationWrite,
   refuseRun,
 } from './registry';
+export { readRunTrigger, withRunTrigger, currentRunTrigger } from './trigger';
+export type { RunTrigger } from './trigger';
 export type {
   AddonDecision,
   ConversationWriteKind,

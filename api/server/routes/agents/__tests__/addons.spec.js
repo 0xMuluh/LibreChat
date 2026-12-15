@@ -45,6 +45,7 @@ const guard = jest.fn(({ kind }) =>
 const admission = jest.fn(() =>
   refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
 );
+const noteEvents = [];
 
 let app;
 
@@ -62,6 +63,7 @@ beforeAll(async () => {
       register(ctx) {
         ctx.guards.beforeConversationWrite(guard);
         ctx.spend.beforeRun(admission);
+        ctx.notes.onEvent((event, payload) => noteEvents.push({ event, payload }));
       },
     }),
   });
@@ -79,6 +81,7 @@ beforeAll(async () => {
 afterEach(() => {
   refusals.write = null;
   refusals.run = null;
+  noteEvents.length = 0;
 });
 
 describe('agents chat: add-on write guard', () => {
@@ -161,5 +164,75 @@ describe('add-on run admission', () => {
     expect(conversationId).toEqual(expect.any(String));
     expect(conversationId).not.toBe('new');
     expect(runConversationId).toBe(conversationId);
+  });
+});
+
+describe('runs a trigger started', () => {
+  const schedule = {
+    version: 1,
+    deliveryId: 'sched:s1:2026-12-15T10:00:00-000Z',
+    event: {
+      id: 'sched:s1:2026-12-15T10:00:00-000Z',
+      type: 'schedule.occurrence',
+      occurredAt: 1_797_328_800_000,
+      source: { id: 's1', type: 'schedule' },
+    },
+  };
+
+  /** The chat route as the trigger host reaches it: the request is marked as its own. */
+  function triggerApp() {
+    const triggered = express();
+    triggered.use(express.json());
+    triggered.use((req, _res, next) => {
+      req.user = { id: 'user-1' };
+      req._isAgentTrigger = req.get('x-test-trigger') === '1';
+      next();
+    });
+    triggered.use('/api/agents/chat', require('../chat'));
+    return triggered;
+  }
+
+  it("hands the schedule to admission and to the note events of the run's cells", async () => {
+    const { emitNoteEvent } = require('@librechat/api');
+    mockAgentController.mockImplementationOnce(async (_req, res) => {
+      await Promise.resolve();
+      emitNoteEvent('note.cell.executed', {
+        conversationId: 'c1',
+        userId: 'user-1',
+        cellId: 'cell-1',
+        executionId: 'run-1',
+        language: 'r',
+      });
+      res.sendStatus(202);
+    });
+
+    await request(triggerApp())
+      .post('/api/agents/chat/agents')
+      .set('x-test-trigger', '1')
+      .send({ agent_id: 'agent_1', endpoint: 'agents', text: 'Report', agentTrigger: schedule })
+      .expect(202);
+
+    const trigger = {
+      mode: 'fire',
+      source: { type: 'schedule', id: 's1' },
+      event: { type: 'schedule.occurrence', id: schedule.event.id },
+      deliveryId: schedule.deliveryId,
+    };
+    expect(admission).toHaveBeenCalledWith(expect.objectContaining({ trigger }));
+    expect(noteEvents).toEqual([
+      {
+        event: 'note.cell.executed',
+        payload: expect.objectContaining({ cellId: 'cell-1', trigger }),
+      },
+    ]);
+  });
+
+  it('gives a person who copies the trigger fields into their request no trigger', async () => {
+    await request(triggerApp())
+      .post('/api/agents/chat/agents')
+      .send({ agent_id: 'agent_1', endpoint: 'agents', text: 'Report', agentTrigger: schedule })
+      .expect(202);
+
+    expect(admission.mock.calls[0][0].trigger).toBeUndefined();
   });
 });

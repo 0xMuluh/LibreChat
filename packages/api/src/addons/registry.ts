@@ -4,6 +4,8 @@ import type { AuditLog, ITransaction } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
+import type { RunTrigger } from './trigger';
+import { currentRunTrigger, readRunTrigger } from './trigger';
 
 export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
 
@@ -34,6 +36,8 @@ export type RunAdmission = (run: {
   conversationId?: string;
   model?: string;
   endpoint?: string;
+  /** Set when a schedule, an event or a channel started the run, not a person. */
+  trigger?: RunTrigger;
 }) => AddonDecision | Promise<AddonDecision>;
 
 export type SignInHandler = (signIn: {
@@ -73,9 +77,18 @@ async function call<T>(name: string, hook: string, run: () => T): Promise<Awaite
   }
 }
 
+/**
+ * Passes a note event to the add-ons. An event raised inside a run a trigger started (the cells
+ * its agent writes and runs) carries that `trigger`; one a person raised has none.
+ */
 export const emitNoteEvent: NoteEventListener = (event, payload) => {
+  if (hooks.noteEvents.length === 0) {
+    return;
+  }
+  const trigger = currentRunTrigger();
+  const sent = trigger && !('trigger' in payload) ? { ...payload, trigger } : payload;
   for (const { name, fn } of hooks.noteEvents) {
-    void call(name, `notes.onEvent(${event})`, () => fn(event, payload));
+    void call(name, `notes.onEvent(${event})`, () => fn(event, sent));
   }
 };
 
@@ -236,6 +249,7 @@ export async function refuseRun(
     conversationId: req.body?.conversationId,
     model: (await req.body?.endpointOption?.agent)?.model ?? undefined,
     endpoint: req.body?.endpoint,
+    trigger: readRunTrigger(req),
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
