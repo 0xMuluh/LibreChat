@@ -42,6 +42,9 @@ export type RunAdmission = (run: {
   trigger?: AddonRunTrigger;
 }) => AddonDecision | Promise<AddonDecision>;
 
+/** Told of each run every admission allowed, before it starts. */
+export type RunAdmitted = (run: Parameters<RunAdmission>[0]) => unknown;
+
 export type SignInHandler = (signIn: {
   user: unknown;
   provider: 'saml' | 'openid';
@@ -60,6 +63,7 @@ export const hooks = {
   noteEvents: [] as Hook<NoteEventHandler>[],
   writeGuards: [] as Hook<ConversationWriteGuard>[],
   runAdmissions: [] as Hook<RunAdmission>[],
+  runAdmitted: [] as Hook<RunAdmitted>[],
   transactionListeners: [] as Hook<(transaction: ITransaction) => unknown>[],
   auditSinks: [] as Hook<(entry: AuditLog) => unknown>[],
   signInHandlers: [] as Hook<SignInHandler>[],
@@ -247,7 +251,7 @@ export async function refuseRun(
   res: Response,
   fields?: Partial<RunFields>,
 ): Promise<boolean> {
-  if (hooks.runAdmissions.length === 0) {
+  if (hooks.runAdmissions.length === 0 && hooks.runAdmitted.length === 0) {
     return false;
   }
   const run = {
@@ -265,6 +269,9 @@ export async function refuseRun(
       res.status(402).json({ error: decision.reason || RUN_REFUSED });
       return true;
     }
+  }
+  for (const { name, fn } of hooks.runAdmitted) {
+    await call(name, 'spend.onAdmitted', () => fn(run));
   }
   return false;
 }

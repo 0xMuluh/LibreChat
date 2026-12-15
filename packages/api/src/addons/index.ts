@@ -25,6 +25,7 @@ export type {
   ConversationWriteKind,
   ConversationWriteGuard,
   RunAdmission,
+  RunAdmitted,
   SignInHandler,
   NoteEventHandler,
 } from './registry';

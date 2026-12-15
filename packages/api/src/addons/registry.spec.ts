@@ -360,6 +360,20 @@ describe('spend admission', () => {
     });
   });
 
+  test('onAdmitted hears of a run every admission allowed, and not of a refused one', async () => {
+    const admitted = jest.fn();
+    hooks.runAdmitted.push({ name: 'audit', fn: admitted });
+    hooks.runAdmissions.push({ name: 'budgets', fn: () => ({ allowed: true as const }) });
+
+    expect(await refuseRun(request({ conversationId: 'c1' }), response())).toBe(false);
+    expect(admitted).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1' }));
+
+    admitted.mockClear();
+    hooks.runAdmissions.push({ name: 'signoff', fn: () => ({ allowed: false, reason: 'No' }) });
+    expect(await refuseRun(request({ conversationId: 'c1' }), response())).toBe(true);
+    expect(admitted).not.toHaveBeenCalled();
+  });
+
   test('an admission that throws is logged and skipped', async () => {
     hooks.runAdmissions.push({
       name: 'budgets',
