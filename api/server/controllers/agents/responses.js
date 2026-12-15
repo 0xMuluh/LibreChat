@@ -118,8 +118,8 @@ const {
   createGeneratedFileQueue,
   refuseConversationWrite,
   refuseRun,
-  readRunTrigger,
-  withRunTrigger,
+  readAddonRunTrigger,
+  withAddonRunTrigger,
 } = require('@librechat/api');
 const {
   createResponsesToolEndCallback,
@@ -1712,7 +1712,7 @@ const getResponse = createStoredForegroundResponseReader({
 module.exports = {
   // A run a channel or trigger started carries it to the note events its agent's cells raise.
   createResponse: withResponsePersistenceErrors((req, res) =>
-    withRunTrigger(readRunTrigger(req), () => createResponse(req, res)),
+    withAddonRunTrigger(readAddonRunTrigger(req), () => createResponse(req, res)),
   ),
   getResponse,
   listModels,

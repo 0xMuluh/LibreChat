@@ -1,12 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ServerRequest } from '~/types/http';
 
 /**
  * What started a run that no person started: a schedule's occurrence, a webhook or provider
  * event, a channel message, a background completion. Read only from a request the trigger host
  * signed (`req._isAgentTrigger`), so a person's own request cannot claim one.
  */
-export interface RunTrigger {
+export interface AddonRunTrigger {
   /** `fire` starts a conversation; `continue` adds a turn to one. */
   mode: 'fire' | 'continue';
   /** The trigger's source, such as `{ type: 'schedule', id: <schedule id> }`. */
@@ -30,7 +29,7 @@ function text(value: unknown): string | undefined {
 }
 
 /** The event part of a trigger body field, or `undefined` when it is not one. */
-function readEvent(value: unknown): Pick<RunTrigger, 'source' | 'event'> | undefined {
+function readEvent(value: unknown): Pick<AddonRunTrigger, 'source' | 'event'> | undefined {
   const event = fields(value);
   const source = fields(event?.source);
   const sourceType = text(source?.type);
@@ -51,12 +50,13 @@ function readEvent(value: unknown): Pick<RunTrigger, 'source' | 'event'> | undef
  * (`apiKeyBinding`, set by the key check). `undefined` for a person's request, whatever its body
  * holds.
  */
-export function readRunTrigger(
-  req?: Pick<ServerRequest, 'body'> & {
+export function readAddonRunTrigger(
+  req?: {
+    body?: unknown;
     _isAgentTrigger?: boolean;
     apiKeyBinding?: { kind: string; id: string };
   },
-): RunTrigger | undefined {
+): AddonRunTrigger | undefined {
   const binding = req?.apiKeyBinding;
   if (binding?.kind === 'channel_run') {
     // A Slack or Discord channel's run, which its gateway posts with a key bound to the run.
@@ -77,7 +77,7 @@ export function readRunTrigger(
   if (fire) {
     const read = readEvent(fire.event);
     return read
-      ? ({ mode: 'fire', ...read, deliveryId: text(fire.deliveryId) } satisfies RunTrigger)
+      ? ({ mode: 'fire', ...read, deliveryId: text(fire.deliveryId) } satisfies AddonRunTrigger)
       : undefined;
   }
   const delivery = fields(body?.agentEventDelivery);
@@ -87,7 +87,7 @@ export function readRunTrigger(
       mode: 'continue',
       ...read,
       deliveryId: text(delivery?.deliveryKey),
-    } satisfies RunTrigger;
+    } satisfies AddonRunTrigger;
   }
   const completion = fields(body?.agentCompletion);
   const sourceId = text(completion?.sourceId);
@@ -96,21 +96,21 @@ export function readRunTrigger(
         mode: 'continue',
         source: { type: 'internal', id: sourceId },
         event: { type: 'completion', id: sourceId },
-      } satisfies RunTrigger)
+      } satisfies AddonRunTrigger)
     : undefined;
 }
 
-const current = new AsyncLocalStorage<RunTrigger>();
+const current = new AsyncLocalStorage<AddonRunTrigger>();
 
 /**
  * Runs `fn` with `trigger` as the current run's trigger, so the note events the run raises
  * (its agent's cells) carry it. Without a trigger `fn` runs as it is.
  */
-export function withRunTrigger<T>(trigger: RunTrigger | undefined, fn: () => T): T {
+export function withAddonRunTrigger<T>(trigger: AddonRunTrigger | undefined, fn: () => T): T {
   return trigger ? current.run(trigger, fn) : fn();
 }
 
 /** The trigger of the run this code belongs to, if a trigger started it. */
-export function currentRunTrigger(): RunTrigger | undefined {
+export function currentAddonRunTrigger(): AddonRunTrigger | undefined {
   return current.getStore();
 }

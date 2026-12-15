@@ -15,8 +15,8 @@ const {
   admitAssistantRequest,
   createOpenIDTokenRefresh,
   refuseRun,
-  readRunTrigger,
-  withRunTrigger,
+  readAddonRunTrigger,
+  withAddonRunTrigger,
   getRunConversationId,
   guardConversationWrite,
   createKeyRunResume,
@@ -98,7 +98,7 @@ const controller = async (req, res, next) => {
     return;
   }
   // A run a trigger started carries it to the note events its agent's cells raise.
-  await withRunTrigger(readRunTrigger(req), () =>
+  await withAddonRunTrigger(readAddonRunTrigger(req), () =>
     AgentController(req, res, next, initializeClient, addTitle.generateTitle),
   );
 };

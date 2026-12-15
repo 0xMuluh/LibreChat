@@ -1,4 +1,4 @@
-import { currentRunTrigger, readRunTrigger, withRunTrigger } from './trigger';
+import { currentAddonRunTrigger, readAddonRunTrigger, withAddonRunTrigger } from './trigger';
 
 const event = (type: string, id: string, source: { type: string; id: string }) => ({
   id,
@@ -7,7 +7,7 @@ const event = (type: string, id: string, source: { type: string; id: string }) =
   source,
 });
 
-describe('readRunTrigger', () => {
+describe('readAddonRunTrigger', () => {
   it('reads a fire', () => {
     const body = {
       agentTrigger: {
@@ -16,7 +16,7 @@ describe('readRunTrigger', () => {
         event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
       },
     };
-    expect(readRunTrigger({ _isAgentTrigger: true, body })).toEqual({
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body })).toEqual({
       mode: 'fire',
       source: { type: 'schedule', id: 's1' },
       event: { type: 'schedule.occurrence', id: 'e1' },
@@ -31,19 +31,19 @@ describe('readRunTrigger', () => {
         event: event('issues.opened', 'e2', { type: 'subscription', id: 'sub1' }),
       },
     };
-    expect(readRunTrigger({ _isAgentTrigger: true, body: delivered })).toEqual({
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: delivered })).toEqual({
       mode: 'continue',
       source: { type: 'subscription', id: 'sub1' },
       event: { type: 'issues.opened', id: 'e2' },
       deliveryId: 'k1',
     });
     const evented = { agentEvent: event('ping', 'e3', { type: 'webhook', id: 'w1' }) };
-    expect(readRunTrigger({ _isAgentTrigger: true, body: evented })).toMatchObject({
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: evented })).toMatchObject({
       mode: 'continue',
       source: { type: 'webhook', id: 'w1' },
     });
     const completed = { agentCompletion: { version: 1, sourceId: 'task-1' } };
-    expect(readRunTrigger({ _isAgentTrigger: true, body: completed })).toEqual({
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: completed })).toEqual({
       mode: 'continue',
       source: { type: 'internal', id: 'task-1' },
       event: { type: 'completion', id: 'task-1' },
@@ -54,18 +54,18 @@ describe('readRunTrigger', () => {
     const body = {
       agentTrigger: { version: 1, event: event('x', 'e', { type: 'schedule', id: 's' }) },
     };
-    expect(readRunTrigger({ body })).toBeUndefined();
-    expect(readRunTrigger({ _isAgentTrigger: false, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ body })).toBeUndefined();
+    expect(readAddonRunTrigger({ _isAgentTrigger: false, body })).toBeUndefined();
   });
 
   it('reads nothing from a malformed trigger', () => {
     const body = { agentTrigger: { event: { type: 'x', id: 'e', source: { type: '' } } } };
-    expect(readRunTrigger({ _isAgentTrigger: true, body })).toBeUndefined();
-    expect(readRunTrigger({ _isAgentTrigger: true, body: {} })).toBeUndefined();
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: {} })).toBeUndefined();
   });
 });
 
-describe('withRunTrigger', () => {
+describe('withAddonRunTrigger', () => {
   const trigger = {
     mode: 'fire' as const,
     source: { type: 'schedule', id: 's1' },
@@ -73,23 +73,23 @@ describe('withRunTrigger', () => {
   };
 
   it('keeps the trigger through awaits inside the run, and not outside it', async () => {
-    const seen = await withRunTrigger(trigger, async () => {
+    const seen = await withAddonRunTrigger(trigger, async () => {
       await new Promise((resolve) => setTimeout(resolve, 1));
-      return currentRunTrigger();
+      return currentAddonRunTrigger();
     });
     expect(seen).toBe(trigger);
-    expect(currentRunTrigger()).toBeUndefined();
+    expect(currentAddonRunTrigger()).toBeUndefined();
   });
 
   it('runs without a trigger as it is', () => {
-    expect(withRunTrigger(undefined, () => currentRunTrigger())).toBeUndefined();
+    expect(withAddonRunTrigger(undefined, () => currentAddonRunTrigger())).toBeUndefined();
   });
 });
 
-describe('readRunTrigger for channels', () => {
+describe('readAddonRunTrigger for channels', () => {
   it("reads a channel run from its key's binding", () => {
     const binding = { kind: 'channel_run', id: 'ch1/run1' };
-    expect(readRunTrigger({ body: {}, apiKeyBinding: binding })).toEqual({
+    expect(readAddonRunTrigger({ body: {}, apiKeyBinding: binding })).toEqual({
       mode: 'fire',
       source: { type: 'channel', id: 'ch1' },
       event: { type: 'channel.message', id: 'run1' },
@@ -97,6 +97,6 @@ describe('readRunTrigger for channels', () => {
   });
 
   it('reads nothing from a key bound to something else', () => {
-    expect(readRunTrigger({ body: {}, apiKeyBinding: { kind: 'other', id: 'x' } })).toBeUndefined();
+    expect(readAddonRunTrigger({ body: {}, apiKeyBinding: { kind: 'other', id: 'x' } })).toBeUndefined();
   });
 });
