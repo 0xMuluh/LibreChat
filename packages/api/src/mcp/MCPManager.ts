@@ -60,12 +60,6 @@ import {
   createScheduledMCPTransportError,
 } from './errors';
 import {
-  projectMCPAppRuntimeTarget,
-  type MCPAppBindingCodec,
-  type MCPAppBindingSubject,
-  type MCPAppRuntimeTarget,
-} from './apps/binding';
-import {
   bindNoteThread,
   isAgentCellTool,
   isNamedNoteTool,
@@ -73,6 +67,12 @@ import {
   isAgentCellReadTool,
   isNoteBoundServerTool,
 } from '~/notes/mcp';
+import {
+  projectMCPAppRuntimeTarget,
+  type MCPAppBindingCodec,
+  type MCPAppBindingSubject,
+  type MCPAppRuntimeTarget,
+} from './apps/binding';
 import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
