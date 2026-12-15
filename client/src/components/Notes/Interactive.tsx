@@ -13,6 +13,8 @@ import { useLocalize } from '~/hooks';
  * note. Its policy (NOTE_FRAME_CSP) stops it fetching anything.
  */
 const SANDBOX = 'allow-scripts allow-downloads';
+/** How long after the note itself starts to unload a figure's leaving is not its own. */
+const UNLOAD_GRACE_MS = 5000;
 
 /**
  * One figure. The page is the frame's own document (`srcdoc`), so there is no address to open
@@ -25,19 +27,33 @@ function Figure({ page }: { page: InteractivePage }) {
   const localize = useLocalize();
   const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef(0);
+  const unloading = useRef(0);
   const [left, setLeft] = useState(false);
 
   useEffect(() => {
+    // When the reader leaves the app, every frame in it is told to unload too, after the note
+    // itself; that is not the figure leaving, and a figure taken down then would stay down on
+    // Back. A navigation the reader cancels lifts this after a few seconds.
+    const onUnload = () => {
+      unloading.current = Date.now();
+    };
     // Only this frame's own window: a message from anywhere else changes nothing.
     const onMessage = (event: MessageEvent) => {
-      if (event.source && event.source === frame.current?.contentWindow) {
-        if (event.data === NOTE_FRAME_LEFT) {
-          setLeft(true);
-        }
+      if (
+        event.data === NOTE_FRAME_LEFT &&
+        event.source &&
+        event.source === frame.current?.contentWindow &&
+        Date.now() - unloading.current > UNLOAD_GRACE_MS
+      ) {
+        setLeft(true);
       }
     };
+    window.addEventListener('beforeunload', onUnload);
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('message', onMessage);
+    };
   }, []);
 
   if (left) {

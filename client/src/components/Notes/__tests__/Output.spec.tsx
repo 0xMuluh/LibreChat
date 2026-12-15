@@ -181,6 +181,20 @@ describe('Output interactive figures', () => {
     expect(screen.getByTestId('note-cell-interactive-left')).toBeInTheDocument();
   });
 
+  it('keeps the figure when the reader leaves the note itself', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' });
+    const frame = screen.getByTestId('note-cell-interactive-frame') as HTMLIFrameElement;
+
+    act(() => {
+      window.dispatchEvent(new Event('beforeunload'));
+      window.dispatchEvent(
+        new MessageEvent('message', { data: 'omicsbase:figure-left', source: frame.contentWindow }),
+      );
+    });
+
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+  });
+
   it('says so, and keeps the download, when the page is too large to show', () => {
     show({ id: 'w1', name: 'widget_001.html', unavailable: 'too_large', downloadUrl: url });
 

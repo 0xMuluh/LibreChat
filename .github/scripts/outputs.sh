@@ -109,6 +109,16 @@ cat > "engine/projects/$note/$run/widgets/widget_001.html" <<'PAGE'
 </html>
 PAGE
 
+# A real plotly page, its library inlined as htmlwidgets inlines one, for its own PNG button.
+plotly=/tmp/outputs-runner/node_modules/plotly.js-dist-min/plotly.min.js
+{
+  printf '<!DOCTYPE html><html><head><meta charset="utf-8"><title>plotly</title>'
+  printf '<script src="data:text/javascript;base64,%s"></script></head>' "$(base64 -w0 "$plotly")"
+  printf '<body style="margin:0"><div id="plotly" style="width:100%%;height:440px"></div><script>'
+  printf 'Plotly.newPlot("plotly",[{x:[1,2,3,4,5],y:[2.41,3.08,3.52,2.86,3.81],mode:"markers",'
+  printf 'type:"scatter"}],{title:{text:"Shannon diversity, plotly"}});</script></body></html>'
+} > "engine/projects/$note/$run/widgets/widget_002.html"
+
 # The structure the run wrote: an ideal poly-alanine helix, named as a prediction would be.
 python3 - "engine/projects/$note/fold/ranked_0.pdb" <<'EOF'
 import math, sys
@@ -174,6 +184,16 @@ cat > "$w2/stall.html" <<'PAGE'
 <p>leaves for a page that never finishes</p>
 <script>setTimeout(() => { location.href = 'https://example.org/leak/stall'; }, 1000);</script>
 PAGE
+# It replaces parent first, to silence the frame's word that it is leaving.
+e3=runs/cell_e3
+mkdir -p "engine/projects/$note/$e3/widgets"
+cat > "engine/projects/$note/$e3/widgets/swap.html" <<'PAGE'
+<p>replaces parent, then leaves for a page that never finishes</p>
+<script>
+  parent = { postMessage() {} };
+  setTimeout(() => { location.href = 'https://example.org/leak/swap'; }, 1000);
+</script>
+PAGE
 # The run's pages as artifacts: path and size, as the engine reports them.
 pages() {
   local dir=$1
@@ -185,8 +205,10 @@ pages() {
 }
 escapes1=$(pages $e1 comment.html script-first.html head-x.html bom.html)
 escapes2=$(pages $e2 leave.html navigate.html refresh.html stall.html)
+escapes3=$(pages $e3 swap.html)
 
 widget_bytes=$(stat -c %s "engine/projects/$note/$run/widgets/widget_001.html")
+plotly_bytes=$(stat -c %s "engine/projects/$note/$run/widgets/widget_002.html")
 structure_bytes=$(stat -c %s "engine/projects/$note/fold/ranked_0.pdb")
 # The engine records a file's own modification time; the app refuses one that has changed since.
 structure_mtime=$(date -r "engine/projects/$note/fold/ranked_0.pdb" +%s%3N)
@@ -203,6 +225,7 @@ const cell = ObjectId(), revision = ObjectId(), execution = ObjectId();
 const escapes = [
   { call: 'call_2', code: '# Pages that try to run before the frame policy', pages: $escapes1 },
   { call: 'call_3', code: '# Pages that try to leave the frame', pages: $escapes2 },
+  { call: 'call_4', code: '# A page that silences its frame, then leaves', pages: $escapes3 },
 ].map((e) => ({ ...e, cell: ObjectId(), revision: ObjectId(), execution: ObjectId() }));
 const code = [
   '# Shannon diversity by arm, interactive: hover a sample',
@@ -244,6 +267,9 @@ db.noteexecutionartifacts.insertMany([
   { executionId: execution, conversationId: note, user: owner, artifactType: 'widget',
     relativePath: run + '/widgets/widget_001.html', mimeType: 'text/html',
     byteSize: $widget_bytes, createdAt: now },
+  { executionId: execution, conversationId: note, user: owner, artifactType: 'widget',
+    relativePath: run + '/widgets/widget_002.html', mimeType: 'text/html',
+    byteSize: $plotly_bytes, createdAt: now },
   { executionId: execution, conversationId: note, user: owner, artifactType: 'file',
     relativePath: 'fold/ranked_0.pdb', mimeType: 'chemical/x-pdb',
     byteSize: $structure_bytes, modifiedAt: new Date($structure_mtime), createdAt: now },

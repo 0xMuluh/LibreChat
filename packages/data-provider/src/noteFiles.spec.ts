@@ -63,7 +63,10 @@ describe('withFramePolicy', () => {
   });
 
   const policy = `<meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}">`;
-  const watch = `<script>for(const t of['beforeunload','pagehide'])addEventListener(t,()=>parent.postMessage('${NOTE_FRAME_LEFT}','*'),true)</script>`;
+  const watch =
+    `<script>(()=>{const p=parent,s=()=>p.postMessage('${NOTE_FRAME_LEFT}','*');` +
+    `addEventListener('beforeunload',s,true);` +
+    `addEventListener('pagehide',(e)=>{if(!e.persisted)s()},true)})()</script>`;
   const meta = policy + watch;
 
   it('puts the policy right after the doctype, before anything the page loads', () => {

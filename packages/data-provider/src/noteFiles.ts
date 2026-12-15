@@ -69,11 +69,14 @@ export const NOTE_FRAME_LEFT = 'omicsbase:figure-left';
  * Runs before any of the page's own code. A page may navigate its own frame (the sandbox allows
  * it and no policy can stop it), and the page it goes to runs without this policy; so the frame
  * tells the note as soon as leaving starts, before the other page answers, let alone finishes
- * loading. Its listeners are the first, capturing ones, so no later listener can silence them.
+ * loading. It holds on to the note's window before the page can replace `parent`, and its
+ * listeners are the first, capturing ones, so no later listener can silence them. A page put
+ * in the back/forward cache (`persisted`) is not leaving.
  */
 const LEAVE_WATCH =
-  `<script>for(const t of['beforeunload','pagehide'])addEventListener(t,()=>` +
-  `parent.postMessage('${NOTE_FRAME_LEFT}','*'),true)</script>`;
+  `<script>(()=>{const p=parent,s=()=>p.postMessage('${NOTE_FRAME_LEFT}','*');` +
+  `addEventListener('beforeunload',s,true);` +
+  `addEventListener('pagehide',(e)=>{if(!e.persisted)s()},true)})()</script>`;
 
 /**
  * The page with the frame's policy before anything in it, then the watch on leaving. The policy

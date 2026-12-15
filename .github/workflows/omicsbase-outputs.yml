@@ -52,7 +52,7 @@ jobs:
         run: |
           mkdir -p outputs-runner && cd outputs-runner
           npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright
+          npm install --no-audit --no-fund playwright plotly.js-dist-min@3
           npx playwright install --with-deps chromium
       - name: Start and seed
         run: bash .github/scripts/outputs.sh

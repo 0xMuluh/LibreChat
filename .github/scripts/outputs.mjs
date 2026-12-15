@@ -30,7 +30,7 @@ await context.route(/^https:\/\/(example\.org|cdn\.jsdelivr\.net)\//, (route) =>
   const what = where.hostname === 'example.org' ? where.pathname.replace('/leak/', '') : 'cdn';
   requested.add(what);
   // A server that never answers: held open, so the frame never loads the other page.
-  if (what === 'stall') {
+  if (what === 'stall' || what === 'swap') {
     return new Promise(() => {});
   }
   return route.fulfill({ contentType: 'text/html', body: '<h1>Someone else’s page</h1>' });
@@ -137,11 +137,37 @@ await step('02-figure-reaches-nothing', async () => {
   }
 });
 
-await step('03-escapes-refused', async () => {
+await step('03-plotly-png', async () => {
+  // A real plotly figure saves itself as a PNG, which is a download, not leaving the frame.
+  const plotly = page.locator('iframe[title="Interactive figure: widget_002.html"]');
+  const inside = page.frameLocator('iframe[title="Interactive figure: widget_002.html"]');
+  await plotly.scrollIntoViewIfNeeded();
+  await inside.locator('.main-svg').first().waitFor({ timeout: 30_000 });
+  await inside.locator('.main-svg').first().hover();
+  const saved = page.waitForEvent('download', { timeout: 30_000 });
+  await inside
+    .locator(
+      '.modebar-btn[data-title="Download plot as a PNG"], .modebar-btn[data-title="Download plot as a png"]',
+    )
+    .first()
+    .click();
+  const file = await saved;
+  console.log(`plotly saved ${file.suggestedFilename()}`);
+  if (!file.suggestedFilename().endsWith('.png')) {
+    throw new Error(`plotly saved ${file.suggestedFilename()}`);
+  }
+  await page.waitForTimeout(2000);
+  if (!(await plotly.isVisible())) {
+    throw new Error('saving the PNG took the figure down');
+  }
+  await shot('03-plotly-png', page.getByTestId('note-cell-interactive').first());
+});
+
+await step('04-escapes-refused', async () => {
   const left = (name) => page.getByText(`${name} tried to open another page`);
   // The pages that move their own frame: give them time to try, then look at everything.
   await Promise.all(
-    ['navigate.html', 'refresh.html', 'stall.html'].map((name) =>
+    ['navigate.html', 'refresh.html', 'stall.html', 'swap.html'].map((name) =>
       left(name)
         .waitFor({ timeout: 20_000 })
         .catch(() => {}),
@@ -158,7 +184,7 @@ await step('03-escapes-refused', async () => {
   const seen = [...requested].sort();
   console.log(`requests that left a frame: ${seen.join(', ') || 'none'}`);
   // Only a frame moving itself may make a request; anything else got through the frame.
-  const through = seen.filter((what) => !['navigate', 'refresh', 'stall'].includes(what));
+  const through = seen.filter((what) => !['navigate', 'refresh', 'stall', 'swap'].includes(what));
   if (through.length) {
     throw new Error(`these got past the frame: ${through.join(', ')}`);
   }
@@ -171,7 +197,7 @@ await step('03-escapes-refused', async () => {
   // A frame may still navigate itself, and that request may leave (the sandbox allows it and no
   // policy can stop it); the figure must be gone as soon as it starts, before the other page
   // answers, and even when it never does.
-  for (const name of ['navigate.html', 'refresh.html', 'stall.html']) {
+  for (const name of ['navigate.html', 'refresh.html', 'stall.html', 'swap.html']) {
     const what = name.replace('.html', '');
     const gone = await left(name).isVisible();
     console.log(
@@ -181,35 +207,35 @@ await step('03-escapes-refused', async () => {
       throw new Error(`${name} started to leave its frame and the note still shows it`);
     }
   }
-  await shot('03-escapes-refused', page.getByTestId('note-cell-interactive').last());
+  await shot('04-escapes-refused', page.getByTestId('note-cell-interactive').last());
 });
 
-await step('04-structure-viewer', async () => {
+await step('05-structure-viewer', async () => {
   const canvas = page.getByTestId('note-cell-structure-canvas');
   await canvas.waitFor({ timeout: 60_000 });
   await canvas.locator('canvas').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(2000);
-  await shot('04-structure-viewer', page.getByTestId('note-cell-structures'));
+  await shot('05-structure-viewer', page.getByTestId('note-cell-structures'));
   // A viewer that drew nothing is a flat white rectangle, and compresses to almost nothing.
-  const drawn = statSync('screens/04-structure-viewer.png').size;
+  const drawn = statSync('screens/05-structure-viewer.png').size;
   if (drawn < 8000) {
     throw new Error(`the viewer drew nothing (${drawn} bytes)`);
   }
 });
 
-await step('05-structure-turned', async () => {
+await step('06-structure-turned', async () => {
   const box = await page.getByTestId('note-cell-structure-canvas').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 160, box.y + box.height / 2 + 60, { steps: 12 });
   await page.mouse.up();
   await page.getByRole('button', { name: 'Sticks' }).click();
-  await shot('05-structure-turned', page.getByTestId('note-cell-structures'));
+  await shot('06-structure-turned', page.getByTestId('note-cell-structures'));
 });
 
-await step('06-note', async () => {
+await step('07-note', async () => {
   await page.getByRole('button', { name: 'Cartoon' }).click();
-  await shot('06-note');
+  await shot('07-note');
 });
 
 await context.close();
