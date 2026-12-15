@@ -9,6 +9,8 @@ import {
   mintResponseResumeWorkerToken,
   RESPONSE_WORKER_TOKEN_EXPIRED,
 } from './worker';
+import { CONCURRENCY_RETRY_AFTER_SECONDS, CONCURRENT_RUNS_EXCEEDED } from '../limits/runs';
+import { AgentTriggerDeliveryDeferredError } from '../triggers/engine';
 import { AgentTriggerExecutionError } from '../triggers/host';
 import { selfOriginFromAddress } from '~/app/origin';
 import { responseTenantId } from './scope';
@@ -31,6 +33,18 @@ const expiredWorkerCredential = z.object({
 
 /** An add-on's refusal: 402 from run admission, 423 from the write guard. */
 const addonRefusal = z.object({ error: z.string().min(1) });
+
+const concurrencyRefusal = z.object({
+  error: z.object({ code: z.literal(CONCURRENT_RUNS_EXCEEDED) }),
+});
+
+/** Waits as long as the refusal asks, so a full user does not spend the delivery's attempts. */
+function concurrencyDelayMs(response: globalThis.Response): number {
+  const seconds = Number(response.headers.get('retry-after'));
+  return (
+    (Number.isFinite(seconds) && seconds > 0 ? seconds : CONCURRENCY_RETRY_AFTER_SECONDS) * 1000
+  );
+}
 
 const acknowledgement = z.object({
   id: z.string(),
@@ -167,13 +181,18 @@ function createResponseWorkerTransport(
     }
     if (!response.ok) {
       const refused = response.status === 402 || response.status === 423;
-      const answer =
-        response.status === 401 || refused ? await response.json().catch(() => null) : null;
-      const expired = response.status === 401 && expiredWorkerCredential.safeParse(answer).success;
-      const reason = refused ? addonRefusal.safeParse(answer).data?.error : undefined;
-      // A read body has already been consumed; cancelling its locked reader would hide the
+      const classified = response.status === 401 || response.status === 429 || refused;
+      const body = classified ? await response.json().catch(() => null) : undefined;
+      if (response.status === 429 && concurrencyRefusal.safeParse(body).success)
+        throw new AgentTriggerDeliveryDeferredError(
+          'Background response waits for a free run slot',
+          concurrencyDelayMs(response),
+        );
+      const expired = response.status === 401 && expiredWorkerCredential.safeParse(body).success;
+      const reason = refused ? addonRefusal.safeParse(body).data?.error : undefined;
+      // A classified body has already been consumed; cancelling its locked reader would hide the
       // classified outcome with a stream error.
-      if (response.status !== 401 && !refused) await response.body?.cancel();
+      if (!classified) await response.body?.cancel();
       throw new AgentTriggerExecutionError(
         reason
           ? `Background response admission rejected: ${reason}`

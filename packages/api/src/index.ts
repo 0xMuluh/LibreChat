@@ -86,8 +86,11 @@ export * from './middleware';
 export * from './security';
 /* Content protection */
 export * from './protection';
+export { protectSearchTelemetry } from './protection/telemetry';
 /* Protected search */
 export * from './search/live';
+export { mountProtectedSearch } from './search/mount';
+export { sendMessageSearch, createSearchAvailability } from './search/route';
 export type { SearchCandidate, SearchOwner } from './search/projection';
 export type { SearchKey } from './search/replacement';
 export type { SearchPolicy } from './search/evidence';
@@ -186,6 +189,8 @@ export * from './channels/service';
 export * from './channels/discord/client';
 export * from './channels/discord/runtime';
 export * from './channels/discord/limits';
+export { createDiscordPacer, createDiscordCredentialHealth } from './channels/discord/pacer';
+export { createDiscordRateStore } from './channels/discord/buckets';
 export * from './channels/discord/ingress';
 export * from './channels/discord/execution';
 export { applyDiscordAskMemoryPolicy } from './channels/discord/ask';
@@ -227,3 +232,10 @@ export * from './channels/artifactStorage';
 export * from './channels/cleanup';
 export * from './channels/summary';
 export * from './tracking/request';
+
+export { createDiscordQueue } from './channels/discord/queue';
+export {
+  checkDiscordWorkerStreams,
+  startDiscordApiWorker,
+  runDiscordWorker,
+} from './channels/discord/process';

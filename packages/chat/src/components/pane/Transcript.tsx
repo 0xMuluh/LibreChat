@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Button, useLocalize } from '@librechat/client';
+import { Button, Spinner, useLocalize } from '@librechat/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Constants, EModelEndpoint, QueryKeys } from 'librechat-data-provider';
-import type { TAttachment, TMessage } from 'librechat-data-provider';
+import type { TAttachment, TMessage, TPayload } from 'librechat-data-provider';
 import type { ReactElement, ReactNode } from 'react';
 import type { ChatBackend } from '../../core/transport/backend';
 import type { ChatState } from '../../core/chat';
+import type { Carried } from './rerun';
 import { mergeAttachments } from '../../core/attachments';
+import { regeneration, replyAgent, carry } from './rerun';
 import { createEventApplier } from '../../core/apply';
 import { Approvals } from './Approvals';
 import { Chat } from '../../core/chat';
@@ -15,7 +17,17 @@ import { backendId } from './backend';
 export type ChatTranscriptState = {
   messages: TMessage[];
   recovering: boolean;
-  send?: (text: string, parentMessageId: string) => Promise<boolean>;
+  /**
+   * Sends a turn under `parentMessageId`. A turn that replaces a prompt (an edit sent again)
+   * passes that prompt as `source`, so the new one carries its files, skills and quotes.
+   * Resolves `false` when the chat could not take a turn now.
+   */
+  send?: (text: string, parentMessageId: string, source?: Carried) => Promise<boolean>;
+  /** Regenerates the reply `messageId` names, or the reply to the prompt it names, as a new
+   *  branch beside it. Resolves `false` when the chat could not take a turn now. */
+  regenerate?: (messageId: string) => Promise<boolean>;
+  /** Writes fields of a held message, as a saved edit or rating changes it. */
+  update?: (messageId: string, fields: Partial<TMessage>) => Promise<void>;
   stop?: () => void;
 };
 
@@ -57,16 +69,23 @@ function Transcript({
   const initial = conversationId === Constants.NEW_CONVO ? empty : query.data;
   if (!initial && query.isError) {
     return (
-      <div className="text-text-primary">
+      <Notice>
         <p role="alert">{localize('com_ui_conversation_load_error')}</p>
         <Button type="button" disabled={query.isFetching} onClick={() => void query.refetch()}>
           {localize('com_ui_retry')}
         </Button>
-      </div>
+      </Notice>
     );
   }
   if (!initial) {
-    return <p role="status">{localize('com_ui_loading')}</p>;
+    return (
+      <div className="text-text-primary flex min-h-0 flex-1 items-center justify-center p-6">
+        <Spinner />
+        <p role="status" className="sr-only">
+          {localize('com_ui_loading')}
+        </p>
+      </div>
+    );
   }
   return (
     <Recovery
@@ -102,6 +121,8 @@ function Recovery({
     target.current = agentId;
   }, [agentId]);
   const accepted = useRef(false);
+  /** What the next turn carries over from the prompt it replaces, read when it is prepared. */
+  const carried = useRef<Carried | undefined>(undefined);
   const [chat, setChat] = useState<Chat>();
   const [attachments, setAttachments] = useState<ReadonlyMap<string, TAttachment[]>>(
     () => new Map(),
@@ -231,18 +252,31 @@ function Recovery({
           return backend.abort(request);
         },
       },
-      prepareRequest({ chatId, input }) {
-        if (!target.current || !input) throw new Error('No agent selected');
-        turnAgent = target.current;
+      prepareRequest({ chatId, input, trigger, messageId, messages }) {
+        const agent = target.current || replyAgent(messages, messageId);
+        if (!agent) throw new Error('No agent selected');
+        turnAgent = agent;
+        const turn: TPayload = {
+          endpoint: EModelEndpoint.agents,
+          agent_id: turnAgent,
+          conversationId: chatId === Constants.NEW_CONVO ? null : chatId,
+          isContinued: false,
+          isTemporary: false,
+        };
+        if (trigger === 'regenerate-message') {
+          const rerun = regeneration(messages, messageId);
+          if (!rerun) throw new Error('No prompt to regenerate');
+          return { payload: { ...turn, ...rerun } };
+        }
+        if (!input) throw new Error('No turn to send');
+        const source = carried.current;
+        carried.current = undefined;
         return {
           payload: {
-            endpoint: EModelEndpoint.agents,
-            agent_id: turnAgent,
-            conversationId: chatId === Constants.NEW_CONVO ? null : chatId,
+            ...turn,
+            ...(source && carry(source)),
             parentMessageId: input.metadata?.parentMessageId ?? Constants.NO_PARENT,
             text: input.parts.map((part) => part.text).join(''),
-            isContinued: false,
-            isTemporary: false,
           },
         };
       },
@@ -291,21 +325,39 @@ function Recovery({
       applier.reset();
     };
   }, [backend, client, id, refetch, seed, sessionKey]);
-  async function send(text: string, parentMessageId: string): Promise<boolean> {
-    if (
-      !chat ||
-      !agentId ||
-      refreshing ||
-      chat.connection !== 'idle' ||
-      chat.status === 'submitted' ||
-      chat.pendingAction
-    ) {
+  /** A turn goes to the picked agent, or to the one the conversation's replies came from. */
+  const idle =
+    chat != null &&
+    !!(agentId || replyAgent(chat.messages)) &&
+    !refreshing &&
+    chat.connection === 'idle' &&
+    chat.status !== 'submitted' &&
+    !chat.pendingAction;
+  async function send(text: string, parentMessageId: string, source?: Carried): Promise<boolean> {
+    if (!chat || !idle) {
       return false;
     }
     accepted.current = false;
+    carried.current = source;
     await chat.sendMessage({ parts: [{ type: 'text', text }], metadata: { parentMessageId } });
     return accepted.current;
   }
+  async function regenerate(messageId: string): Promise<boolean> {
+    if (!chat || !idle) {
+      return false;
+    }
+    accepted.current = false;
+    await chat.regenerate({ messageId });
+    return accepted.current;
+  }
+  const update = chat
+    ? (messageId: string, fields: Partial<TMessage>) =>
+        chat.setMessages((current) =>
+          current.map((message) =>
+            message.messageId === messageId ? { ...message, ...fields } : message,
+          ),
+        )
+    : undefined;
   const stop = chat && backend.abort ? () => void chat.stop().catch(() => undefined) : undefined;
   return chat ? (
     <Live
@@ -316,6 +368,8 @@ function Recovery({
       retry={retry}
       approvals={backend.resume != null}
       send={backend.sendMessages ? send : undefined}
+      regenerate={backend.sendMessages ? regenerate : undefined}
+      update={update}
       stop={stop}
     >
       {children}
@@ -332,6 +386,8 @@ function Live({
   failed,
   retry,
   send,
+  regenerate,
+  update,
   approvals,
   stop,
   children,
@@ -342,6 +398,8 @@ function Live({
   failed: boolean;
   retry: () => void;
   send?: ChatTranscriptState['send'];
+  regenerate?: ChatTranscriptState['regenerate'];
+  update?: ChatTranscriptState['update'];
   approvals: boolean;
   stop?: ChatTranscriptState['stop'];
   children: ChatTranscriptProps['children'];
@@ -367,12 +425,12 @@ function Live({
             ? { ...message, attachments: mergeAttachments(message.attachments, live) }
             : message;
         });
-  const content = children({ messages, recovering, send, stop });
+  const content = children({ messages, recovering, send, regenerate, update, stop });
   return (
     <>
       {approvals ? <Approvals chat={chat}>{content}</Approvals> : content}
       {(failed || chat.status === 'error') && (
-        <div className="text-text-primary">
+        <Notice>
           <p role="alert">{localize('com_ui_conversation_load_error')}</p>
           <Button
             type="button"
@@ -388,8 +446,17 @@ function Live({
           >
             {localize('com_ui_retry')}
           </Button>
-        </div>
+        </Notice>
       )}
     </>
+  );
+}
+
+/** A failure the reader can retry, in the column the conversation would fill. */
+function Notice({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div className="text-text-primary mx-auto flex w-full max-w-3xl flex-col items-center gap-3 px-4 py-6 text-center text-sm">
+      {children}
+    </div>
   );
 }

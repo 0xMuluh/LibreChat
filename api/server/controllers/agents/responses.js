@@ -95,6 +95,8 @@ const {
   buildResponsesUsage,
   createResponseAggregator,
   sendResponsesErrorResponse,
+  resolveMCPStrict,
+  checkMCPLoad,
   createResponsesEventHandlers,
   createAggregatorEventHandlers,
   createClientToolHandoff,
@@ -148,8 +150,10 @@ const {
   getLinkedInstructionsResolver,
 } = require('~/server/services/Endpoints/agents/linkedInstructions');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
+const agentRunBalance = require('~/server/services/Agents/balance');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
+const agentKeyRuns = require('~/server/services/Agents/keyRuns');
 const { resolveConversationTitle } = require('~/server/services/Endpoints/titlePolicy');
 const { getMCPManager } = require('~/config');
 const db = require('~/models');
@@ -180,12 +184,15 @@ function handleExecutionError({ error, res, appConfig }) {
   }
   const errorMetadata = getAgentErrorMetadata(error, protectionEnabled);
   const statusCode = errorMetadata?.status ?? 500;
-  const errorType = statusCode >= 400 && statusCode < 500 ? 'invalid_request' : 'server_error';
+  const errorType =
+    errorMetadata?.type ??
+    (statusCode >= 400 && statusCode < 500 ? 'invalid_request' : 'server_error');
   const errorCode = errorMetadata?.code;
   if (errorCode === undefined) {
     sendResponsesErrorResponse(res, statusCode, errorMessage, errorType);
   } else {
-    sendResponsesErrorResponse(res, statusCode, errorMessage, errorType, errorCode);
+    // A run refused for an MCP server it needs names each server's state beside the error.
+    sendResponsesErrorResponse(res, statusCode, errorMessage, errorType, errorCode, error);
   }
 }
 
@@ -480,6 +487,12 @@ const executeResponse = async (envelope, { req, res }) => {
     envelope,
     runId: responseId,
     conversationId,
+    record: agentKeyRuns.open(req, {
+      runId: responseId,
+      agentId,
+      entry: 'responses',
+      background: responseRuntime.background,
+    }),
     connection: responseRuntime.connection,
     ...turn.hooks,
     /** Conversation delete-all uses the shared owner-admission fence. Remote
@@ -502,7 +515,8 @@ const executeResponse = async (envelope, { req, res }) => {
       terminalRunError.log(error, signal);
       return handleExecutionError({ error, res, appConfig });
     },
-    execute: async (execution) => {
+    balance: agentRunBalance,
+    execute: async (execution, scope) => {
       const agentPromise = db.getAgent({ id: agentId });
       // Validation may return before this promise is awaited; preserve the original
       // promise for the later await while avoiding an unhandled speculative rejection.
@@ -633,6 +647,8 @@ const executeResponse = async (envelope, { req, res }) => {
         signal: execution.signal,
       });
 
+      // Whether the run is refused, rather than run without, an MCP server that does not load.
+      await resolveMCPStrict(req, appConfig, db);
       // Create tool loader
       const loadTools = createToolLoader({
         req,
@@ -969,6 +985,17 @@ const executeResponse = async (envelope, { req, res }) => {
           });
         }),
       );
+
+      // Every agent's tools have loaded: a strict run refuses here, before its first byte.
+      context.mcp = checkMCPLoad(req);
+      await scope.admitBalance({
+        req,
+        res,
+        user: principal.userId,
+        appConfig,
+        agent: primaryConfig,
+        prompt: [request.instructions, request.input],
+      });
 
       // Determine if streaming is enabled (check both request and agent config)
       const streamingDisabled = !!primaryConfig.model_parameters?.disableStreaming;

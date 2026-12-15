@@ -7,7 +7,15 @@ import ProjectsView from './ProjectsView';
 
 /** Sends a role without Chat Projects to a new chat instead of a page whose requests fail,
  *  and draws the projects pages in the workspace's page chrome in either presentation. */
-function ProjectsGate({ children, fill = false }: { children: ReactNode; fill?: boolean }) {
+function ProjectsGate({
+  children,
+  fill = false,
+  inset,
+}: {
+  children: ReactNode;
+  fill?: boolean;
+  inset?: boolean;
+}) {
   const localize = useLocalize();
   const { loaded, canUse } = useProjectsAccess();
   if (!loaded) {
@@ -17,7 +25,12 @@ function ProjectsGate({ children, fill = false }: { children: ReactNode; fill?: 
     return <Navigate to="/c/new" replace={true} />;
   }
   return (
-    <WorkspaceShell section="projects" title={localize('com_ui_projects')} fill={fill}>
+    <WorkspaceShell
+      section="projects"
+      title={localize('com_ui_projects')}
+      fill={fill}
+      inset={inset}
+    >
       {children}
     </WorkspaceShell>
   );
@@ -34,7 +47,7 @@ export function ProjectsRoute() {
 export function ProjectWorkspaceRoute() {
   const [searchParams] = useSearchParams();
   return (
-    <ProjectsGate fill={searchParams.get('tab') === 'workspace'}>
+    <ProjectsGate inset fill={searchParams.get('tab') === 'workspace'}>
       <ProjectWorkspace />
     </ProjectsGate>
   );

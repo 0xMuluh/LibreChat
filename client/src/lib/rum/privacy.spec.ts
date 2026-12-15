@@ -357,6 +357,8 @@ it.each([
   '/api/admin/events/connections',
   '/api/admin/events/connections/install',
   '/api/schedules/runs/run-123/pause',
+  '/api/schedules/runs/run-123/stream',
+  '/librechat/api/schedules/runs/run-123/stream/',
   '/api/schedules/runs/run-123/stop',
   '/librechat/api/schedules/runs/run-123/stop/',
   '/librechat/api/schedules/runs/run-123/pause/',
@@ -574,4 +576,21 @@ it('removes the Discord linking code a preview or acceptance answers with', () =
       expect(sanitized).not.toContain(pin);
       expect(sanitized).not.toContain(secret);
     }
+});
+
+it.each([
+  '/api/messages?search=synthetic',
+  '/app/api/convos//?%73earch=synthetic',
+  '/api/messages/?search%5B0%5D=synthetic',
+])('withholds search bodies before URL sanitization for %s', (url) => {
+  const source = {
+    'http.url': url,
+    'http.request.body': 'request-marker',
+    'http.response.body': 'response-marker',
+    'http.status_code': 200,
+  };
+  expect(sanitizeSpanAttributes(source)).toEqual({
+    'http.url': url.split('?')[0],
+    'http.status_code': 200,
+  });
 });
