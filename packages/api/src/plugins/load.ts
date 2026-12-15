@@ -3,13 +3,13 @@ import path from 'path';
 import type { PluginDiagnostic, PluginLoadResult, PluginManifest } from './types';
 import type { PluginHookCapabilities } from '~/agents/hooks';
 import type { PluginHooksResult } from './hooks';
-import { realpathAllowingMissing, resolveWithinRoot } from './paths';
 import {
   CLAUDE_PLUGIN_MANIFEST_FILE,
   PLUGIN_MANIFEST_FILE,
   PLUGIN_MANIFEST_SCHEMA_ID,
   PLUGIN_MCP_FILE,
 } from './constants';
+import { realpathAllowingMissing, resolveWithinRoot } from './paths';
 import { loadPluginHooks, reportUnexecutedHooks } from './hooks';
 import { readMcpConfig, schemaVersion } from './mcp';
 import { validateManifest } from './manifest';
