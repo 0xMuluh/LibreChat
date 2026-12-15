@@ -1454,6 +1454,7 @@ describe('MCPManager', () => {
           conversationId: 'current-chat',
           code: 'x = 1',
           language: 'python',
+          userId: mockUser.id,
         }),
       );
     });
