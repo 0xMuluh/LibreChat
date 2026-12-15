@@ -61,6 +61,7 @@ import EditorHost from '~/components/Workspace/Editor/Host';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import { TermsAndConditionsModal } from '~/components/ui';
 import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
+import useLoadAddons from '~/addons/useLoadAddons';
 import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
@@ -74,6 +75,12 @@ function ReplyNotifications() {
   useReplyWatcher();
   useUnseenBadge(replyState?.unseen.length ?? 0);
   useReplyAlerts(replyState);
+  return null;
+}
+
+/** Loads the screens of the add-ons the server lists (OmicsBase). */
+function AddonScreens() {
+  useLoadAddons();
   return null;
 }
 
@@ -297,6 +304,7 @@ function RootLayout() {
             <LeaveHistoryHost />
             <ReplyNotifications />
             <MessagesRetention />
+            <AddonScreens />
             <AnalyticsConsent
               gtmId={config?.analyticsGtmId}
               consentRequired={config?.interface?.analyticsConsent !== false}

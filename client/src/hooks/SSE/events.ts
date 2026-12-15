@@ -17,6 +17,7 @@ import type { TResData, TFinalResData } from '~/common';
 import { markStreamStartFailedMetadata } from '~/utils';
 import { staleEventRuns } from '~/data-provider/Events';
 import { reopenTermsOnRefusal } from '~/utils/terms';
+import { addonRefusalText } from '~/addons/refusal';
 import useLocalize from '~/hooks/useLocalize';
 
 /** The codes a send fails with when its agent is refused or no longer exists. */
@@ -134,12 +135,16 @@ export default function useResumableEvents({
   const events = useMemo<ResumableEvents>(
     () => ({
       stepHandler,
-      showStartFailure: (failedSubmission, errorData, reason) => {
+      showStartFailure: (failedSubmission, errorData, reason, status) => {
         let text: string | undefined;
+        const refusal = addonRefusalText(status, errorData);
         if (reason === 'recovery_held') {
           text = localize('com_ui_steer_recovery_held');
         } else if (reopenTermsOnRefusal(queryClient, errorData)) {
           text = localize('com_error_terms_not_accepted');
+        } else if (refusal != null) {
+          /** An add-on's reason is shown to the user whose run it refused, as it is. */
+          text = JSON.stringify({ type: ErrorTypes.ADDON_REFUSAL, message: refusal });
         }
         refetchRefusedAgents(queryClient, failedSubmission, getStreamStartFailureText(errorData));
         errorHandler({

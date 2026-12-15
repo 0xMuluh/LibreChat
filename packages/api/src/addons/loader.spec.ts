@@ -1,9 +1,12 @@
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { logger, isValidCapability } from '@librechat/data-schemas';
 import type { RequestHandler } from 'express';
 import type { AddonContext, AddonCore } from './loader';
-import { loadAddons } from './loader';
+import { loadAddons, listAddonClients } from './loader';
 import { hooks } from './registry';
 
 const env = { ...process.env };
@@ -106,6 +109,67 @@ test('awaits register(ctx) and mounts its router at /api/addons/<name> behind JW
     .get('/api/addons/signoff/status')
     .set('Authorization', 'Bearer t')
     .expect(200, { name: 'signoff' });
+});
+
+test('a browser module is served to signed-in users and listed with its capabilities', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'addon-client-'));
+  const file = path.join(dir, 'client.mjs');
+  writeFileSync(file, 'export function register() {}\n');
+  process.env.OMICSBASE_ADDONS = 'signoff,plain,broken';
+  const server = core({
+    signoff: {
+      register: (ctx: AddonContext) => {
+        ctx.capabilities.register('reviewer');
+        ctx.client(file);
+      },
+    },
+    plain: { register: jest.fn() },
+    broken: {
+      register: (ctx: AddonContext) => {
+        ctx.client(file);
+        throw new Error('bad config');
+      },
+    },
+  });
+
+  await loadAddons(server);
+
+  expect(listAddonClients()).toEqual([
+    { name: 'signoff', file, capabilities: ['ext:signoff:reviewer'] },
+  ]);
+  await request(server.app).get('/api/addons/signoff/client.js').expect(401);
+  const res = await request(server.app)
+    .get('/api/addons/signoff/client.js')
+    .set('Authorization', 'Bearer t')
+    .expect(200);
+  expect(res.headers['content-type']).toMatch(/^text\/javascript/);
+  expect(res.headers['cache-control']).toBe('no-store');
+  expect(res.text).toBe('export function register() {}\n');
+  await request(server.app)
+    .get('/api/addons/broken/client.js')
+    .set('Authorization', 'Bearer t')
+    .expect(404);
+
+  delete process.env.OMICSBASE_ADDONS;
+  await loadAddons(core({}));
+  expect(listAddonClients()).toEqual([]);
+});
+
+test('a browser module must be an absolute path to a .js or .mjs file', async () => {
+  process.env.OMICSBASE_ADDONS = 'relative';
+  const server = core({
+    relative: { register: (ctx: AddonContext) => ctx.client('client.mjs') },
+  });
+
+  await loadAddons(server);
+
+  expect(listAddonClients()).toEqual([]);
+  expect(logger.error).toHaveBeenCalledWith(
+    expect.stringContaining('relative'),
+    expect.objectContaining({
+      message: "An add-on's browser module is an absolute path to a .js or .mjs file",
+    }),
+  );
 });
 
 test('a failing add-on does not stop startup, and what it registered is dropped', async () => {

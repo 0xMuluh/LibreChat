@@ -186,6 +186,16 @@ describe('error text', () => {
     expect(screen.queryByText('content_filter_block')).not.toBeInTheDocument();
   });
 
+  it("shows an add-on's refusal reason to the user as it is", () => {
+    const reason = 'The group "Lab A" has used its monthly budget. It resets on 2027-01-01 (UTC).';
+    draw(
+      <ErrorText text={text({ type: ErrorTypes.ADDON_REFUSAL, message: reason })} message={row} />,
+    );
+
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(/went wrong/)).not.toBeInTheDocument();
+  });
+
   it('says a chat start refused for its agent is an access problem, not a provider failure', () => {
     /* The body the agents chat route answers a refused agent with, as a failed start keeps it. */
     const refusal = getStreamStartFailureText({

@@ -23,6 +23,7 @@ import ExportAndShareMenu from './ExportAndShareMenu';
 import SubagentThreadLink from './SubagentThreadLink';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useHandoffAction } from './Handoff/action';
+import { AddonNoteHeaders } from '~/addons/slots';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
 import { useChatContext } from '~/Providers';
@@ -81,6 +82,14 @@ function Header({
     isCodeConversation(conversation);
 
   const { user } = useAuthContext();
+  /** OmicsBase add-ons draw their parts of the header for a saved note that is routed. */
+  const addonNoteId =
+    !isNewChat &&
+    !readOnly &&
+    parentConversationId == null &&
+    conversation?.conversationId === routeConversationId
+      ? routeConversationId
+      : undefined;
   const canHandoff = useHasAccess({
     permissionType: PermissionTypes.AGENTS,
     permission: Permissions.USE,
@@ -180,6 +189,12 @@ function Header({
             Small screens reach the same card from the overflow menu. */}
         {!isSmallScreen && showPullRequest && (
           <PullRequestChip key={`pr-${routeConversationId}`} conversationId={routeConversationId} />
+        )}
+        {addonNoteId != null && (
+          <AddonNoteHeaders
+            conversationId={addonNoteId}
+            isOwner={user?.id != null && conversation?.user === user.id}
+          />
         )}
       </div>
 

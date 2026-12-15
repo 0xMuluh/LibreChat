@@ -2,6 +2,7 @@ import { ErrorTypes, ViolationTypes } from 'librechat-data-provider';
 import type { ComponentType } from 'react';
 import type { ErrorRendererProps } from './parts';
 import { ProviderErrorCodes } from '../../core/errors';
+import AddonRefusalError from './AddonRefusalError';
 import ProviderError from './ProviderError';
 import UserKeyError from './UserKeyError';
 import BalanceError from './BalanceError';
@@ -52,6 +53,7 @@ function errorRenderers(): Record<string, ErrorRenderer> {
     [ViolationTypes.TTS_LIMIT]: LimitError,
     [ViolationTypes.STT_LIMIT]: LimitError,
     [ErrorTypes.CONTENT_FILTER_BLOCK]: FilterError,
+    [ErrorTypes.ADDON_REFUSAL]: AddonRefusalError,
   };
   return renderers;
 }

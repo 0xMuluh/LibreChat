@@ -23,6 +23,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 const mockGetCloudFrontConfig = jest.fn(() => null);
+const mockListAddonClients = jest.fn(() => []);
 const mockResolveBuildInfo = jest.fn(() => ({
   commit: null,
   commitShort: null,
@@ -33,6 +34,7 @@ jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   getCloudFrontConfig: (...args) => mockGetCloudFrontConfig(...args),
   resolveBuildInfo: (...args) => mockResolveBuildInfo(...args),
+  listAddonClients: (...args) => mockListAddonClients(...args),
 }));
 
 const request = require('supertest');
@@ -76,6 +78,7 @@ const mockUser = {
 
 afterEach(() => {
   jest.resetAllMocks();
+  mockListAddonClients.mockReturnValue([]);
   mockResolveBuildInfo.mockReturnValue({
     commit: null,
     commitShort: null,
@@ -1283,6 +1286,47 @@ describe('GET /api/config', () => {
 
       expect(response.body).not.toHaveProperty('adminPanelURL');
       expect(mockHasCapability).toHaveBeenCalled();
+    });
+
+    it('lists add-ons with a browser module and the capabilities the user holds', async () => {
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      mockListAddonClients.mockReturnValue([
+        {
+          name: 'signoff',
+          file: '/x/client.mjs',
+          capabilities: ['ext:signoff:reviewer', 'ext:signoff:admin'],
+        },
+        { name: 'budgets', file: '/y/client.mjs', capabilities: [] },
+      ]);
+      mockGetHeldCapabilities.mockResolvedValue(new Set(['ext:signoff:reviewer']));
+      const app = createApp(mockUser);
+
+      const response = await request(app).get('/api/config');
+
+      expect(response.body.addons).toEqual([
+        { name: 'signoff', capabilities: ['ext:signoff:reviewer'] },
+        { name: 'budgets', capabilities: [] },
+      ]);
+      expect(mockGetHeldCapabilities).toHaveBeenCalledWith(
+        { id: 'user123', role: 'USER', tenantId: undefined, idOnTheSource: null },
+        ['ext:signoff:reviewer', 'ext:signoff:admin'],
+      );
+    });
+
+    it('lists add-ons without capabilities when the check fails, and omits the field without add-ons', async () => {
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      mockListAddonClients.mockReturnValue([
+        { name: 'signoff', file: '/x/client.mjs', capabilities: ['ext:signoff:reviewer'] },
+      ]);
+      mockGetHeldCapabilities.mockRejectedValue(new Error('db down'));
+      const app = createApp(mockUser);
+
+      let response = await request(app).get('/api/config');
+      expect(response.body.addons).toEqual([{ name: 'signoff', capabilities: [] }]);
+
+      mockListAddonClients.mockReturnValue([]);
+      response = await request(app).get('/api/config');
+      expect(response.body).not.toHaveProperty('addons');
     });
 
     it('should omit adminPanelURL when ADMIN_PANEL_URL is not set', async () => {

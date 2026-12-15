@@ -34,6 +34,7 @@ const {
   withSafePolicyLinks,
   resolveCompactionCapabilities,
   resolveHandoffCapability,
+  listAddonClients,
 } = require('@librechat/api');
 const {
   DEFAULT_MCP_APP_CSP_LIMITS,
@@ -49,6 +50,34 @@ const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
 
 const router = express.Router();
+
+/**
+ * The add-ons with a browser module, each with its capabilities the user holds. A failed check
+ * leaves the capabilities empty; the add-on's own routes still decide every request.
+ */
+async function heldAddonCapabilities(user, addonClients) {
+  const capabilities = addonClients.flatMap((addon) => addon.capabilities);
+  let held = new Set();
+  if (capabilities.length > 0) {
+    try {
+      held = await getHeldCapabilities(
+        {
+          id: user.id ?? user._id?.toString(),
+          role: user.role ?? '',
+          tenantId: user.tenantId,
+          idOnTheSource: user.idOnTheSource ?? null,
+        },
+        capabilities,
+      );
+    } catch (err) {
+      logger.warn(`[config] Add-on capability check failed: ${err.message}`);
+    }
+  }
+  return addonClients.map((addon) => ({
+    name: addon.name,
+    capabilities: addon.capabilities.filter((capability) => held.has(capability)),
+  }));
+}
 const emailLoginEnabled =
   process.env.ALLOW_EMAIL_LOGIN === undefined || isEnabled(process.env.ALLOW_EMAIL_LOGIN);
 const passwordResetEnabled = isEnabled(process.env.ALLOW_PASSWORD_RESET);
@@ -419,6 +448,11 @@ router.get('/', async function (req, res) {
       } catch (err) {
         logger.warn(`[config] ACCESS_ADMIN capability check failed: ${err.message}`);
       }
+    }
+
+    const addonClients = listAddonClients();
+    if (addonClients.length > 0) {
+      payload.addons = await heldAddonCapabilities(req.user, addonClients);
     }
 
     return res.status(200).send(payload);

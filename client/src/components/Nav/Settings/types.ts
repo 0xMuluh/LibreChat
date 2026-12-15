@@ -13,7 +13,9 @@ export type SettingsTab =
   | SettingsTabValues.DATA
   | SettingsTabValues.MEMORIES
   | SettingsTabValues.ACCOUNT
-  | SettingsTabValues.ABOUT;
+  | SettingsTabValues.ABOUT
+  /** A tab of an OmicsBase add-on. */
+  | `addon-${string}`;
 
 export type SectionId =
   | 'appearance'
@@ -101,6 +103,8 @@ export interface TabMeta {
   icon: ReactNode;
   sections: SectionMeta[];
   show?: (ctx: SettingsContextValue) => boolean;
+  /** An add-on's tab draws this in place of sections of settings. */
+  Component?: ComponentType;
 }
 
 function createLangfuseIcon(className: string): ReactNode {

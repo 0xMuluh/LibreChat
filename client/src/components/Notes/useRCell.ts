@@ -10,6 +10,7 @@ import {
   type NoteArtifact,
 } from '~/data-provider/Notes/notesCellsApi';
 import { parseCellMeta, parseMarkdownOutput } from './parsing';
+import { addonRefusalOf } from '~/addons/refusal';
 import { useShareContext } from '~/Providers';
 
 /** The server refused the card's cell because its message is saved in another note. */
@@ -440,7 +441,10 @@ export function useRCell(
       setUserEdited(false);
       showToast({ message: 'Cell saved', status: 'success' });
     } catch (err) {
-      showToast({ message: err instanceof Error ? err.message : 'Save failed', status: 'error' });
+      showToast({
+        message: addonRefusalOf(err) ?? (err instanceof Error ? err.message : 'Save failed'),
+        status: 'error',
+      });
     } finally {
       setIsSaving(false);
     }
@@ -460,7 +464,7 @@ export function useRCell(
       startPolling(cellId, exec.id);
     } catch (err) {
       showToast({
-        message: err instanceof Error ? err.message : 'Execute failed',
+        message: addonRefusalOf(err) ?? (err instanceof Error ? err.message : 'Execute failed'),
         status: 'error',
       });
     }

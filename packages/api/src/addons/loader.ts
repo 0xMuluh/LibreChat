@@ -85,6 +85,22 @@ export interface AddonContext {
   };
   capabilities: { register(capability: string): ExtensionCapability };
   auth: { afterSignIn: Register<'signInHandlers'> };
+  /** Names the add-on's browser module: an absolute path to one ES module file. */
+  client(file: string): void;
+}
+
+/** A loaded add-on with a browser module, and the capabilities it registered. */
+export interface AddonClient {
+  name: string;
+  file: string;
+  capabilities: ExtensionCapability[];
+}
+
+const addonClients: AddonClient[] = [];
+
+/** The loaded add-ons that have a browser module, in load order. */
+export function listAddonClients(): readonly AddonClient[] {
+  return addonClients;
 }
 
 /**
@@ -94,8 +110,10 @@ export interface AddonContext {
 export function createAddonContext(
   name: string,
   core: AddonCore,
-): { ctx: AddonContext; commit: () => void } {
+): { ctx: AddonContext; commit: () => void; client: () => AddonClient | undefined } {
   const pending: Array<() => void> = [];
+  const capabilities: ExtensionCapability[] = [];
+  let clientFile: string | undefined;
   let committed = false;
   const add = (apply: () => void) => {
     if (committed) {
@@ -146,16 +164,38 @@ export function createAddonContext(
       register(capability: string): ExtensionCapability {
         const full: ExtensionCapability = `ext:${name}:${capability}`;
         add(() => registerExtensionCapability(full));
+        capabilities.push(full);
         return full;
       },
     },
     auth: { afterSignIn: hook('signInHandlers') },
+    client(file: string) {
+      if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.m?js$/.test(file)) {
+        throw new Error(`An add-on's browser module is an absolute path to a .js or .mjs file`);
+      }
+      clientFile = file;
+    },
   };
   const commit = () => {
     committed = true;
     pending.splice(0).forEach((apply) => apply());
   };
-  return { ctx, commit };
+  const client = () => (clientFile ? { name, file: clientFile, capabilities } : undefined);
+  return { ctx, commit, client };
+}
+
+/** Serves an add-on's browser module to signed-in users; it is read again on every request. */
+function serveClient(core: AddonCore, client: AddonClient) {
+  core.app.get(`/api/addons/${client.name}/client.js`, core.requireJwtAuth, (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.type('text/javascript');
+    res.sendFile(client.file, (error) => {
+      if (error && !res.headersSent) {
+        logger.error(`[addons] The browser module of ${client.name} could not be sent`, error);
+        res.sendStatus(404);
+      }
+    });
+  });
 }
 
 type Addon = { name?: unknown; register: (ctx: AddonContext) => unknown };
@@ -180,6 +220,7 @@ function addonName(specifier: string, addon: Addon): string {
  * logged and left out; the server starts without it. `OMICSBASE_ADDONS_DISABLED=1` loads none.
  */
 export async function loadAddons(core: AddonCore): Promise<void> {
+  addonClients.length = 0;
   if (process.env.OMICSBASE_ADDONS_DISABLED === '1') {
     return;
   }
@@ -195,11 +236,18 @@ export async function loadAddons(core: AddonCore): Promise<void> {
       if (loaded.has(name)) {
         throw new Error(`an add-on named ${name} is already loaded`);
       }
-      const { ctx, commit } = createAddonContext(name, core);
+      const { ctx, commit, client } = createAddonContext(name, core);
       await addon.register(ctx);
+      const browser = client();
+      if (browser) {
+        serveClient(core, browser);
+      }
       core.app.use(`/api/addons/${name}`, core.requireJwtAuth, ctx.router);
       loaded.add(name);
       commit();
+      if (browser) {
+        addonClients.push(browser);
+      }
       enableRetentionHolds();
       logger.info(`[addons] Loaded ${name}`);
     } catch (error) {
