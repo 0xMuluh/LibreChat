@@ -183,6 +183,8 @@ escapes2=$(pages $e2 leave.html navigate.html refresh.html)
 
 widget_bytes=$(stat -c %s "engine/projects/$note/$run/widgets/widget_001.html")
 structure_bytes=$(stat -c %s "engine/projects/$note/fold/ranked_0.pdb")
+# The engine records a file's own modification time; the app refuses one that has changed since.
+structure_mtime=$(date -r "engine/projects/$note/fold/ranked_0.pdb" +%s%3N)
 
 docker exec -i mongodb mongosh --quiet mongodb://localhost:27017/LibreChat --eval "
 const note = '$note', owner = '$owner', run = '$run';
@@ -239,7 +241,7 @@ db.noteexecutionartifacts.insertMany([
     byteSize: $widget_bytes, createdAt: now },
   { executionId: execution, conversationId: note, user: owner, artifactType: 'file',
     relativePath: 'fold/ranked_0.pdb', mimeType: 'chemical/x-pdb',
-    byteSize: $structure_bytes, modifiedAt: now, createdAt: now },
+    byteSize: $structure_bytes, modifiedAt: new Date($structure_mtime), createdAt: now },
 ]);
 escapes.forEach((e, i) => {
   db.notecells.insertOne({ _id: e.cell, conversationId: note, user: owner, messageId: m2,

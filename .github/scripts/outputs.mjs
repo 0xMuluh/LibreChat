@@ -30,9 +30,10 @@ await context.route(/^https:\/\/(example\.org|cdn\.jsdelivr\.net)\//, (route) =>
   requested.add(where.hostname === 'example.org' ? where.pathname.replace('/leak/', '') : 'cdn');
   return route.fulfill({ contentType: 'text/html', body: '<h1>Someone else’s page</h1>' });
 });
+const page = await context.newPage();
+// Any page after the note's own is a window a figure opened.
 const popups = [];
 context.on('page', (opened) => popups.push(opened.url()));
-const page = await context.newPage();
 page.on('console', (message) => {
   if (message.type() === 'error') {
     console.log(`console error: ${message.text()}`);
