@@ -484,10 +484,10 @@ export async function loadDeploymentSkillsFromDirectory(
   }
 
   const skillDirectories = await findSkillDirectories(directory, options.projectRoot ?? directory);
-  const skills = await Promise.all(
+  const results = await Promise.allSettled(
     skillDirectories.map((skillDirectory) => loadSkillFromDirectory(skillDirectory, directory)),
   );
-  validateUniqueNames(skills);
+  const skills = acceptLoadedSkills(skillDirectories, results);
   const merged = [...skills, ...appendPluginSkills(skills, additionalSkills)];
   return new DeploymentSkillRegistry(directory, merged.sort(compareBySkillCursor));
 }
@@ -640,7 +640,8 @@ async function findSkillDirectories(
   const entries = await fs.promises.readdir(directory, { withFileTypes: true });
   const childDirectories = entries
     .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(directory, entry.name));
+    .map((entry) => path.join(directory, entry.name))
+    .sort();
   const childSkillChecks = await Promise.all(
     childDirectories.map(async (child) =>
       (await fileExists(path.join(child, SKILL_MD)))
@@ -877,14 +878,37 @@ function parseStructuredFrontmatter(
   }
 }
 
-function validateUniqueNames(skills: DeploymentSkill[]): void {
-  const seen = new Set<string>();
-  for (const skill of skills) {
-    if (seen.has(skill.name)) {
-      throw new Error(`Duplicate deployment skill name "${skill.name}"`);
+/**
+ * One unreadable or invalid skill folder must not stop the server: it is logged with its
+ * folder and reason and left out, and the other skills load. Of two folders with the same
+ * skill name, the first in folder order loads and the later one is left out.
+ */
+function acceptLoadedSkills(
+  skillDirectories: LoadedSkillDirectory[],
+  results: PromiseSettledResult<DeploymentSkill>[],
+): DeploymentSkill[] {
+  const accepted: DeploymentSkill[] = [];
+  const directoryByName = new Map<string, string>();
+  results.forEach((result, index) => {
+    const location = skillDirectories[index].relativeDirectory;
+    if (result.status === 'rejected') {
+      const reason =
+        result.reason instanceof Error ? result.reason.message : String(result.reason);
+      logger.error(`[deploymentSkills] Skill folder ${location} was skipped: ${reason}`);
+      return;
     }
-    seen.add(skill.name);
-  }
+    const skill = result.value;
+    const claimedBy = directoryByName.get(skill.name);
+    if (claimedBy !== undefined) {
+      logger.error(
+        `[deploymentSkills] Skill folder ${location} was skipped: duplicate deployment skill name "${skill.name}", already loaded from ${claimedBy}`,
+      );
+      return;
+    }
+    directoryByName.set(skill.name, location);
+    accepted.push(skill);
+  });
+  return accepted;
 }
 
 function mergeSkillPage({
