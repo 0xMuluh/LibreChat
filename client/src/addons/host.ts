@@ -23,6 +23,7 @@ import {
   OGDialogHeader,
   OGDialogContent,
 } from '@librechat/client';
+import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { AddonNoteHeaderProps, AddonSlots } from './registry';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
@@ -66,7 +67,7 @@ const icons = {
 interface SlotOptions {
   id: string;
   title: string;
-  icon?: ComponentType;
+  icon?: LucideIcon;
   Component: ComponentType;
 }
 

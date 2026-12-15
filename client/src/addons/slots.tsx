@@ -5,7 +5,7 @@ import { useAddonSlots } from './registry';
 
 /** Keeps an add-on's screen from taking the app down with it: a crash renders nothing. */
 export class AddonBoundary extends React.Component<
-  { addon: string; children: ReactNode },
+  { addon: string; children?: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };

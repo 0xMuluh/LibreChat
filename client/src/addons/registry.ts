@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 
 /** What a note header slot receives: the saved note that is open, and whether it is the user's. */
@@ -17,7 +18,7 @@ export interface AddonSidebarLink {
   addon: string;
   id: string;
   title: string;
-  icon: ComponentType;
+  icon: LucideIcon;
   Component: ComponentType;
 }
 
@@ -26,7 +27,7 @@ export interface AddonSettingsTab {
   addon: string;
   id: string;
   title: string;
-  icon: ComponentType;
+  icon: LucideIcon;
   Component: ComponentType;
 }
 

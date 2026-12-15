@@ -41,19 +41,20 @@ const addonNavLinks = new WeakMap<AddonSidebarLink, NavLink>();
 
 /** An add-on's link, made once; its title is its own text, which `localize` returns as it is. */
 function toAddonNavLink(link: AddonSidebarLink): NavLink {
-  let navLink = addonNavLinks.get(link);
-  if (!navLink) {
-    const Component = () =>
-      createElement(AddonBoundary, { addon: link.addon }, createElement(link.Component));
-    navLink = {
-      title: link.title as NavLink['title'],
-      label: '',
-      icon: link.icon,
-      id: link.id,
-      Component,
-    };
-    addonNavLinks.set(link, navLink);
+  const made = addonNavLinks.get(link);
+  if (made) {
+    return made;
   }
+  const Component = () =>
+    createElement(AddonBoundary, { addon: link.addon }, createElement(link.Component));
+  const navLink: NavLink = {
+    title: link.title as NavLink['title'],
+    label: '',
+    icon: link.icon,
+    id: link.id,
+    Component,
+  };
+  addonNavLinks.set(link, navLink);
   return navLink;
 }
 
