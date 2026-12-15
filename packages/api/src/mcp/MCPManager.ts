@@ -1828,6 +1828,7 @@ Please follow these instructions when using tools from the respective MCP server
         cellId: toolArguments?.cell_id == null ? undefined : String(toolArguments.cell_id),
         toolCallId,
         signal: options?.signal,
+        userId: user?.id,
       });
       return formatToolContent({ content: [{ type: 'text', text }] }, provider, {
         serverName,

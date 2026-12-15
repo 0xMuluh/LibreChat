@@ -370,6 +370,12 @@ export type AgentCellRunner = (input: {
   toolCallId?: string;
   /** The reply's abort signal: Stop cancels the cell on the engine. */
   signal?: AbortSignal;
+  /**
+   * The user whose reply asks for the cell. A new note's conversation is saved while the model's
+   * first answer is on its way, and a fast model can ask for a cell before that save. A cell asked
+   * for in a conversation not saved yet is kept under this user; a saved note keeps its owner.
+   */
+  userId?: string;
 }) => Promise<string>;
 
 /** As long as the engine lets a cell run. */
@@ -477,11 +483,13 @@ export function createAgentCellRunner(deps: {
     cellId,
     toolCallId,
     signal,
+    userId,
   }) {
     let ids: AgentCellIds;
     let user: string;
     try {
-      const found = conversationId ? await deps.resolveUser(conversationId) : null;
+      const requester = userId?.trim() || null;
+      const found = conversationId ? ((await deps.resolveUser(conversationId)) ?? requester) : null;
       if (!found) {
         throw new Error('the note was not found');
       }

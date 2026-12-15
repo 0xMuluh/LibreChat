@@ -508,6 +508,22 @@ describe('agent cells run through OmicsBase', () => {
     expect(await models.NoteCellExecution.countDocuments({})).toBe(0);
   });
 
+  test('a cell asked for before a new note is saved runs under the user who asked', async () => {
+    engineReturns({ success: true, markdown: 'ok' });
+    const text = await run({ conversationId: 'new-note', code: 'print(1)', userId: 'bob' });
+    expect(text).not.toContain('Could not save');
+    expect(start).toHaveBeenCalled();
+    const execution = await models.NoteCellExecution.findOne({ conversationId: 'new-note' });
+    expect(execution.user).toBe('bob');
+  });
+
+  test('a saved note keeps its owner whoever asks', async () => {
+    engineReturns({ success: true, markdown: 'ok' });
+    await run({ conversationId: 'note', code: 'print(1)', userId: 'bob' });
+    const execution = await models.NoteCellExecution.findOne({ conversationId: 'note' });
+    expect(execution.user).toBe('alice');
+  });
+
   test('a cell write an add-on refuses saves no cell and runs nothing', async () => {
     const engine = { run: jest.fn(), setPhase: jest.fn() };
     const checkWrite = jest.fn(async ({ kind }: { kind: string }) =>
