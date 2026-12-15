@@ -1,5 +1,5 @@
-export { loadAddons } from './loader';
-export type { AddonContext, AddonCore } from './loader';
+export { loadAddons, listAddonClients } from './loader';
+export type { AddonClient, AddonContext, AddonCore } from './loader';
 export {
   emitNoteEvent,
   notifyTransaction,

@@ -274,7 +274,12 @@ export async function startGeneration(
   if (signal?.aborted) {
     return null;
   }
-  host.events.showStartFailure(currentSubmission, errorData);
+  host.events.showStartFailure(
+    currentSubmission,
+    errorData,
+    undefined,
+    startError?.response?.status,
+  );
   host.pane.setShowStopButton(false);
   host.pane.setIsSubmitting(false);
   host.pane.setSubmission(null);

@@ -75,9 +75,17 @@ describe('startGeneration', () => {
     (host.start as jest.Mock).mockRejectedValue(httpError(403, body));
     await expect(startGeneration(run, host, submission)).resolves.toBeNull();
     expect(host.steers.restoreQueued).toHaveBeenCalledWith(submission);
-    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body);
+    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, 403);
     expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
     expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
+  });
+
+  it("passes an add-on's refusal on with its status", async () => {
+    const { host, run } = setup();
+    const body = { error: 'The group "Lab A" has used its monthly budget.' };
+    (host.start as jest.Mock).mockRejectedValue(httpError(402, body));
+    await expect(startGeneration(run, host, submission)).resolves.toBeNull();
+    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, 402);
   });
 
   it('blocks a recovery the server refused', async () => {

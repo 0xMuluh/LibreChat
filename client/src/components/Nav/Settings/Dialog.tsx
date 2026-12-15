@@ -14,10 +14,10 @@ import type { SectionId, SettingsTab } from './types';
 import type { TDialogProps } from '~/common';
 import { useSettingsContext } from './context';
 import { useSettledShow } from './transition';
+import { useSettingsTabs } from './tabs';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import Content from './Content';
-import { TABS } from './types';
 import { cn } from '~/utils';
 
 function hasNestedOverlay(panel: HTMLElement | null): boolean {
@@ -93,11 +93,12 @@ export default function SettingsDialog({
   const showSidebar = !isSmallScreen || !inDetail;
   const showContent = !isSmallScreen || inDetail || searching;
   const hideTabs = isSmallScreen && searching;
-  const visibleTabs = TABS.filter((t) => !t.show || t.show(ctx));
+  const tabs = useSettingsTabs();
+  const visibleTabs = tabs.filter((t) => !t.show || t.show(ctx));
   const effectiveTab = visibleTabs.some((t) => t.id === activeTab)
     ? activeTab
     : SettingsTabValues.GENERAL;
-  const activeMeta = TABS.find((t) => t.id === effectiveTab);
+  const activeMeta = tabs.find((t) => t.id === effectiveTab);
 
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);

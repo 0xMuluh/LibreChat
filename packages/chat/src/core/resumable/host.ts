@@ -314,12 +314,13 @@ export interface ResumableEvents {
   flushPendingDeltas: () => void;
   /** Discards the live usage estimate for a run that stopped streaming. */
   resetLive: (submission: TSubmission) => void;
-  /** Writes the error card for a start that failed, from the response body it failed with, or
-   *  for a recovery start the user already dealt with. */
+  /** Writes the error card for a start that failed, from the response body and HTTP status it
+   *  failed with, or for a recovery start the user already dealt with. */
   showStartFailure: (
     submission: TSubmission,
     errorData?: unknown,
     reason?: 'recovery_held',
+    status?: number,
   ) => void;
   /** Writes the failed turn's error card from the text (or raw error value) the server sent. */
   showError: (

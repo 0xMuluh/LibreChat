@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, createElement } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -6,6 +6,7 @@ import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import { BarChart3, Database, LayoutGrid, MessagesSquare } from 'lucide-react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
+import type { AddonSidebarLink } from '~/addons/registry';
 import type { NavLink } from '~/common';
 import {
   sidebarPresentationAtom,
@@ -21,6 +22,8 @@ import { useAuthContext, useProjectsAccess } from '~/hooks';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { ProjectIcon } from '~/components/Projects/icon';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
+import { useAddonSlots } from '~/addons/registry';
+import { AddonBoundary } from '~/addons/slots';
 import store from '~/store';
 
 const WorkspaceChats = lazyWithRecovery(() => import('~/components/Workspace/Chats'));
@@ -33,6 +36,27 @@ const workspaceTitles: Record<string, NavLink['title']> = {
 };
 
 const defaultInterface = getConfigDefaults().interface;
+
+const addonNavLinks = new WeakMap<AddonSidebarLink, NavLink>();
+
+/** An add-on's link, made once; its title is its own text, which `localize` returns as it is. */
+function toAddonNavLink(link: AddonSidebarLink): NavLink {
+  const made = addonNavLinks.get(link);
+  if (made) {
+    return made;
+  }
+  const Component = () =>
+    createElement(AddonBoundary, { addon: link.addon }, createElement(link.Component));
+  const navLink: NavLink = {
+    title: link.title as NavLink['title'],
+    label: '',
+    icon: link.icon,
+    id: link.id,
+    Component,
+  };
+  addonNavLinks.set(link, navLink);
+  return navLink;
+}
 
 export default function useUnifiedSidebarLinks() {
   const navigate = useNavigate();
@@ -169,11 +193,18 @@ export default function useUnifiedSidebarLinks() {
     presentation,
   ]);
 
+  /** OmicsBase add-ons' links, after the app's own. */
+  const { sidebarLinks: addonLinks } = useAddonSlots();
+  const allLinks = useMemo(
+    () => (addonLinks.length > 0 ? [...links, ...addonLinks.map(toAddonNavLink)] : links),
+    [links, addonLinks],
+  );
+
   return useMemo(() => {
     if (presentation !== 'workspace') {
-      return toPanelLinks(links, guard);
+      return toPanelLinks(allLinks, guard);
     }
-    return toWorkspaceLinks(links, {
+    return toWorkspaceLinks(allLinks, {
       guard,
       pathname: location.pathname,
       search: location.search,
@@ -184,5 +215,5 @@ export default function useUnifiedSidebarLinks() {
         Component: link.id === 'agents' ? WorkspaceAgents : link.Component,
       }),
     });
-  }, [guard, links, presentation, location.pathname, location.search, navigate]);
+  }, [guard, allLinks, presentation, location.pathname, location.search, navigate]);
 }

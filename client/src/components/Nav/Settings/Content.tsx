@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { SettingsContextValue, SettingsTab, SettingEntry, SectionId } from './types';
 import { filterSettings } from './search';
+import { useSettingsTabs } from './tabs';
 import { useLocalize } from '~/hooks';
 import { registry } from './registry';
 import Section from './Section';
@@ -26,7 +27,7 @@ export default function Content({
   scrollKey = 0,
 }: ContentProps) {
   const localize = useLocalize();
-  const tab = TABS.find((t) => t.id === activeTab)!;
+  const tab = useSettingsTabs().find((t) => t.id === activeTab)!;
   const targetRef = useRef<HTMLElement>(null);
   const scrolledKeyRef = useRef<number | null>(null);
 
@@ -69,6 +70,10 @@ export default function Content({
         )}
       </div>
     );
+  }
+
+  if (tab.Component != null) {
+    return <tab.Component />;
   }
 
   return (

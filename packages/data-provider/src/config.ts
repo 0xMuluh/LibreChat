@@ -5164,6 +5164,8 @@ export type TStartupConfig = {
   helpAndFaqURL: string;
   /** Admin panel link, only present for users with admin access */
   adminPanelURL?: string;
+  /** OmicsBase: loaded add-ons with a browser module, and their capabilities the user holds */
+  addons?: Array<{ name: string; capabilities: string[] }>;
   customFooter?: string;
   modelSpecs?: TSpecsConfig;
   projects?: TChatProjectsConfig;
@@ -7110,6 +7112,10 @@ export enum ErrorTypes {
    * Submitted content blocked by a content filter.
    */
   CONTENT_FILTER_BLOCK = 'content_filter_block',
+  /**
+   * OmicsBase: an add-on refused the run or the write; `message` is its reason.
+   */
+  ADDON_REFUSAL = 'addon_refusal',
   /**
    * No User-provided Key.
    */
