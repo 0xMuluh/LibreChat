@@ -148,24 +148,35 @@ const stamp = () => new Date((t += 1000));
 db.conversations.insertOne({ conversationId: note, user: owner, title: 'Diversity and a predicted fold',
   endpoint: 'openAI', model: 'gpt-4o-mini', createdAt: stamp(), updatedAt: stamp() });
 const m1 = note + '-1', m2 = note + '-2';
+const cell = ObjectId(), revision = ObjectId(), execution = ObjectId();
+const code = [
+  '# Shannon diversity by arm, interactive: hover a sample',
+  'plotly::ggplotly(diversity_plot)',
+  '# The predicted fold, drawn in the viewer',
+  'writeLines(fold, \"fold/ranked_0.pdb\")',
+].join('\n');
 db.messages.insertMany([
   { messageId: m1, parentMessageId: '00000000-0000-0000-0000-000000000000', conversationId: note,
     user: owner, isCreatedByUser: true, sender: 'User',
     text: 'Plot Shannon diversity by arm and fold the peptide.', error: false, unfinished: false,
     createdAt: stamp(), updatedAt: stamp() },
+  // The agent's cell: the page draws it from this tool call, and its output names the cell and run.
   { messageId: m2, parentMessageId: m1, conversationId: note, user: owner, isCreatedByUser: false,
     sender: 'OmicsBase', text: '',
-    content: [{ type: 'text', text: 'Diversity is higher in the treated arm, and the predicted fold is a single helix.' }],
+    content: [
+      { type: 'tool_call', tool_call: { id: 'call_1', type: 'tool_call', name: 'execute_r_cell',
+        args: JSON.stringify({ code }), progress: 1,
+        output: '<!-- noteCell cellId=' + cell.toHexString() + ' executionId=' + execution.toHexString() +
+          ' status=completed -->\n[interactive: plotly]' } },
+      { type: 'text', text: 'Diversity is higher in the treated arm, and the predicted fold is a single helix.' },
+    ],
     error: false, unfinished: false, createdAt: stamp(), updatedAt: stamp() },
 ]);
-const cell = ObjectId(), revision = ObjectId(), execution = ObjectId();
 db.notecells.insertOne({ _id: cell, conversationId: note, user: owner, messageId: m2,
-  blockKey: 'tool-1', position: 0, status: 'active', latestRevisionId: revision,
+  blockKey: 'tool-call_1', position: 0, status: 'active', latestRevisionId: revision,
   latestExecutionId: execution, createdAt: stamp(), updatedAt: stamp() });
 db.notecellrevisions.insertOne({ _id: revision, cellId: cell, conversationId: note, user: owner,
-  revision: 1, language: 'r',
-  content: 'library(plotly)\\\\nggplotly(diversity_plot)  # interactive: hover a sample\\\\nwriteLines(fold, \"fold/ranked_0.pdb\")',
-  createdAt: stamp() });
+  revision: 1, language: 'r', content: code, createdAt: stamp() });
 db.notecellexecutions.insertOne({ _id: execution, cellId: cell, revisionId: revision,
   conversationId: note, user: owner, status: 'completed', attempt: 1, timeoutSeconds: 600,
   stdout: '[interactive: plotly]', startedAt: stamp(), finishedAt: stamp(),
