@@ -148,7 +148,7 @@ export function useRCell(
         })),
       );
 
-      if (!plotUrls.length && !tableArts.length && exec.markdown) {
+      if (!plotUrls.length && !tableArts.length && !nextPages.length && exec.markdown) {
         const { plots, cleanedText } = parseMarkdownOutput(exec.markdown);
         setLegacyStdout(cleanedText);
         if (plots.length) {

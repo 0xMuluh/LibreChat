@@ -61,7 +61,7 @@ await step('01-interactive-figure', async () => {
 
 await step('02-figure-reaches-nothing', async () => {
   // The page itself reports what it could reach; the frame gives it no origin and no network.
-  await frame.getByText('fetch blocked, parent blocked, storage blocked').waitFor({
+  await frame.getByText('fetch blocked, cdn blocked, parent blocked, storage blocked').waitFor({
     timeout: 30_000,
   });
   const sandbox = await page

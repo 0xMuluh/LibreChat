@@ -47,7 +47,15 @@ mkdir -p "engine/projects/$note/$run/widgets" "engine/projects/$note/fold"
 cat > "engine/projects/$note/$run/widgets/widget_001.html" <<'PAGE'
 <!DOCTYPE html>
 <html>
-  <head><meta charset="utf-8"><title>plotly</title></head>
+  <head>
+    <meta charset="utf-8"><title>plotly</title>
+    <script>
+      // What the policy refused, as the browser reports it, so a request that failed for
+      // another reason (CORS, a bad URL, no network) does not count as blocked.
+      window.refused = new Set();
+      document.addEventListener('securitypolicyviolation', (e) => refused.add(e.effectiveDirective));
+    </script>
+  </head>
   <body style="margin:0;font-family:system-ui,sans-serif;color:#222">
     <h3 style="margin:12px 16px 4px">Shannon diversity by arm</h3>
     <svg id="plot" width="620" height="300" style="margin:0 16px">
@@ -61,6 +69,8 @@ cat > "engine/projects/$note/$run/widgets/widget_001.html" <<'PAGE'
     </svg>
     <p id="hover" style="margin:4px 16px">Hover a point</p>
     <p id="reach" style="margin:4px 16px">checking…</p>
+    <!-- A page that kept a CDN link: the frame's policy must stop it, not the network. -->
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
     <script>
       for (const dot of document.querySelectorAll('circle')) {
         dot.addEventListener('mouseenter', () => {
@@ -74,12 +84,13 @@ cat > "engine/projects/$note/$run/widgets/widget_001.html" <<'PAGE'
       }
       (async () => {
         const seen = [];
-        try {
-          await fetch('/api/user');
-          seen.push('fetch allowed');
-        } catch (e) {
-          seen.push('fetch blocked');
-        }
+        // The app's own API, at its absolute URL: a blob page has the app's URL but no origin.
+        const app = new URL(location.href.slice('blob:'.length)).origin;
+        await fetch(app + '/api/user', { mode: 'no-cors' }).catch(() => {});
+        await fetch('https://example.org/', { mode: 'no-cors' }).catch(() => {});
+        await new Promise((done) => setTimeout(done, 500));
+        seen.push(refused.has('connect-src') ? 'fetch blocked' : 'fetch allowed');
+        seen.push(refused.has('script-src-elem') ? 'cdn blocked' : 'cdn loaded');
         try {
           void window.parent.document.title;
           seen.push('parent readable');
