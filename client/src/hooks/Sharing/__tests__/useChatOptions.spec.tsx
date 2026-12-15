@@ -255,7 +255,7 @@ describe('useChatOptions', () => {
       '---',
       'Rename',
       'Pin',
-      'Change project',
+      'Change report',
       'Duplicate',
       '---',
       'Archive',
