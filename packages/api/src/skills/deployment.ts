@@ -892,8 +892,7 @@ function acceptLoadedSkills(
   results.forEach((result, index) => {
     const location = skillDirectories[index].relativeDirectory;
     if (result.status === 'rejected') {
-      const reason =
-        result.reason instanceof Error ? result.reason.message : String(result.reason);
+      const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
       logger.error(`[deploymentSkills] Skill folder ${location} was skipped: ${reason}`);
       return;
     }

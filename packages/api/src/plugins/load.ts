@@ -95,10 +95,7 @@ async function readMcpDocument(
 
 type ManifestDocument = { document?: unknown; diagnostics: PluginDiagnostic[]; missing?: true };
 
-async function readManifestDocument(
-  realRoot: string,
-  file: string,
-): Promise<ManifestDocument> {
+async function readManifestDocument(realRoot: string, file: string): Promise<ManifestDocument> {
   const manifestPath = await resolveWithinRoot(realRoot, file);
   if (manifestPath === null) {
     return {

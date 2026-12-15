@@ -349,7 +349,9 @@ describe('loadDeploymentSkillsFromDirectory', () => {
 
     expect(registry.list().map((skill) => skill.name)).toEqual(['good-skill']);
     expect(error).toHaveBeenCalledWith(
-      expect.stringMatching(/Skill folder skill\/bad-frontmatter was skipped: .*frontmatter\.user-invocable/),
+      expect.stringMatching(
+        /Skill folder skill\/bad-frontmatter was skipped: .*frontmatter\.user-invocable/,
+      ),
     );
     error.mockRestore();
   });
