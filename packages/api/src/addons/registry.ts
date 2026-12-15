@@ -28,6 +28,8 @@ export type ConversationWriteGuard = (write: {
   userId: string;
   conversationId: string;
   kind: ConversationWriteKind;
+  /** Set when a schedule, an event or a channel started the run that writes, not a person. */
+  trigger?: AddonRunTrigger;
 }) => AddonDecision | Promise<AddonDecision>;
 
 export type RunAdmission = (run: {
@@ -116,8 +118,13 @@ export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Prom
  * guard that throws or answers anything but `{ allowed: true }` refuses, so the guard fails closed.
  */
 export async function checkConversationWrite(
-  write: Parameters<ConversationWriteGuard>[0],
+  asked: Parameters<ConversationWriteGuard>[0],
 ): Promise<string | null> {
+  const trigger =
+    asked.trigger ??
+    (asked.req ? readAddonRunTrigger(asked.req) : undefined) ??
+    currentAddonRunTrigger();
+  const write = trigger ? { ...asked, trigger } : asked;
   for (const { name, fn } of hooks.writeGuards) {
     let decision: AddonDecision;
     try {
