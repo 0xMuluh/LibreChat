@@ -14,6 +14,7 @@ import type {
 import type { SearchResponse, SearchParams, Index, MeiliSearchErrorInfo } from 'meilisearch';
 import type { IConversation, IMessage } from '~/types';
 import { buildRetentionVisibilityFilter, legacyPermanentExpirationFilter } from '~/utils/retention';
+import { allowsLegacyProjection, legacySearchWithheldFilter } from '~/common/legacySearch';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { tenantStorage } from '~/config/tenantContext';
 import logger from '~/config/meiliLogger';
@@ -331,6 +332,7 @@ const createMeiliMongooseModel = ({
   index,
   getIndexableQuery,
   getExcludedIndexedQuery,
+  protectMessages,
   excludeFromIndexPath,
   attributesToIndex,
   primaryKey,
@@ -340,12 +342,14 @@ const createMeiliMongooseModel = ({
   index: Index<MeiliIndexable>;
   getIndexableQuery: () => QueryFilter<unknown>;
   getExcludedIndexedQuery: () => QueryFilter<unknown> | null;
+  protectMessages: boolean;
   excludeFromIndexPath?: string;
   attributesToIndex: string[];
   primaryKey: string;
   syncOptions: { batchSize: number; delayMs: number };
 }) => {
   const syncConfig = { ...getSyncConfig(), ...syncOptions };
+  const protectionFields = protectMessages ? ['privacyRevision', 'finish_reason'] : [];
   const hasExpiry = attributesToIndex.includes('expiredAt');
   let expiryReady = false;
 
@@ -375,6 +379,7 @@ const createMeiliMongooseModel = ({
     const model = doc.constructor as Model<DocumentWithMeiliIndex>;
     const selection = [
       ...attributesToIndex,
+      ...protectionFields,
       '+_meiliIndex',
       '+_meiliIndexAttempted',
       '+_meiliIndexVersion',
@@ -411,7 +416,15 @@ const createMeiliMongooseModel = ({
         throw new Error('Missing _meiliIndexVersion for detached Meili write');
       }
 
-      if (!isIndexableDocument(doc, excludeFromIndexPath) || doc.unfinished) {
+      if (
+        !isIndexableDocument(doc, excludeFromIndexPath) ||
+        doc.unfinished ||
+        (protectMessages &&
+          !allowsLegacyProjection({
+            privacyRevision: doc.privacyRevision,
+            finish_reason: doc.finish_reason,
+          }))
+      ) {
         await retryDetachedMeiliWrite(
           () => deleteDocumentAndWait(doc),
           '[mongoMeili] Failed to remove a non-indexable document.',
@@ -582,7 +595,7 @@ const createMeiliMongooseModel = ({
 
         try {
           const documents = await this.find(query)
-            .select(attributesToIndex.join(' ') + ' _meiliIndex')
+            .select([...attributesToIndex, ...protectionFields, '_meiliIndex'].join(' '))
             .limit(batchSize)
             .lean<Array<Record<string, unknown> & { _id: Types.ObjectId }>>();
 
@@ -627,6 +640,27 @@ const createMeiliMongooseModel = ({
     ): Promise<void> {
       if (documents.length === 0) {
         return;
+      }
+
+      if (protectMessages) {
+        const allowed: typeof documents = [];
+        const withheld: string[] = [];
+        for (const doc of documents) {
+          if (
+            allowsLegacyProjection({
+              privacyRevision: doc.privacyRevision,
+              finish_reason: doc.finish_reason,
+            })
+          )
+            allowed.push(doc);
+          else withheld.push(String(doc[primaryKey]));
+        }
+        if (withheld.length) {
+          const deletion = await index.deleteDocuments(withheld);
+          await waitForTask(deletion.taskUid);
+        }
+        documents = allowed;
+        if (!documents.length) return;
       }
 
       // Format documents for MeiliSearch
@@ -1343,12 +1377,37 @@ export default function mongoMeili(schema: Schema, options: MongoMeiliOptions): 
     attributesToIndex.push('expiredAt');
   }
 
+  const protectMessages = indexName === 'messages';
+  const withheldQuery = legacySearchWithheldFilter();
+  const indexable = () => {
+    const query = buildIndexableQuery(schema, options.excludeFromIndexPath);
+    return protectMessages ? { $and: [query, { $nor: [withheldQuery] }] } : query;
+  };
+  const excluded = () => {
+    const query = buildExcludedIndexedQuery(options.excludeFromIndexPath);
+    if (!protectMessages) return query;
+    const pending = {
+      $and: [
+        withheldQuery,
+        {
+          $or: [
+            { _meiliIndex: true },
+            { _meiliIndexAttempted: true },
+            { _meiliIndex: false, _meiliCleanupVersion: null },
+          ],
+        },
+      ],
+    };
+    return query ? { $or: [query, pending] } : pending;
+  };
+
   schema.loadClass(
     createMeiliMongooseModel({
       client,
       index,
-      getIndexableQuery: () => buildIndexableQuery(schema, options.excludeFromIndexPath),
-      getExcludedIndexedQuery: () => buildExcludedIndexedQuery(options.excludeFromIndexPath),
+      getIndexableQuery: indexable,
+      getExcludedIndexedQuery: excluded,
+      protectMessages,
       excludeFromIndexPath: options.excludeFromIndexPath,
       attributesToIndex,
       primaryKey,

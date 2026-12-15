@@ -17,6 +17,7 @@ const {
   refuseRun,
   getRunConversationId,
   guardConversationWrite,
+  createKeyRunResume,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -110,7 +111,7 @@ const resumeController = async (req, res, next) => {
  * @access Private
  * @returns {void}
  */
-router.post('/resume', resumeController);
+router.post('/resume', createKeyRunResume(GenerationJobManager), resumeController);
 
 /**
  * @route POST / (regular endpoint)

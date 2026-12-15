@@ -12,7 +12,11 @@ export * from './schema';
 export * from './utils';
 export * from './roles/changes';
 export { createModels } from './models';
-export { createSearchSourceStorage } from './methods/searchSource';
+export {
+  createSearchSourceStorage,
+  createSearchOwnerReader,
+  createSearchTitleReader,
+} from './methods/searchSource';
 export type { SearchSourceRow, SearchSourceStorage } from './methods/searchSource';
 export {
   createGenerationFenceStorage,
@@ -30,6 +34,7 @@ export * from './methods/discord/flow';
 export { createDiscordProofStorage } from './methods/discord/proof';
 export type { DiscordProofStorage, StartDiscordProof } from './methods/discord/proof';
 export type { DiscordProofView } from './models/discord/proof';
+export type { DiscordBucketStore, DiscordQuota } from './methods/discord/buckets';
 export { createDiscordInboxStorage } from './methods/discord/inbox';
 export type { DiscordInboxSubmission } from './methods/discord/inbox';
 export * from './methods/discord/effects';
@@ -41,6 +46,7 @@ export { createDiscordGuildStorage } from './methods/discord/guild';
 export {
   createDiscordApplicationStorage,
   createDiscordApplicationLookup,
+  createDiscordPublicKeys,
 } from './methods/discord/application';
 export { createSlackWorkspaceStorage } from './methods/slackWorkspace';
 export { createSlackRouteStorage } from './methods/slackRoute';
@@ -278,6 +284,7 @@ export {
   tenantStorage,
   getTenantId,
   getUserId,
+  getKeyId,
   getRequestId,
   getRequestMethod,
   getRequestPath,
@@ -286,7 +293,7 @@ export {
   SYSTEM_TENANT_ID,
   isReservedTenantId,
 } from './config/tenantContext';
-export type { TenantContext } from './config/tenantContext';
+export type { TenantContext, KeySpend } from './config/tenantContext';
 export {
   MCPServerNameMigrationError,
   createMCPAuthorityLookupIndexes,
@@ -297,6 +304,8 @@ export {
   backfillSearchTokens,
   warnOnMissingSearchTokens,
   backfillAgentFavoriteCounts,
+  migrateAgentMCPGrants,
+  migrateAzureBlobURLs,
   warnOnUnbackfilledAgentFavoriteCounts,
 } from './migrations';
 export type { SearchTokenBackfillResult, AgentFavoriteBackfillResult } from './migrations';
@@ -328,6 +337,7 @@ export {
 export * from './postgres/backend';
 export * from './postgres/pool';
 export * from './postgres/search';
+export * from './postgres/searchOwners';
 export * from './postgres/migrations';
 export * from './postgres/favorite';
 export * from './postgres/import';
@@ -394,5 +404,11 @@ export type { DiscordApplicationAuthority } from './methods/discord/admission';
 export { createDiscordConsentStorage } from './methods/discord/consent';
 export type { DiscordConsentDestination } from './methods/discord/consent';
 
+export { configureDiscordClock } from './methods/discord/clock';
 export { createDiscordAckMarker } from './methods/discord/inbox';
+export { createDiscordHealthWriter } from './methods/discord/application';
+export { createDiscordPaceStore } from './methods/discord/pacer';
+export type { DiscordPaceStore, DiscordPaceState } from './methods/discord/pacer';
 export { createDiscordWebhookPause } from './methods/discord/pause';
+
+export type { DiscordDirectAdmission } from './methods/discord/consent';

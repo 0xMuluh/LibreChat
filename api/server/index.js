@@ -16,7 +16,10 @@ const {
   logger,
   runAsSystem,
   createRoleChangeSource,
-  createGenerationFenceStorage,
+  createSearchSourceStorage,
+  createSearchOwnerReader,
+  createSearchTitleReader,
+  createPostgresDatabase,
 } = require('@librechat/data-schemas');
 const { CacheKeys } = require('librechat-data-provider');
 const getLogStores = require('~/cache/getLogStores');
@@ -27,6 +30,7 @@ const {
   loadAddons,
   createMetrics,
   createProductTrackingMiddleware,
+  protectSearchTelemetry,
   applyCspNonce,
   createCspPolicy,
   shellCacheHeaders,
@@ -38,12 +42,9 @@ const {
   handleJsonParseError,
   excludeRumBodyParser,
   GenerationJobManager,
-  createFixedDrainRecorder,
-  createConversationClaims,
-  conversationClaimsEnabled,
+  checkDiscordWorkerStreams,
+  startDiscordApiWorker,
   QUERY_DEVTOOLS_HEADER,
-  createStreamServices,
-  createCompactionRetirement,
   agentStartupIngressMiddleware,
   initializeFileStorage,
   initializeDeploymentSkills,
@@ -63,6 +64,7 @@ const {
   readBundledThemeBoot,
   createDeploymentThemeShell,
   preAuthTenantMiddleware,
+  mountImages,
   requestContextMiddleware,
   registerShutdownTask,
   startRoleCacheInvalidation,
@@ -88,6 +90,7 @@ const {
   createScheduleWriteGate,
   startCodeEnvironmentLifecycleReconciler,
   startMeiliRetention,
+  mountProtectedSearch,
   waitForKeyvRedisClient,
   warnOnUnreachableDeliveryPaths,
   createCodeApiUploadRegistry,
@@ -137,6 +140,7 @@ const {
 const { resumeAgentEventDetachedAction } = require('./services/Agents/detachedActionResume');
 const { promoteInterruptedRunSteers } = require('./controllers/agents/promotion');
 const subscriptionRuns = require('./services/Events/reconcile');
+const eventRuns = require('./services/Events/runs').reconciler;
 const redeliveries = require('./services/Events/redeliver');
 const renewals = require('./services/Events/renew');
 const tokenHooks = require('./services/Events/tokens').reconciler;
@@ -164,6 +168,7 @@ const staticCache = require('./utils/staticCache');
 const noIndex = require('./middleware/noIndex');
 const { applyPublicPageMeta } = require('./middleware/publicPageMeta');
 const agentEventMethods = require('~/models');
+const configureGenerationStorage = require('./services/GenerationStorage');
 
 /** Route admin file-config MIME patterns through a linear-time engine (ReDoS-safe) on upload. */
 configureFileConfigRegexEngine();
@@ -193,26 +198,7 @@ const rejectScheduleWritesUntilReady = createScheduleWriteGate({
 });
 
 const configureGenerationStreams = () => {
-  const streamServices = createStreamServices();
-  GenerationJobManager.configure({
-    ...streamServices,
-    generationFence: createGenerationFenceStorage(mongoose),
-    conversationClaims: {
-      enabled: () => getAppConfig({ baseOnly: true }).then(conversationClaimsEnabled),
-      acquire: createConversationClaims({
-        acquireResourceLock: agentEventMethods.acquireResourceLock,
-        renewResourceLock: agentEventMethods.renewResourceLock,
-        releaseResourceLock: agentEventMethods.releaseResourceLock,
-        ...agentEventMethods.fixedScheduleWrites,
-      }),
-    },
-    retireCompaction: createCompactionRetirement(agentEventMethods),
-    recordFixedDrain: createFixedDrainRecorder(agentEventMethods.recordFixedScheduleDrain, {
-      getJob: (streamId) => streamServices.jobStore.getJob(streamId),
-      recordPause: agentEventMethods.recordFixedSchedulePause,
-    }),
-    cleanupOnComplete: !isEnabled(process.env.STREAM_KEEP_COMPLETED_JOBS),
-  });
+  configureGenerationStorage();
   GenerationJobManager.setApprovalExpiredHandler(recordExpiredScheduleApproval);
   GenerationJobManager.setAdmissionGuard(agentEventMethods.isAgentTriggerPrincipalActive);
   GenerationJobManager.setTerminalHostActionHandler(
@@ -328,6 +314,19 @@ const startServer = async () => {
       sessionSecret: process.env.OPENID_SESSION_SECRET,
       usePkce: isEnabled(process.env.OPENID_USE_PKCE),
     },
+  );
+  await mountProtectedSearch(
+    app,
+    appConfig,
+    {
+      storage: createSearchSourceStorage(mongoose),
+      readOwner: createSearchOwnerReader(mongoose),
+      readTitles: createSearchTitleReader(mongoose),
+      readConfig: getAppConfig,
+      warn: () => logger.warn('[search] Protected search unavailable or rebuild failed'),
+    },
+    createPostgresDatabase,
+    process.env.PROTECTED_SEARCH_POSTGRES_URL,
   );
   registerShutdownTask(
     'Meili retention',
@@ -520,6 +519,7 @@ const startServer = async () => {
   );
 
   /* Middleware */
+  app.use(protectSearchTelemetry);
   app.use(createProductTrackingMiddleware(appConfig.config?.telemetry));
   app.use(requestContextMiddleware);
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
@@ -625,8 +625,9 @@ const startServer = async () => {
   app.use('/api/models', routes.models);
   app.use('/api/config', preAuthTenantMiddleware, optionalJwtAuth, routes.config);
   app.use('/api/files', await routes.files.initialize());
-  app.use(
-    '/images/',
+  mountImages(
+    app,
+    optionalJwtAuth,
     createValidateImageRequest({
       secureImageLinks: appConfig.secureImageLinks,
     }),
@@ -686,6 +687,10 @@ const startServer = async () => {
   app.use(ErrorController);
 
   configureGenerationStreams();
+  checkDiscordWorkerStreams(
+    appConfig?.endpoints?.agents?.channels?.discord?.worker?.placement,
+    GenerationJobManager.isRedis,
+  );
 
   configureBackgroundResponseQueue({
     enqueue: enqueueAgentTrigger,
@@ -761,6 +766,8 @@ const startServer = async () => {
       const scheduleEngineArmed = (await initializeScheduleEngine({ idleCeilingMs })) != null;
       subscriptionRuns.initialize();
       registerShutdownTask('subscription runs', subscriptionRuns.stop, { priority: 100 });
+      eventRuns.initialize();
+      registerShutdownTask('event runs', eventRuns.stop, { priority: 100 });
       redeliveries.initialize();
       registerShutdownTask('event redeliveries', redeliveries.stop, { priority: 100 });
       renewals.initialize();
@@ -771,6 +778,7 @@ const startServer = async () => {
       registerShutdownTask('channel feedback export', stopChannelFeedback, { priority: 100 });
       registerShutdownTask('channel authority cleanup', stopChannelCleanup, { priority: 100 });
       await initializeChannelCleanup();
+      startDiscordApiWorker(require('~/server/services/DiscordControl'));
       scheduleEngineState = scheduleEngineArmed ? 'armed' : 'unavailable';
       if (!scheduleEngineArmed) {
         // Terminal, not transient: arming is attempted once, so schedule writes are refused

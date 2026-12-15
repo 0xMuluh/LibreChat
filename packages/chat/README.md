@@ -266,6 +266,32 @@ const renderers = extendPartRenderers({
 />;
 ```
 
+To keep the package's tool card and change only what it shows when expanded, give a body by tool
+name in `toolInfo` instead of a whole card in `tools`. The card keeps its header, status, expand,
+attachments and sign-in prompt, and draws the body in place of its parameters and output:
+
+```tsx
+import { ChatPanel } from '@librechat/chat/host';
+import { extendPartRenderers } from '@librechat/chat/components';
+import type { ToolInfoProps } from '@librechat/chat/components';
+
+function QueryTabs({ args, output }: ToolInfoProps) {
+  /* `args` is the call's arguments as JSON text; `output` is the tool's result. */
+  return <Tabs query={JSON.parse(args || '{}').query} results={output} />;
+}
+
+/* Built once, outside render: `slots` must stay the same object. */
+const slots = { renderers: extendPartRenderers({ toolInfo: { run_select_query: QueryTabs } }) };
+
+<ChatPanel baseUrl={url} headers={headers} sessionKey={account} slots={slots} />;
+```
+
+Each body mounts as a component of its own, so it may hold state such as the open tab; keep each
+entry the same component, or that state resets. A name is looked up as the table's own entry, so
+message data cannot reach an inherited member. A
+tool with an entry in `tools` draws that card and ignores its `toolInfo`. With no `toolInfo`, every
+card draws as before.
+
 An error part draws the package's `ErrorMessage`; see [Errors](#errors). A web search draws the
 package's card, with the message's streaming results from `SearchContext` and the image, shopping
 and place strips under it. A subagent call draws the package's card: it finds the agent it runs as
@@ -482,7 +508,7 @@ npm run build:data-provider
 npm run build:client-package
 cd packages/chat
 npm pack
-npm publish ./librechat-chat-0.1.0-next.1.tgz --access public --tag next
+npm publish ./librechat-chat-0.1.0-next.3.tgz --access public --tag next
 ```
 
 After the first publish, add a GitHub Actions trusted publisher in the npm package settings:
@@ -514,12 +540,12 @@ const backend = createChatBackend({ baseUrl, headers });
 
 ### Supported public API
 
-| Entry                            | Supported exports                                        |
-| -------------------------------- | -------------------------------------------------------- |
-| `@librechat/chat`                | `createChatBackend`, `ChatBackend`, `ChatBackendOptions` |
-| `@librechat/chat/host`           | `ChatRoot`, `ChatRootProps`, `ThemeDefinition`           |
-| `@librechat/chat/markdown`       | `Markdown`, `MarkdownProps`                              |
-| `@librechat/chat/standalone.css` | Scoped styles and font declarations                      |
+| Entry                            | Supported exports                                          |
+| -------------------------------- | ---------------------------------------------------------- |
+| `@librechat/chat`                | `createChatBackend`, `ChatBackend`, `ChatBackendOptions`   |
+| `@librechat/chat/host`           | `ChatRoot`, `ChatRootProps`, `ChatMode`, `ThemeDefinition` |
+| `@librechat/chat/markdown`       | `Markdown`, `MarkdownProps`                                |
+| `@librechat/chat/standalone.css` | Scoped styles and font declarations                        |
 
 Other exports are internal to LibreChat, even when importable. Within a `0.x` minor line, patch
 and `next` updates keep this API compatible. Make breaking changes on a minor bump and include a
@@ -530,15 +556,39 @@ after installing the candidate over the previous published `next`, when one exis
 
 | Chat           | LibreChat server                                                 | React / React DOM          | TypeScript                                         |
 | -------------- | ---------------------------------------------------------------- | -------------------------- | -------------------------------------------------- |
+| `0.1.0-next.3` | Servers implementing generation protocol v2 and the routes below | 18.3.x, verified on 18.3.1 | 6.0.x with `bundler` resolution, verified on 6.0.3 |
+| `0.1.0-next.2` | Servers implementing generation protocol v2 and the routes below | 18.3.x, verified on 18.3.1 | 6.0.x with `bundler` resolution, verified on 6.0.3 |
 | `0.1.0-next.1` | Servers implementing generation protocol v2 and the routes below | 18.3.x, verified on 18.3.1 | 6.0.x with `bundler` resolution, verified on 6.0.3 |
 | `0.1.0-next.0` | Servers implementing generation protocol v2 and the routes below | 18.3.x, verified on 18.3.1 | 6.0.x with `bundler` resolution, verified on 6.0.3 |
 
 Server compatibility is based on capabilities, not the server's version label. No other server
 release or protocol version has been certified. The fixture uses a mock server, not a live release.
 The adapter reads `/api/convos`, `/api/messages/:id`, `/api/agents`, and `/api/models`, and uses `/api/agents/chat`
-for generation start, SSE, status, resume, and abort. Pass the server URL, including any deployment
+for generation start, SSE, status, resume, and abort. Message actions write through
+`PUT /api/messages/:conversationId/:messageId` and `PUT /api/messages/:conversationId/:messageId/feedback`. Pass the server URL, including any deployment
 path but not `/api`, and a `headers` callback that returns the current request headers. A server on
 another origin must allow these requests and headers from the host origin.
+
+### Request headers
+
+`headers` is called before every request and before every stream connection and reconnection; the
+package never caches what it returns. It may return the headers or a promise of them, so a host
+that signs requests with short-lived tokens can fetch a fresh one each time:
+
+```tsx
+/* Synchronous: the current headers. */
+const headers = () => ({ Authorization: `Bearer ${session.token}` });
+
+/* Asynchronous: awaited before each request and each stream (re)connection. */
+const headers = async () => ({ Authorization: `Bearer ${await session.freshToken()}` });
+
+<ChatPanel baseUrl={url} headers={headers} sessionKey={account} />;
+```
+
+A callback that throws or rejects fails that request with an error whose `code` is
+`ERR_HEADERS`, reported where any other failed request is, and a stream connection fails the
+same way instead of waiting. Aborting a request, or unmounting the panel, while the promise is
+pending sends nothing.
 
 ### Deployment themes
 
@@ -559,6 +609,76 @@ interface:
 Omitted roles inherit the defaults. `ChatRoot` reads the deployment theme from the backend startup
 config and applies it inside `.librechat`. Bundled fonts ship with `standalone.css`. No host CSS is
 needed. A valid `ThemeDefinition` passed to `ChatRoot` overrides deployment data.
+
+### Host theme and mode
+
+`ChatPanel` and `ChatRoot` take the same two props:
+
+```tsx
+import { ChatPanel } from '@librechat/chat/host';
+import type { ThemeDefinition } from '@librechat/chat/host';
+
+const brand: ThemeDefinition = {
+  version: 1,
+  name: 'brand',
+  modes: {
+    light: {
+      colors: { 'rgb-surface-canvas': '241 247 242' },
+      appearance: { radiusLg: '0.125rem' },
+    },
+    dark: { colors: { 'rgb-surface-canvas': '12 26 17' } },
+  },
+};
+
+<div style={{ height: '100%' }}>
+  <ChatPanel baseUrl={url} headers={headers} sessionKey={account} theme={brand} mode="light" />
+</div>;
+```
+
+- `theme` is data: the color roles (`R G B` channel triplets) and appearance roles of the client
+  package's [theme registry](../client/src/theme/README.md), per mode. Roles it leaves out keep
+  LibreChat's values for that mode. An invalid definition is ignored whole.
+- `mode` is `'light'`, `'dark'` or `'system'` (the default, which follows the OS). A light host page
+  passes `'light'` so the chat stays light on a dark OS.
+- A `theme` prop wins over the deployment's `interface.theme`, which wins over LibreChat's stock
+  theme. Changing either prop restyles the chat in place.
+- The theme's properties and the `dark`/`light` class are set on the `.librechat` element only.
+  Nothing is written to `<html>` or to `localStorage`, so the host's own theme is untouched.
+
+`ChatPanel` fills the element it renders in: give that element a height, and the message column
+scrolls inside it.
+
+### `ChatPanel` props
+
+| Prop             | What it does                                                                     | Without it                          |
+| ---------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
+| `baseUrl`        | The server origin and any deployment path, without `/api`                        | Required                            |
+| `headers`        | The current request headers, or a promise of them, before every request          | Required                            |
+| `sessionKey`     | A non-secret account or tenant identity; change it on account switches           | Required                            |
+| `extendPayload`  | Adds JSON fields to a send; chat-owned fields win                                | The package's payload alone         |
+| `theme`, `mode`  | The host's colors and light or dark mode, as above                               | The deployment theme, following OS  |
+| `slots`          | The host's own part bodies, such as `toolInfo`; keep the same object             | The package's cards                 |
+| `enterToSend`    | Enter sends and Shift+Enter breaks the line                                      | On                                  |
+| `messageActions` | Which actions each message offers: `true`, `false`, or one flag per action below | Every action LibreChat's view shows |
+
+### Message actions
+
+Each row has LibreChat's message toolbar, with the same keyboard and screen-reader behavior:
+
+- `copy`: copies a prompt or a reply as text.
+- `edit`: edits a prompt in place. Save stores the new text; Update & rerun (Ctrl/Cmd+Enter) sends
+  it again under the same parent with the prompt's files, as a new branch; Escape cancels.
+- `regenerate`: asks the reply's agent for a new answer to the same prompt, as a new branch.
+- `feedback`: thumbs up or down with a reason, unless the deployment sets `interface.feedback: false`.
+- `siblings`: steps between the branches that a rerun or a regeneration made.
+
+```tsx
+/* Everything but editing; `messageActions={false}` draws read-only rows. */
+<ChatPanel baseUrl={url} headers={headers} sessionKey={account} messageActions={{ edit: false }} />
+```
+
+Not yet in the panel: read aloud, fork, delete, continue, editing a reply, and removing a file from
+an edited prompt.
 
 ### Full chat migration
 
