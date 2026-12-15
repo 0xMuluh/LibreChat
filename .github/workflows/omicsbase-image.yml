@@ -6,7 +6,7 @@ name: OmicsBase image
 on:
   push:
     branches:
-      - chore/librechat-upstream-20261021
+      - omicsbase
   workflow_dispatch:
 
 permissions:
