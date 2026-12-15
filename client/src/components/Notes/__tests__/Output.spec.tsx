@@ -1,6 +1,6 @@
 import React from 'react';
 import axios from 'axios';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { InteractivePage } from '../types';
 import { triggerDownload } from '~/utils';
 import { Output } from '../Output';
@@ -162,6 +162,23 @@ describe('Output interactive figures', () => {
       'tried to open another page',
     );
     expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
+  });
+
+  it('takes the figure down as soon as its page starts to leave, on its own frame’s word only', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>', downloadUrl: url });
+    const frame = screen.getByTestId('note-cell-interactive-frame') as HTMLIFrameElement;
+    const leave = (source: MessageEventSource | null) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', { data: 'omicsbase:figure-left', source }),
+        );
+      });
+
+    leave(window);
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+    leave(frame.contentWindow);
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByTestId('note-cell-interactive-left')).toBeInTheDocument();
   });
 
   it('says so, and keeps the download, when the page is too large to show', () => {

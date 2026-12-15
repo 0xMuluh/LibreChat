@@ -62,18 +62,32 @@ export const NOTE_FRAME_CSP = [
 /** A byte order mark, then blank space and a doctype: all a page keeps before the policy. */
 const LEAD = /^\uFEFF?(\s*<!doctype[^>]*>)?/i;
 
+/** What a figure's frame tells the note when its page starts to leave for another one. */
+export const NOTE_FRAME_LEFT = 'omicsbase:figure-left';
+
 /**
- * The page with the frame's policy before anything in it. The policy is the first tag the
- * parser sees, so it opens the document's head itself, and no comment, script or look-alike tag
- * of the page's can come first: the page's own `<html>` and `<head>` then only add to the
- * elements the policy opened. Policies only ever intersect, so a page that carries one of its
- * own cannot widen this.
+ * Runs before any of the page's own code. A page may navigate its own frame (the sandbox allows
+ * it and no policy can stop it), and the page it goes to runs without this policy; so the frame
+ * tells the note as soon as leaving starts, before the other page answers, let alone finishes
+ * loading. Its listeners are the first, capturing ones, so no later listener can silence them.
+ */
+const LEAVE_WATCH =
+  `<script>for(const t of['beforeunload','pagehide'])addEventListener(t,()=>` +
+  `parent.postMessage('${NOTE_FRAME_LEFT}','*'),true)</script>`;
+
+/**
+ * The page with the frame's policy before anything in it, then the watch on leaving. The policy
+ * is the first tag the parser sees, so it opens the document's head itself, and no comment,
+ * script or look-alike tag of the page's can come first: the page's own `<html>` and `<head>`
+ * then only add to the elements the policy opened. Policies only ever intersect, so a page that
+ * carries one of its own cannot widen this.
  */
 export function withFramePolicy(html: string): string {
   const [lead, doctype = ''] = LEAD.exec(html) ?? [''];
   return (
     doctype +
     `<meta http-equiv="Content-Security-Policy" content="${NOTE_FRAME_CSP}">` +
+    LEAVE_WATCH +
     html.slice(lead.length)
   );
 }

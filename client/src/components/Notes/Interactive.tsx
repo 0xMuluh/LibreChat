@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { TooltipAnchor } from '@librechat/client';
+import { NOTE_FRAME_LEFT } from 'librechat-data-provider';
 import { Download, MousePointerClick } from 'lucide-react';
 import type { InteractivePage, Shown } from './types';
 import { useDownload } from './useDownload';
@@ -16,12 +17,28 @@ const SANDBOX = 'allow-scripts allow-downloads';
 /**
  * One figure. The page is the frame's own document (`srcdoc`), so there is no address to open
  * it at outside the sandbox. The one thing the sandbox lets a page do is navigate its own frame
- * away: the policy does not carry over to where it goes, so on a second load the frame is gone.
+ * away, and the policy does not carry over to where it goes; so the figure is taken down as soon
+ * as its page says it is leaving (withFramePolicy adds that, ahead of the page's own code), and
+ * on any second load in case it did not.
  */
 function Figure({ page }: { page: InteractivePage }) {
   const localize = useLocalize();
+  const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef(0);
   const [left, setLeft] = useState(false);
+
+  useEffect(() => {
+    // Only this frame's own window: a message from anywhere else changes nothing.
+    const onMessage = (event: MessageEvent) => {
+      if (event.source && event.source === frame.current?.contentWindow) {
+        if (event.data === NOTE_FRAME_LEFT) {
+          setLeft(true);
+        }
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   if (left) {
     return (
@@ -44,6 +61,7 @@ function Figure({ page }: { page: InteractivePage }) {
   }
   return (
     <iframe
+      ref={frame}
       srcDoc={page.html}
       sandbox={SANDBOX}
       referrerPolicy="no-referrer"

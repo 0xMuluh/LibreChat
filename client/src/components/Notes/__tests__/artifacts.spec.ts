@@ -59,8 +59,9 @@ describe('loadPages', () => {
     const first = doc.head.firstElementChild!;
     expect(first.getAttribute('http-equiv')).toBe('Content-Security-Policy');
     expect(
-      first.compareDocumentPosition(doc.querySelector('script')!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      first.compareDocumentPosition(
+        [...doc.querySelectorAll('script')].find((s) => s.textContent?.includes('x.org'))!,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -86,6 +87,16 @@ describe('loadPages', () => {
     const read = await loadPages([widget('w2', { byteSize: 0 })]);
     expect(read.items[0].unavailable).toBe('too_large');
     expect(read.items[0].html).toBeUndefined();
+  });
+
+  it('calls a page the app refused as too large just that', async () => {
+    (axios.get as jest.Mock).mockRejectedValue(
+      Object.assign(new Error('413'), { response: { status: 413 } }),
+    );
+
+    const { items } = await loadPages([widget('w1')]);
+
+    expect(items[0].unavailable).toBe('too_large');
   });
 
   it('marks a page it could not read, and keeps its download', async () => {

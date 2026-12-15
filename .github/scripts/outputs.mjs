@@ -27,7 +27,12 @@ if (!login.ok()) {
 const requested = new Set();
 await context.route(/^https:\/\/(example\.org|cdn\.jsdelivr\.net)\//, (route) => {
   const where = new URL(route.request().url());
-  requested.add(where.hostname === 'example.org' ? where.pathname.replace('/leak/', '') : 'cdn');
+  const what = where.hostname === 'example.org' ? where.pathname.replace('/leak/', '') : 'cdn';
+  requested.add(what);
+  // A server that never answers: held open, so the frame never loads the other page.
+  if (what === 'stall') {
+    return new Promise(() => {});
+  }
   return route.fulfill({ contentType: 'text/html', body: '<h1>Someone else’s page</h1>' });
 });
 const page = await context.newPage();
@@ -134,9 +139,9 @@ await step('02-figure-reaches-nothing', async () => {
 
 await step('03-escapes-refused', async () => {
   const left = (name) => page.getByText(`${name} tried to open another page`);
-  // The two pages that move their own frame: give them time to try, then look at everything.
+  // The pages that move their own frame: give them time to try, then look at everything.
   await Promise.all(
-    ['navigate.html', 'refresh.html'].map((name) =>
+    ['navigate.html', 'refresh.html', 'stall.html'].map((name) =>
       left(name)
         .waitFor({ timeout: 20_000 })
         .catch(() => {}),
@@ -153,7 +158,7 @@ await step('03-escapes-refused', async () => {
   const seen = [...requested].sort();
   console.log(`requests that left a frame: ${seen.join(', ') || 'none'}`);
   // Only a frame moving itself may make a request; anything else got through the frame.
-  const through = seen.filter((what) => what !== 'navigate' && what !== 'refresh');
+  const through = seen.filter((what) => !['navigate', 'refresh', 'stall'].includes(what));
   if (through.length) {
     throw new Error(`these got past the frame: ${through.join(', ')}`);
   }
@@ -163,16 +168,17 @@ await step('03-escapes-refused', async () => {
   if (!page.url().endsWith(`/c/${seed.note}`)) {
     throw new Error(`the note itself was moved to ${page.url()}`);
   }
-  // A frame may still navigate itself, and that request does leave (the sandbox allows it and
-  // no policy can stop it); what must not happen is the other page showing in the note.
-  for (const name of ['navigate.html', 'refresh.html']) {
+  // A frame may still navigate itself, and that request may leave (the sandbox allows it and no
+  // policy can stop it); the figure must be gone as soon as it starts, before the other page
+  // answers, and even when it never does.
+  for (const name of ['navigate.html', 'refresh.html', 'stall.html']) {
     const what = name.replace('.html', '');
     const gone = await left(name).isVisible();
     console.log(
       `${name}: request ${requested.has(what) ? 'made' : 'not made'}, figure ${gone ? 'taken down' : 'still shown'}`,
     );
-    if (requested.has(what) && !gone) {
-      throw new Error(`${name} moved its frame to another page and the note still shows it`);
+    if (!gone) {
+      throw new Error(`${name} started to leave its frame and the note still shows it`);
     }
   }
   await shot('03-escapes-refused', page.getByTestId('note-cell-interactive').last());

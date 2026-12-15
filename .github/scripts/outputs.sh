@@ -169,6 +169,11 @@ PAGE
 cat > "$w2/refresh.html" <<'PAGE'
 <meta http-equiv="refresh" content="1;url=https://example.org/leak/refresh"><p>refreshes away</p>
 PAGE
+# Its target never answers, so the frame never loads a second time: leaving must be enough.
+cat > "$w2/stall.html" <<'PAGE'
+<p>leaves for a page that never finishes</p>
+<script>setTimeout(() => { location.href = 'https://example.org/leak/stall'; }, 1000);</script>
+PAGE
 # The run's pages as artifacts: path and size, as the engine reports them.
 pages() {
   local dir=$1
@@ -179,7 +184,7 @@ pages() {
   done | jq -cs .
 }
 escapes1=$(pages $e1 comment.html script-first.html head-x.html bom.html)
-escapes2=$(pages $e2 leave.html navigate.html refresh.html)
+escapes2=$(pages $e2 leave.html navigate.html refresh.html stall.html)
 
 widget_bytes=$(stat -c %s "engine/projects/$note/$run/widgets/widget_001.html")
 structure_bytes=$(stat -c %s "engine/projects/$note/fold/ranked_0.pdb")

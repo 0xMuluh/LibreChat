@@ -54,7 +54,9 @@ async function readText(url: string, max: number): Promise<string> {
     });
     return String(res.data);
   } catch (error) {
-    throw over ? new TooLarge() : error;
+    // The app refuses a page over the cap itself (413) when it can tell before sending it.
+    const refused = (error as { response?: { status?: number } }).response?.status === 413;
+    throw over || refused ? new TooLarge() : error;
   }
 }
 
