@@ -209,7 +209,13 @@ describe('runs a trigger started', () => {
     await request(triggerApp())
       .post('/api/agents/chat/agents')
       .set('x-test-trigger', '1')
-      .send({ agent_id: 'agent_1', endpoint: 'agents', text: 'Report', agentTrigger: schedule })
+      .send({
+        agent_id: 'agent_1',
+        endpoint: 'agents',
+        text: 'Report',
+        clientRequestId: schedule.deliveryId,
+        agentTrigger: schedule,
+      })
       .expect(202);
 
     const trigger = {
@@ -225,6 +231,76 @@ describe('runs a trigger started', () => {
         payload: expect.objectContaining({ cellId: 'cell-1', trigger }),
       },
     ]);
+  });
+
+  it("gives a turn reporting a schedule's work that schedule, write guard too", async () => {
+    const began = { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 };
+    await request(triggerApp())
+      .post('/api/agents/chat/agents')
+      .set('x-test-trigger', '1')
+      .send({
+        agent_id: 'agent_1',
+        endpoint: 'agents',
+        conversationId: 'c1',
+        clientRequestId: 'k9',
+        agentEvent: {
+          id: 'e9',
+          type: 'subagent.completion',
+          occurredAt: 2,
+          source: { type: 'internal', id: 'task-1' },
+        },
+        agentCompletion: {
+          version: 1,
+          sourceId: 'task-1',
+          trigger: {
+            subject: { kind: 'schedule', id: 's1' },
+            origin: { agentId: 'agent_1', delivery: { key: 'k0', event: began } },
+          },
+        },
+      })
+      .expect(202);
+
+    const trigger = expect.objectContaining({
+      mode: 'continue',
+      source: { type: 'schedule', id: 's1' },
+      origin: { event: { type: 'schedule.occurrence', id: 'e0' } },
+    });
+    expect(admission).toHaveBeenCalledWith(expect.objectContaining({ trigger }));
+    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1', trigger }));
+  });
+
+  it('admits a paused scheduled run again when its owner resumes it', async () => {
+    const { GenerationJobManager } = require('@librechat/api');
+    const getJob = jest.spyOn(GenerationJobManager, 'getJob').mockResolvedValue({
+      metadata: {
+        userId: 'user-1',
+        scheduleId: 's1',
+        agent_id: 'agent_1',
+        trigger: {
+          subject: { kind: 'schedule', id: 's1' },
+          delivery: { key: 'k0', event: { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 } },
+        },
+      },
+    });
+    refusals.run = 'The group has used its monthly budget.';
+    try {
+      const res = await request(triggerApp())
+        .post('/api/agents/chat/resume')
+        .send({ agent_id: 'agent_1', endpoint: 'agents', conversationId: 'c1' })
+        .expect(402);
+      expect(res.body.error).toBe('The group has used its monthly budget.');
+    } finally {
+      getJob.mockRestore();
+    }
+    expect(admission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'c1',
+        trigger: expect.objectContaining({
+          source: { type: 'schedule', id: 's1' },
+          resumed: true,
+        }),
+      }),
+    );
   });
 
   it('gives a person who copies the trigger fields into their request no trigger', async () => {

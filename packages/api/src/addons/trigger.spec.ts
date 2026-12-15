@@ -1,67 +1,131 @@
-import { currentAddonRunTrigger, readAddonRunTrigger, withAddonRunTrigger } from './trigger';
+import type { Request, Response } from 'express';
+import {
+  addonRunScope,
+  currentAddonRunTrigger,
+  readAddonRunTrigger,
+  withAddonRunTrigger,
+} from './trigger';
+
+const user = { id: 'u1' };
 
 const event = (type: string, id: string, source: { type: string; id: string }) => ({
   id,
   type,
-  occurredAt: 1,
+  occurredAt: 1_797_328_800_000,
   source,
 });
 
 describe('readAddonRunTrigger', () => {
-  it('reads a fire', () => {
-    const body = {
-      agentTrigger: {
-        version: 1,
-        deliveryId: 'd1',
-        event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
-      },
+  it("reads a schedule's occurrence, and its Run now", () => {
+    const fire = {
+      version: 1,
+      event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body })).toEqual({
+    const body = { agent_id: 'a1', clientRequestId: 'k1', agentTrigger: fire };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
       mode: 'fire',
       source: { type: 'schedule', id: 's1' },
       event: { type: 'schedule.occurrence', id: 'e1' },
-      deliveryId: 'd1',
+      deliveryId: 'k1',
+    });
+    const manual = { ...body, agentTrigger: { ...fire, metadata: { manual: true } } };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body: manual })).toMatchObject({
+      source: { type: 'schedule', id: 's1' },
+      manual: true,
     });
   });
 
-  it('reads a delivery into a conversation, then an event, then a completion', () => {
-    const delivered = {
-      agentEventDelivery: {
-        deliveryKey: 'k1',
-        event: event('issues.opened', 'e2', { type: 'subscription', id: 'sub1' }),
+  it("reads a subscription's event and its Run now, and an API key's event", () => {
+    const fire = (type: string, source: { type: string; id: string }) => ({
+      clientRequestId: 'k2',
+      agentTrigger: { version: 1, event: event(type, 'e2', source) },
+    });
+    const subscription = { type: 'subscription', id: 'sub1' };
+    expect(
+      readAddonRunTrigger({
+        _isAgentTrigger: true,
+        user,
+        body: fire('github.issues.opened', subscription),
+      }),
+    ).toEqual({
+      mode: 'fire',
+      source: { type: 'subscription', id: 'sub1' },
+      event: { type: 'github.issues.opened', id: 'e2' },
+      deliveryId: 'k2',
+    });
+    expect(
+      readAddonRunTrigger({
+        _isAgentTrigger: true,
+        user,
+        body: fire('subscription.manual', subscription),
+      }),
+    ).toMatchObject({ event: { type: 'subscription.manual' }, manual: true });
+    expect(
+      readAddonRunTrigger({
+        _isAgentTrigger: true,
+        user,
+        body: fire('lims.run', { type: 'remote_api_key', id: 'key1' }),
+      }),
+    ).toMatchObject({ source: { type: 'remote_api_key', id: 'key1' } });
+  });
+
+  it('gives a turn that reports earlier work the trigger of the run that began it', () => {
+    const began = { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 };
+    const body = {
+      clientRequestId: 'k9',
+      agentEvent: event('subagent.completion', 'e9', { type: 'internal', id: 'task-1' }),
+      agentCompletion: {
+        version: 1,
+        sourceId: 'task-1',
+        trigger: {
+          subject: { kind: 'schedule', id: 's1' },
+          origin: { agentId: 'a1', delivery: { key: 'k0', event: began } },
+        },
       },
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: delivered })).toEqual({
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
       mode: 'continue',
-      source: { type: 'subscription', id: 'sub1' },
-      event: { type: 'issues.opened', id: 'e2' },
-      deliveryId: 'k1',
-    });
-    const evented = { agentEvent: event('ping', 'e3', { type: 'webhook', id: 'w1' }) };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: evented })).toMatchObject({
-      mode: 'continue',
-      source: { type: 'webhook', id: 'w1' },
-    });
-    const completed = { agentCompletion: { version: 1, sourceId: 'task-1' } };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: completed })).toEqual({
-      mode: 'continue',
-      source: { type: 'internal', id: 'task-1' },
-      event: { type: 'completion', id: 'task-1' },
+      source: { type: 'schedule', id: 's1' },
+      event: { type: 'subagent.completion', id: 'e9' },
+      deliveryId: 'k9',
+      origin: { event: { type: 'schedule.occurrence', id: 'e0' } },
     });
   });
 
   it('reads nothing from a request the trigger host did not sign', () => {
     const body = {
-      agentTrigger: { version: 1, event: event('x', 'e', { type: 'schedule', id: 's' }) },
+      clientRequestId: 'k1',
+      agentTrigger: {
+        version: 1,
+        event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
+      },
     };
-    expect(readAddonRunTrigger({ body })).toBeUndefined();
-    expect(readAddonRunTrigger({ _isAgentTrigger: false, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ user, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ _isAgentTrigger: false, user, body })).toBeUndefined();
   });
 
-  it('reads nothing from a malformed trigger', () => {
-    const body = { agentTrigger: { event: { type: 'x', id: 'e', source: { type: '' } } } };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body })).toBeUndefined();
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, body: {} })).toBeUndefined();
+  it('marks a trigger the server cannot read as unreadable', () => {
+    const body = {
+      agentTrigger: { version: 1, event: event('x', 'e', { type: 'subscription', id: ' ' }) },
+    };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+      mode: 'fire',
+      source: { type: 'unreadable', id: '' },
+      event: { type: 'unknown', id: '' },
+    });
+  });
+
+  it('returns what the run scope found for the request', () => {
+    const body = {
+      clientRequestId: 'k1',
+      agentTrigger: {
+        version: 1,
+        event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
+      },
+    };
+    expect(
+      readAddonRunTrigger({ _isAgentTrigger: true, user, body, _addonRunTrigger: null }),
+    ).toBeUndefined();
   });
 });
 
@@ -100,5 +164,46 @@ describe('readAddonRunTrigger for channels', () => {
     expect(
       readAddonRunTrigger({ body: {}, apiKeyBinding: { kind: 'other', id: 'x' } }),
     ).toBeUndefined();
+  });
+});
+
+describe('addonRunScope', () => {
+  const saved = {
+    userId: 'u1',
+    scheduleId: 's1',
+    agent_id: 'a1',
+    trigger: {
+      subject: { kind: 'schedule', id: 's1' },
+      delivery: { key: 'k0', event: { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 } },
+    },
+  };
+
+  function run(req: Partial<Request>, job: unknown) {
+    const jobs = { getJob: jest.fn().mockResolvedValue(job) };
+    return new Promise<unknown>((resolve) =>
+      addonRunScope(jobs as never)(req as Request, {} as Response, () =>
+        resolve(currentAddonRunTrigger()),
+      ),
+    );
+  }
+
+  it('runs a /resume request under the trigger of the paused run it continues', async () => {
+    const req = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
+    const trigger = {
+      mode: 'continue',
+      source: { type: 'schedule', id: 's1' },
+      event: { type: 'schedule.occurrence', id: 'e0' },
+      deliveryId: 'k0',
+      resumed: true,
+    };
+    expect(await run(req, { metadata: saved })).toEqual(trigger);
+    expect(readAddonRunTrigger(req as never)).toEqual(trigger);
+  });
+
+  it("gives a person's own resume, and a job saved for someone else, no trigger", async () => {
+    const own = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
+    expect(await run(own, { metadata: { userId: 'u1' } })).toBeUndefined();
+    const other = { path: '/resume', body: { conversationId: 'c1' }, user: { id: 'u2' } };
+    expect(await run(other as Partial<Request>, { metadata: saved })).toBeUndefined();
   });
 });

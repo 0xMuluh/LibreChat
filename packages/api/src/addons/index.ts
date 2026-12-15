@@ -12,7 +12,13 @@ export {
   guardConversationWrite,
   refuseRun,
 } from './registry';
-export { readAddonRunTrigger, withAddonRunTrigger, currentAddonRunTrigger } from './trigger';
+export {
+  addonRunScope,
+  addonTriggerOf,
+  readAddonRunTrigger,
+  withAddonRunTrigger,
+  currentAddonRunTrigger,
+} from './trigger';
 export type { AddonRunTrigger } from './trigger';
 export type {
   AddonDecision,

@@ -5,6 +5,7 @@ import type {
   AppConfig,
   IUser,
   ResponseStorage,
+  AgentApiKeyBinding,
   StoredResponseRecord,
 } from '@librechat/data-schemas';
 import type { Request, RequestHandler } from 'express';
@@ -77,6 +78,7 @@ interface WorkerAdmission {
   resume?: ResumedAgentExecutionIdentity & { intentId: string; checkpointNamespace: string };
 }
 const admitted = new WeakMap<object, WorkerAdmission>();
+type BoundRequest = { apiKeyBinding?: { kind: string; id: string } };
 
 export interface BackgroundResponseWorkerDependencies {
   storage: ResponseStorage;
@@ -84,6 +86,8 @@ export interface BackgroundResponseWorkerDependencies {
   findUser: (userId: string) => Promise<IUser | null>;
   /** Check original key existence/expiry, current principal, and resolved auth/Agent policy. */
   authorize: (record: StoredResponseRecord, user: IUser) => Promise<AppConfig | boolean>;
+  /** The run's stored key, for the integration a bound key was issued to (`apiKeyBinding`). */
+  getKey?: (keyId: string, userId: string) => Promise<{ binding?: AgentApiKeyBinding } | null>;
   /** Install only alongside a capable resume executor and complete current checkpoint validation. */
   admitResume?: (
     record: StoredResponseRecord,
@@ -259,6 +263,12 @@ export function createBackgroundResponseWorkerAuth(
         request.tenantId = claims.tenantId;
         // Caller body/headers cannot replace the persisted, already validated request.
         request.body = JSON.parse(record.requestJSON);
+        // A run a bound key started, such as a channel's, keeps the integration the key was
+        // issued to, as the key check gives it on the request that started the run.
+        const key = deps.getKey ? await deps.getKey(claims.sourceKeyId, record.userId) : null;
+        if (key?.binding) {
+          (request as BoundRequest).apiKeyBinding = { kind: key.binding.kind, id: key.binding.id };
+        }
         if (record.expiredAt)
           request._agentEventBindingRetention = {
             expiredAt: record.expiredAt,

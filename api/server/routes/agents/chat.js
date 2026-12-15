@@ -15,8 +15,7 @@ const {
   admitAssistantRequest,
   createOpenIDTokenRefresh,
   refuseRun,
-  readAddonRunTrigger,
-  withAddonRunTrigger,
+  addonRunScope,
   getRunConversationId,
   guardConversationWrite,
   createKeyRunResume,
@@ -84,6 +83,9 @@ router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
+// What started the run (a schedule, an event, a paused run's trigger on /resume), for the write
+// guards, admission and the note events of the run's cells.
+router.use(addonRunScope(GenerationJobManager));
 router.use(guardConversationWrite('message.create', (req) => req.body?.conversationId));
 router.use(buildEndpointOption);
 router.use(
@@ -97,13 +99,14 @@ const controller = async (req, res, next) => {
   if (await refuseRun(req, res, { conversationId: getRunConversationId(req) })) {
     return;
   }
-  // A run a trigger started carries it to the note events its agent's cells raise.
-  await withAddonRunTrigger(readAddonRunTrigger(req), () =>
-    AgentController(req, res, next, initializeClient, addTitle.generateTitle),
-  );
+  await AgentController(req, res, next, initializeClient, addTitle.generateTitle);
 };
 
+/** A paused run is admitted again when it resumes: its budget may have run out meanwhile. */
 const resumeController = async (req, res, next) => {
+  if (await refuseRun(req, res, { conversationId: req.body?.conversationId })) {
+    return;
+  }
   await ResumeController(req, res, next, initializeClient, addTitle);
 };
 
