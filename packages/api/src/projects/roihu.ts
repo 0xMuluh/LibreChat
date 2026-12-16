@@ -32,10 +32,12 @@ export interface RoihuConfig {
   /** OMICSBASE_ADDONS_DISABLED, passed on to each Reports job. */
   addonsDisabled: string;
   /**
-   * A server install's launcher of per-report session containers (reports_launcher.py in the
-   * omicsbase repo, which takes the router's secret); empty where Reports runs elsewhere.
+   * A local or server install's launcher of per-report session containers (reports_launcher.py
+   * in the omicsbase repo) and its secret; set only with OMICSBASE_REPORTS_MODE=containers, so
+   * the mode and the launcher cannot disagree, and empty where Reports runs elsewhere.
    */
   launcherUrl: string;
+  launcherSecret: string;
 }
 
 /** Reads the configuration; null when no router is set up on this deployment. */
@@ -43,6 +45,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
   if (!env.ROIHU_ROUTER_URL || !env.ROIHU_ROUTER_SECRET) {
     return null;
   }
+  const containers = env.OMICSBASE_REPORTS_MODE === 'containers';
   return {
     routerUrl: env.ROIHU_ROUTER_URL,
     routerSecret: env.ROIHU_ROUTER_SECRET,
@@ -55,7 +58,10 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     scriptsDir: env.ROIHU_SCRIPTS_DIR || '',
     appUrl: (env.DOMAIN_CLIENT || '').replace(/\/$/, ''),
     addonsDisabled: env.OMICSBASE_ADDONS_DISABLED || '',
-    launcherUrl: (env.OMICSBASE_REPORTS_LAUNCHER_URL || '').replace(/\/$/, ''),
+    launcherUrl: containers
+      ? (env.OMICSBASE_REPORTS_LAUNCHER_URL || 'http://reports-launcher:18097').replace(/\/$/, '')
+      : '',
+    launcherSecret: containers ? env.OMICSBASE_REPORTS_LAUNCHER_SECRET || '' : '',
   };
 }
 
@@ -236,6 +242,8 @@ export interface RoihuDeps {
   encrypt?: (value: string) => Promise<string>;
   decrypt?: (value: string) => Promise<string>;
   readScript?: (dir: string, name: string) => string;
+  /** The user's report, or null: session containers start only for the user's own reports. */
+  getChatProject?: (userId: string, projectId: string) => Promise<unknown>;
 }
 
 export class UserFacingError extends Error {
@@ -353,12 +361,13 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return c;
   }
 
-  /** The router, or with `launcher` the launcher of session containers; both take its secret. */
+  /** The router, or with `launcher` the launcher of session containers, each with its secret. */
   async function router(method: string, route: string, body?: unknown, launcher = false) {
     const c = config();
+    const secret = launcher ? c.launcherSecret : c.routerSecret;
     const res = await deps.fetch(`${launcher ? c.launcherUrl : c.routerUrl}${route}`, {
       method,
-      headers: { Authorization: `Bearer ${c.routerSecret}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -757,12 +766,24 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     };
   }
 
-  /** A session container for the report on this server, from the launcher. */
+  /** A session container for one of the user's own reports on this server, from the launcher. */
   async function start(userId: string, report: string): Promise<SessionView> {
-    configFor('Reports sessions', ['launcherUrl']);
+    configFor('Reports sessions', ['launcherUrl', 'launcherSecret']);
+    if (!deps.getChatProject) {
+      throw new Error('getChatProject is needed to start session containers');
+    }
+    if (!(await deps.getChatProject(userId, report))) {
+      throw new UserFacingError(404, 'Report not found.');
+    }
     const { status, data } = await router('POST', '/sessions', { user: userId, report }, true);
     if (status === 409) {
       throw new UserFacingError(409, 'This report already has a Reports session.');
+    }
+    if (status === 429 && data?.code === 'user_full') {
+      throw new UserFacingError(
+        429,
+        'You have as many Reports sessions open as this server allows. Stop one to start another.',
+      );
     }
     if (status === 503 && data?.code === 'full') {
       throw new UserFacingError(

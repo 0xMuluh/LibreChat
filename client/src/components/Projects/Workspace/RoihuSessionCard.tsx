@@ -542,11 +542,13 @@ export default function RoihuSessionCard({
   };
 
   const stop = async () => {
-    if (
-      !window.confirm(
-        localize(attached ? 'com_roihu_disconnect_confirm' : 'com_roihu_stop_confirm'),
-      )
-    ) {
+    let question: TranslationKeys = 'com_roihu_stop_confirm';
+    if (attached) {
+      question = 'com_roihu_disconnect_confirm';
+    } else if (containers) {
+      question = 'com_roihu_containers_stop_confirm';
+    }
+    if (!window.confirm(localize(question))) {
       return;
     }
     setBusy(true);

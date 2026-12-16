@@ -20,6 +20,7 @@ const config: RoihuConfig = {
   appUrl: 'https://omicsbase.example',
   addonsDisabled: '',
   launcherUrl: '',
+  launcherSecret: '',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -49,6 +50,10 @@ function fakeWorld(
     linkConnected?: boolean;
     /** Whether every session container of the server is in use. */
     full?: boolean;
+    /** Whether the user has as many session containers as allowed. */
+    userFull?: boolean;
+    /** Reports that are not the user's own. */
+    foreign?: string[];
   } = {},
 ) {
   const routes: Record<
@@ -184,9 +189,14 @@ function fakeWorld(
     }
     // The launcher of session containers (reports_launcher.py), which makes each one's route.
     if (u.host === 'launcher') {
-      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer router-secret');
+      expect((init?.headers as Record<string, string>).Authorization).toBe(
+        'Bearer launcher-secret',
+      );
       const parts = u.pathname.split('/').filter(Boolean);
       if (method === 'POST' && parts.join('/') === 'sessions') {
+        if (opts.userFull) {
+          return reply(429, { error: 'you have 3 Reports sessions open', code: 'user_full' });
+        }
         if (opts.full) {
           return reply(503, {
             error: 'all 10 Reports sessions of this server are in use',
@@ -274,12 +284,14 @@ function fakeWorld(
     return reply(404);
   }) as unknown as typeof fetch;
 
+  const foreign = new Set(opts.foreign ?? []);
   const client = createRoihuClient({
     config: () => opts.config ?? config,
     fetch: fetchFake,
     encrypt: async (v) => `enc(${v})`,
     decrypt: async (v) => v.replace(/^enc\((.*)\)$/, '$1'),
     readScript: (_dir, name) => `#!/bin/bash\n# ${name}\necho run\n`,
+    getChatProject: async (_user, report) => (foreign.has(report) ? null : { _id: report }),
   });
   return {
     client,
@@ -738,16 +750,42 @@ describe('session containers on a server install', () => {
     relayUrl: '',
     relayFingerprint: '',
     launcherUrl: 'http://launcher',
+    launcherSecret: 'launcher-secret',
   };
 
-  it('reads the launcher from OMICSBASE_REPORTS_LAUNCHER_URL', () => {
+  it('has a launcher only in containers mode, so the mode and the launcher agree', () => {
     const env = {
       ROIHU_ROUTER_URL: 'http://router',
       ROIHU_ROUTER_SECRET: 'router-secret',
-      OMICSBASE_REPORTS_LAUNCHER_URL: 'http://reports-launcher:18097/',
+      OMICSBASE_REPORTS_MODE: 'containers',
+      OMICSBASE_REPORTS_LAUNCHER_URL: 'http://launcher.example:18097/',
+      OMICSBASE_REPORTS_LAUNCHER_SECRET: 'launcher-secret',
     };
-    expect(roihuConfig(env)?.launcherUrl).toBe('http://reports-launcher:18097');
-    expect(roihuConfig({ ...env, OMICSBASE_REPORTS_LAUNCHER_URL: '' })?.launcherUrl).toBe('');
+    expect(roihuConfig(env)).toMatchObject({
+      launcherUrl: 'http://launcher.example:18097',
+      launcherSecret: 'launcher-secret',
+    });
+    const fallback = roihuConfig({ ...env, OMICSBASE_REPORTS_LAUNCHER_URL: '' });
+    expect(fallback?.launcherUrl).toBe('http://reports-launcher:18097');
+    for (const mode of ['local', 'roihu', '']) {
+      const other = roihuConfig({ ...env, OMICSBASE_REPORTS_MODE: mode });
+      expect(other).toMatchObject({ launcherUrl: '', launcherSecret: '' });
+    }
+  });
+
+  it('starts sessions only for reports the user owns', async () => {
+    const w = fakeWorld({ config: containers, foreign: [R2] });
+    await expect(w.client.start('u1', R2)).rejects.toMatchObject({ status: 404 });
+    expect(w.calls).toEqual([]);
+  });
+
+  it('says when the user has as many sessions as allowed', async () => {
+    const w = fakeWorld({ config: containers, userFull: true });
+    await expect(w.client.start('u1', R1)).rejects.toMatchObject({
+      status: 429,
+      message:
+        'You have as many Reports sessions open as this server allows. Stop one to start another.',
+    });
   });
 
   it('starts a container per report, lists them all, and stops them by the launcher', async () => {
@@ -788,7 +826,11 @@ describe('session containers on a server install', () => {
 
   it('a launch with a launcher starts a container without the Roihu form', async () => {
     const w = fakeWorld({ config: containers });
-    const handlers = createRoihuHandlers({ config: () => containers, fetch: w.fetch });
+    const handlers = createRoihuHandlers({
+      config: () => containers,
+      fetch: w.fetch,
+      getChatProject: async () => ({}),
+    });
     const res = {
       statusCode: 200,
       body: undefined as unknown,
