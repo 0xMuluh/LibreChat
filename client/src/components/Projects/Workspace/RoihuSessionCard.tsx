@@ -820,9 +820,7 @@ export default function RoihuSessionCard({
             {localize(heading.title)}
           </h2>
         </div>
-        <p className="text-text-secondary mb-5 text-sm">
-          {localize(heading.intro)}
-        </p>
+        <p className="text-text-secondary mb-5 text-sm">{localize(heading.intro)}</p>
 
         <div role="status" aria-live="polite">
           {status}
