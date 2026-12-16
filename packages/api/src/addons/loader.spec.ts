@@ -467,12 +467,20 @@ describe('OMICSBASE_ADDONS_REQUIRED', () => {
     expect(server.recordAuditEntry).not.toHaveBeenCalled();
   });
 
-  test('OMICSBASE_ADDONS_DISABLED=1 requires nothing', async () => {
+  test('OMICSBASE_ADDONS_DISABLED=1 requires nothing, and says so in the log and audit log', async () => {
     process.env.OMICSBASE_ADDONS_DISABLED = '1';
-    process.env.OMICSBASE_ADDONS_REQUIRED = 'budgets';
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'signoff,budgets';
+    const server = core({});
 
-    await loadAddons(core({}));
+    await loadAddons(server);
 
     expect((await ask()).run).toBe(false);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('signoff,budgets'));
+    expect(server.recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'addon.failed',
+        metadata: expect.objectContaining({ error: 'disabled', refused: 'nothing' }),
+      }),
+    );
   });
 });

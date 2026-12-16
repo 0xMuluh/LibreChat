@@ -230,6 +230,7 @@ export async function loadAddons(core: AddonCore): Promise<void> {
   addonClients.length = 0;
   setMissingRequiredAddons([]);
   if (process.env.OMICSBASE_ADDONS_DISABLED === '1') {
+    await warnRequiredDisabled(core);
     return;
   }
   setAddonAuditRecorder(core.recordAuditEntry);
@@ -269,6 +270,33 @@ export async function loadAddons(core: AddonCore): Promise<void> {
     }
   }
   await requireAddons(core, loaded, failed);
+}
+
+/**
+ * `OMICSBASE_ADDONS_DISABLED=1` turns add-ons off on purpose and requires none, so runs and
+ * writes go through without the required ones. That is said loudly, in the log and audit log.
+ */
+async function warnRequiredDisabled(core: AddonCore): Promise<void> {
+  const required = list(process.env.OMICSBASE_ADDONS_REQUIRED);
+  if (required.length === 0) {
+    return;
+  }
+  const names = required.join(',');
+  logger.error(
+    `[addons] OMICSBASE_ADDONS_DISABLED=1 turns off the required add-ons ${names}; runs and writes go on without them`,
+  );
+  try {
+    await core.recordAuditEntry({
+      action: 'addon.failed',
+      outcome: 'failure',
+      severity: 'critical',
+      actor: { type: 'system', name: 'add-on loader' },
+      target: { type: 'addon', id: names },
+      metadata: { addon: names, hook: 'load', refused: 'nothing', error: 'disabled' },
+    });
+  } catch (error) {
+    logger.error('[addons] The disabled required add-ons could not be audited', error);
+  }
 }
 
 /** A comma list, trimmed, without empty entries. */

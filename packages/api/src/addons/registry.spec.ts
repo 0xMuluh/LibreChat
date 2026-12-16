@@ -356,6 +356,7 @@ describe('spend admission', () => {
       conversationId: 'c1',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
     expect(res.status).not.toHaveBeenCalled();
   });
@@ -378,6 +379,7 @@ describe('spend admission', () => {
       conversationId: 'c1',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
     expect(res.status).toHaveBeenCalledWith(402);
     expect(res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
@@ -399,6 +401,7 @@ describe('spend admission', () => {
       conversationId: 'made-for-the-run',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -538,13 +541,22 @@ describe('spend admission', () => {
     try {
       const audit = jest.fn(async () => undefined);
       setAddonAuditRecorder(audit);
-      hooks.runAdmissions.push({ name: 'budgets', fn: () => new Promise<never>(() => undefined) });
+      const seen: { signal?: AbortSignal } = {};
+      hooks.runAdmissions.push({
+        name: 'budgets',
+        fn: (run) => {
+          seen.signal = run.signal;
+          return new Promise<never>(() => undefined);
+        },
+      });
       const res = response();
 
       const refused = refuseRun(request({ conversationId: 'c1' }), res);
       await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
 
       expect(await refused).toBe(true);
+      // The admission is told the core stopped waiting, so it can skip its writes.
+      expect(seen.signal?.aborted).toBe(true);
       expect(res.status).toHaveBeenCalledWith(402);
       expect(res.json).toHaveBeenCalledWith({
         error: expect.stringContaining('could not be checked'),
@@ -586,6 +598,26 @@ describe('spend admission', () => {
 
     expect(await refuseRun(req, response())).toBe(true);
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-a' }));
+  });
+
+  test('an admission that answers in time keeps a signal that is never aborted', async () => {
+    jest.useFakeTimers();
+    try {
+      const seen: { signal?: AbortSignal } = {};
+      hooks.runAdmissions.push({
+        name: 'budgets',
+        fn: (run) => {
+          seen.signal = run.signal;
+          return { allowed: true };
+        },
+      });
+
+      expect(await refuseRun(request(), response())).toBe(false);
+      await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
+      expect(seen.signal?.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('a refusal without a reason gets a neutral message, not a budget one', async () => {

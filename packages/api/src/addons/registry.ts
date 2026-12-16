@@ -42,6 +42,11 @@ export type RunAdmission = (run: {
   endpoint?: string;
   /** Set when a schedule, an event or a channel started the run, not a person. */
   trigger?: AddonRunTrigger;
+  /**
+   * Aborted when the core stops waiting for this admission and has refused the run, so an
+   * admission that writes skips its writes once it is aborted. Only admissions receive it.
+   */
+  signal?: AbortSignal;
 }) => AddonDecision | Promise<AddonDecision>;
 
 /** Told of each run every admission allowed, before it starts. */
@@ -119,16 +124,20 @@ type Asked = {
 async function ask(
   name: string,
   hook: DecidingHook,
-  decide: () => AddonDecision | Promise<AddonDecision>,
+  decide: (signal: AbortSignal) => AddonDecision | Promise<AddonDecision>,
   asked: Asked,
 ): Promise<AddonDecision | null> {
   /** Only the error's class is audited, since its text may echo a request. */
   let error = 'no decision';
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new AbortController();
   const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => resolve(TIMED_OUT), ADDON_DECISION_DEADLINE_MS);
+    timer = setTimeout(() => {
+      stopped.abort();
+      resolve(TIMED_OUT);
+    }, ADDON_DECISION_DEADLINE_MS);
   });
-  const answer = Promise.resolve().then(decide);
+  const answer = Promise.resolve().then(() => decide(stopped.signal));
   // An answer that fails after the deadline was already refused; its error goes no further.
   void answer.catch(() => undefined);
   try {
@@ -393,7 +402,7 @@ export async function refuseRun(
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
-    const decision = await ask(name, 'spend.beforeRun', () => fn(run), {
+    const decision = await ask(name, 'spend.beforeRun', (signal) => fn({ ...run, signal }), {
       userId: run.userId,
       conversationId: run.conversationId,
       refused: 'run',
