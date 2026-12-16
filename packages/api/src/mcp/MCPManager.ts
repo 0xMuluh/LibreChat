@@ -60,18 +60,19 @@ import {
   createScheduledMCPTransportError,
 } from './errors';
 import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNamedNoteTool,
+  isNoteBoundServer,
+  isAgentCellReadTool,
+  isNoteBoundServerTool,
+} from '~/notes/mcp';
+import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,
   type MCPAppBindingSubject,
   type MCPAppRuntimeTarget,
 } from './apps/binding';
-import {
-  bindNoteThread,
-  isAgentCellTool,
-  isNoteBoundServer,
-  isAgentCellReadTool,
-  isNoteBoundServerTool,
-} from '~/notes/mcp';
 import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
@@ -1810,8 +1811,10 @@ Please follow these instructions when using tools from the respective MCP server
     /** Image MIME types the request's endpoint accepts as input; see `resolveMCPImageInputMimeTypes`. */
     imageInputMimeTypes?: readonly string[];
   }): Promise<t.FormattedToolResponse> {
-    // A server in `notes.boundServers` is bound below, once its tool schema has been read.
-    if (!isNoteBoundServer(serverName)) {
+    // The notes server's own note tools are bound here by name. Any other tool of a note-bound
+    // server (the notes server, or one in `notes.boundServers`) is bound below, once its tool
+    // schema has been read.
+    if (!isNoteBoundServer(serverName) || isNamedNoteTool(serverName, toolName)) {
       toolArguments = bindNoteThread(
         serverName,
         toolName,
@@ -2277,9 +2280,9 @@ Please follow these instructions when using tools from the respective MCP server
           }
         }
 
-        // A tool of a server in `notes.boundServers` that takes a `thread_id` gets this note's id;
-        // a call whose schema cannot be read, or without a note, is refused.
-        if (isNoteBoundServer(serverName)) {
+        // A tool of a note-bound server that takes a `thread_id` gets this note's id; a call whose
+        // schema cannot be read, or without a note, is refused.
+        if (isNoteBoundServer(serverName) && !isNamedNoteTool(serverName, toolName)) {
           toolArguments = bindNoteThread(
             serverName,
             toolName,

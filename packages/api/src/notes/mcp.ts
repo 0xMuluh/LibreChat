@@ -21,9 +21,18 @@ export function setNotesConfig(config: TNotesConfig | undefined): void {
   notesConfig = config ?? DEFAULT_NOTES_CONFIG;
 }
 
-/** Whether a server is listed in `notes.boundServers`. */
+/**
+ * Whether a server's tools that take a `thread_id` are bound to the request's note: the notes
+ * server always, whatever the configuration says, so an add-on tool on it can never be pointed
+ * at another note; and every server listed in `notes.boundServers`.
+ */
 export function isNoteBoundServer(server: string): boolean {
-  return notesConfig.boundServers.includes(server);
+  return server === NOTES_MCP_SERVER || notesConfig.boundServers.includes(server);
+}
+
+/** The notes server's own note tools, which are bound by name before any other step. */
+export function isNamedNoteTool(server: string, tool: string): boolean {
+  return server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool);
 }
 
 /** Whether `notes.languages` names only R, as before the setting existed. */
@@ -53,8 +62,9 @@ function hasThreadIdInput(inputSchema: Record<string, unknown>): boolean {
 }
 
 /**
- * Whether a call to a tool of a server in `notes.boundServers` needs the request's note: its
- * input schema has a `thread_id`, or the schema cannot be read, since the binding fails closed.
+ * Whether a call to a tool of a note-bound server (`isNoteBoundServer`) needs the request's
+ * note: its input schema has a `thread_id`, or the schema cannot be read, since the binding
+ * fails closed.
  */
 export function isNoteBoundServerTool(
   server: string,

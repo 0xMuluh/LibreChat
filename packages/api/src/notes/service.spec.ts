@@ -454,7 +454,10 @@ test('the note execution, book and literature search tools receive the host conv
   ).toEqual({ query: 'Akkermansia', thread_id: 'host-chat' });
   expect(bindNoteThread('another', 'search_bioc_books', input, 'host-chat')).toBe(input);
   expect(bindNoteThread('another', 'execute_r_cell', input, 'host-chat')).toBe(input);
-  expect(bindNoteThread('notethreads', 'other', input, 'host-chat')).toBe(input);
+  // Any other tool of the notes server is bound by its schema, and refused without one.
+  expect(() => bindNoteThread('notethreads', 'other', input, 'host-chat')).toThrow(
+    'other is refused: its input schema could not be read.',
+  );
   expect(
     bindNoteThread('notethreads', 'read_cell', { cell_id: 'c1', thread_id: 'x' }, 'host-chat'),
   ).toEqual({ cell_id: 'c1', thread_id: 'host-chat' });
