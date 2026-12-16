@@ -14,6 +14,7 @@ import {
   guardBulkConversationWrite,
   refuseRun,
 } from './registry';
+import { withAddonRunTrigger } from './trigger';
 
 const request = (body: Record<string, unknown> = {}) =>
   ({ user: { id: 'alice' }, body }) as unknown as ServerRequest & Request;
@@ -94,6 +95,34 @@ describe('write guard', () => {
     expect(fn).toHaveBeenCalledWith(write);
     hooks.writeGuards.length = 0;
     expect(await checkConversationWrite(write)).toBeNull();
+  });
+
+  test('a write inside a run a schedule started is asked with its trigger', async () => {
+    const fn = jest.fn(() => ({ allowed: true as const }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const trigger = {
+      mode: 'fire' as const,
+      source: { type: 'schedule', id: 'sched_1' },
+      event: { type: 'schedule.fired', id: 'evt_1' },
+    };
+    const write = { userId: 'alice', conversationId: 'c1', kind: 'note.revise' as const };
+
+    await withAddonRunTrigger(trigger, () => checkConversationWrite(write));
+    expect(fn).toHaveBeenCalledWith({ ...write, trigger });
+  });
+
+  test("a trigger's own request is asked with its trigger", async () => {
+    const fn = jest.fn(() => ({ allowed: false as const, reason: 'In review' }));
+    hooks.writeGuards.push({ name: 'signoff', fn });
+    const source = { type: 'schedule', id: 's1' };
+    const event = { id: 'evt_1', type: 'schedule.occurrence', occurredAt: 1, source };
+    const body = { clientRequestId: 'd1', agentTrigger: { version: 1, event } };
+    const req = Object.assign(request(body), { _isAgentTrigger: true });
+
+    expect(await refuseConversationWrite(req, response(), 'c1', 'message.create')).toBe(true);
+    expect(fn).toHaveBeenCalledWith(
+      expect.objectContaining({ trigger: expect.objectContaining({ source, deliveryId: 'd1' }) }),
+    );
   });
 
   test('a guard that throws refuses, and is logged under its name', async () => {
@@ -330,6 +359,20 @@ describe('spend admission', () => {
       model: 'gpt-4o',
       endpoint: 'agents',
     });
+  });
+
+  test('onAdmitted hears of a run every admission allowed, and not of a refused one', async () => {
+    const admitted = jest.fn();
+    hooks.runAdmitted.push({ name: 'audit', fn: admitted });
+    hooks.runAdmissions.push({ name: 'budgets', fn: () => ({ allowed: true as const }) });
+
+    expect(await refuseRun(request({ conversationId: 'c1' }), response())).toBe(false);
+    expect(admitted).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'c1' }));
+
+    admitted.mockClear();
+    hooks.runAdmissions.push({ name: 'signoff', fn: () => ({ allowed: false, reason: 'No' }) });
+    expect(await refuseRun(request({ conversationId: 'c1' }), response())).toBe(true);
+    expect(admitted).not.toHaveBeenCalled();
   });
 
   test('an admission that throws is logged and skipped', async () => {

@@ -204,6 +204,18 @@ describe('topology-safe dead-delivery convergence', () => {
     );
   });
 
+  it('settles a dead letter a capability worker held as error', async () => {
+    const { methods } = await convergeOnce({
+      delivery: {
+        status: 'capability_dead',
+        lastError: { code: 'FIRE_REJECTED', message: 'rejected (423)', certainty: 'definite' },
+      },
+    });
+    expect(methods.recordRunOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'error', error: 'rejected (423)' }),
+    );
+  });
+
   it('leaves a live delivery alone', async () => {
     const { methods } = await convergeOnce({ delivery: { status: 'pending' } });
     expect(methods.recordRunOutcome).not.toHaveBeenCalled();

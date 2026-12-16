@@ -268,6 +268,7 @@ test('the context registers every hook kind under the add-on name', async () => 
       register: (ctx: AddonContext) => {
         ctx.notes.onEvent(fn);
         ctx.spend.beforeRun(fn);
+        ctx.spend.onAdmitted(fn);
         ctx.spend.afterTransaction(fn);
         ctx.audit.addSink(fn);
         ctx.auth.afterSignIn(fn);
@@ -288,6 +289,7 @@ test('the context registers every hook kind under the add-on name', async () => 
   const entry = [{ name: 'enterprise', fn }];
   expect(hooks.noteEvents).toEqual(entry);
   expect(hooks.runAdmissions).toEqual(entry);
+  expect(hooks.runAdmitted).toEqual(entry);
   expect(hooks.transactionListeners).toEqual(entry);
   expect(hooks.auditSinks).toEqual(entry);
   expect(hooks.signInHandlers).toEqual(entry);

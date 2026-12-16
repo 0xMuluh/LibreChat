@@ -376,6 +376,7 @@ export function createBackgroundResponsesHost(
           admitResume: deps.interactive?.admitResume,
           authorize: (record: StoredResponseRecord, user: IUser) =>
             resolveAuthority(record, record.agentId, record.sourceKeyId, user),
+          getKey: deps.getKey,
         },
         ordinary,
       ),

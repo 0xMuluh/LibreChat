@@ -74,6 +74,7 @@ export interface AddonContext {
   guards: { beforeConversationWrite: Register<'writeGuards'> };
   spend: {
     beforeRun: Register<'runAdmissions'>;
+    onAdmitted: Register<'runAdmitted'>;
     afterTransaction: Register<'transactionListeners'>;
   };
   audit: {
@@ -142,7 +143,11 @@ export function createAddonContext(
         holdRetention(core, conversationId, held),
     },
     guards: { beforeConversationWrite: hook('writeGuards') },
-    spend: { beforeRun: hook('runAdmissions'), afterTransaction: hook('transactionListeners') },
+    spend: {
+      beforeRun: hook('runAdmissions'),
+      onAdmitted: hook('runAdmitted'),
+      afterTransaction: hook('transactionListeners'),
+    },
     audit: {
       async record(entry: Omit<RecordAuditEntryInput, 'action' | 'category'> & { action: string }) {
         if (!entry.action.startsWith(`ext.${name}.`)) {

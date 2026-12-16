@@ -4,6 +4,8 @@ import type { AuditLog, ITransaction } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
+import type { AddonRunTrigger } from './trigger';
+import { currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
 
 export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
 
@@ -26,6 +28,8 @@ export type ConversationWriteGuard = (write: {
   userId: string;
   conversationId: string;
   kind: ConversationWriteKind;
+  /** Set when a schedule, an event or a channel started the run that writes, not a person. */
+  trigger?: AddonRunTrigger;
 }) => AddonDecision | Promise<AddonDecision>;
 
 export type RunAdmission = (run: {
@@ -34,7 +38,12 @@ export type RunAdmission = (run: {
   conversationId?: string;
   model?: string;
   endpoint?: string;
+  /** Set when a schedule, an event or a channel started the run, not a person. */
+  trigger?: AddonRunTrigger;
 }) => AddonDecision | Promise<AddonDecision>;
+
+/** Told of each run every admission allowed, before it starts. */
+export type RunAdmitted = (run: Parameters<RunAdmission>[0]) => unknown;
 
 export type SignInHandler = (signIn: {
   user: unknown;
@@ -54,6 +63,7 @@ export const hooks = {
   noteEvents: [] as Hook<NoteEventHandler>[],
   writeGuards: [] as Hook<ConversationWriteGuard>[],
   runAdmissions: [] as Hook<RunAdmission>[],
+  runAdmitted: [] as Hook<RunAdmitted>[],
   transactionListeners: [] as Hook<(transaction: ITransaction) => unknown>[],
   auditSinks: [] as Hook<(entry: AuditLog) => unknown>[],
   signInHandlers: [] as Hook<SignInHandler>[],
@@ -73,9 +83,18 @@ async function call<T>(name: string, hook: string, run: () => T): Promise<Awaite
   }
 }
 
+/**
+ * Passes a note event to the add-ons. An event raised inside a run a trigger started (the cells
+ * its agent writes and runs) carries that `trigger`; one a person raised has none.
+ */
 export const emitNoteEvent: NoteEventListener = (event, payload) => {
+  if (hooks.noteEvents.length === 0) {
+    return;
+  }
+  const trigger = currentAddonRunTrigger();
+  const sent = trigger && !('trigger' in payload) ? { ...payload, trigger } : payload;
   for (const { name, fn } of hooks.noteEvents) {
-    void call(name, `notes.onEvent(${event})`, () => fn(event, payload));
+    void call(name, `notes.onEvent(${event})`, () => fn(event, sent));
   }
 };
 
@@ -103,8 +122,13 @@ export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Prom
  * guard that throws or answers anything but `{ allowed: true }` refuses, so the guard fails closed.
  */
 export async function checkConversationWrite(
-  write: Parameters<ConversationWriteGuard>[0],
+  asked: Parameters<ConversationWriteGuard>[0],
 ): Promise<string | null> {
+  const trigger =
+    asked.trigger ??
+    (asked.req ? readAddonRunTrigger(asked.req) : undefined) ??
+    currentAddonRunTrigger();
+  const write = trigger ? { ...asked, trigger } : asked;
   for (const { name, fn } of hooks.writeGuards) {
     let decision: AddonDecision;
     try {
@@ -227,7 +251,7 @@ export async function refuseRun(
   res: Response,
   fields?: Partial<RunFields>,
 ): Promise<boolean> {
-  if (hooks.runAdmissions.length === 0) {
+  if (hooks.runAdmissions.length === 0 && hooks.runAdmitted.length === 0) {
     return false;
   }
   const run = {
@@ -236,6 +260,7 @@ export async function refuseRun(
     conversationId: req.body?.conversationId,
     model: (await req.body?.endpointOption?.agent)?.model ?? undefined,
     endpoint: req.body?.endpoint,
+    trigger: readAddonRunTrigger(req),
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
@@ -244,6 +269,9 @@ export async function refuseRun(
       res.status(402).json({ error: decision.reason || RUN_REFUSED });
       return true;
     }
+  }
+  for (const { name, fn } of hooks.runAdmitted) {
+    await call(name, 'spend.onAdmitted', () => fn(run));
   }
   return false;
 }

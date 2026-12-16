@@ -13,6 +13,7 @@ import {
   RESUME_HANDOFF_STALE_MS,
 } from './types';
 import { createIdleRecoveryLoop, resolveIdleCeilingMs } from '~/agents/recovery';
+import { publicReceiptStatus } from '~/agents/triggers/service';
 import { withDetachedTelemetry } from '~/protection/detached';
 import { cancelUnstartedFixedOccurrence } from './occurrence';
 import { registerShutdownTask } from '~/app/shutdown';
@@ -375,7 +376,7 @@ async function settleStrandedRuns(deps: ScheduleErasureDeps): Promise<number> {
         continue;
       }
       const delivery = await deps.getTriggerDelivery(run.deliveryKey);
-      if (delivery?.status !== 'dead') {
+      if (!delivery || publicReceiptStatus(delivery.status) !== 'dead') {
         continue;
       }
       // `dead` alone is NOT proof the request was rejected. The trigger host marks

@@ -357,6 +357,8 @@ jest.mock('@librechat/api', () => ({
   assertAgentModelAllowed: jest.fn().mockResolvedValue(undefined),
   refuseConversationWrite: jest.fn().mockResolvedValue(false),
   refuseRun: jest.fn().mockResolvedValue(false),
+  readAddonRunTrigger: jest.requireActual('@librechat/api').readAddonRunTrigger,
+  withAddonRunTrigger: jest.requireActual('@librechat/api').withAddonRunTrigger,
   initializeAgent: jest.fn().mockResolvedValue({
     id: 'agent-123',
     model: 'claude-3',

@@ -26,6 +26,7 @@ import { createBackgroundResponseTransport } from './transport';
 import { projectCanonicalResponseTurn } from './turnProjection';
 import { buildPendingBackgroundResponse } from './background';
 import { createStoredToolContinuation } from './continuation';
+import { readAddonRunTrigger } from '~/addons/trigger';
 
 const secret = 'worker-test-secret';
 const userId = new mongoose.Types.ObjectId().toString();
@@ -268,7 +269,11 @@ it('projects mcpServerName from turn intent onto canonical background output and
   ).toThrow('Response turn projection identity changed');
 });
 
-function app(contextTenant?: string, onWorker?: RequestHandler) {
+function app(
+  contextTenant?: string,
+  onWorker?: RequestHandler,
+  more: Pick<Parameters<typeof createBackgroundResponseWorkerAuth>[0], 'getKey'> = {},
+) {
   const server = express();
   const findUser = jest.fn((id: string) => methods.findUser({ _id: id }));
   const authorize = jest.fn().mockResolvedValue(true);
@@ -276,7 +281,7 @@ function app(contextTenant?: string, onWorker?: RequestHandler) {
   server.use((req, res, next) => tenantStorage.run({ tenantId: contextTenant }, next));
   server.use(
     createBackgroundResponseWorkerAuth(
-      { storage, signingSecret: () => secret, findUser, authorize, onError },
+      { storage, signingSecret: () => secret, findUser, authorize, onError, ...more },
       (req, res) => {
         res.status(403).end();
       },
@@ -299,6 +304,35 @@ function app(contextTenant?: string, onWorker?: RequestHandler) {
   );
   return { server, findUser, authorize, onError };
 }
+
+it("gives a bound key's run the key's integration, so add-ons see a channel's run", async () => {
+  const record = await fixture('owner');
+  const token = mintBackgroundResponseWorkerToken(record, secret);
+  const getKey = jest.fn().mockResolvedValue({ binding: { kind: 'channel_run', id: 'C1/run-1' } });
+  const answer: RequestHandler = (req, res) => {
+    res.json({ trigger: readAddonRunTrigger(req as ServerRequest) ?? null });
+  };
+  const bound = app('owner', answer, { getKey });
+  const response = await request(bound.server)
+    .post('/')
+    .set('x-lc-response-worker', '1')
+    .auth(token, { type: 'bearer' })
+    .expect(200);
+  expect(getKey).toHaveBeenCalledWith('original-key', userId);
+  expect(response.body.trigger).toEqual({
+    mode: 'fire',
+    source: { type: 'channel', id: 'C1' },
+    event: { type: 'channel.message', id: 'run-1' },
+  });
+
+  getKey.mockResolvedValue({});
+  const personal = await request(app('owner', answer, { getKey }).server)
+    .post('/')
+    .set('x-lc-response-worker', '1')
+    .auth(token, { type: 'bearer' })
+    .expect(200);
+  expect(personal.body.trigger).toBeNull();
+});
 
 const legacy = [undefined, null, ''];
 it.each(legacy.flatMap((stored) => legacy.map((user) => [stored, user])))(
