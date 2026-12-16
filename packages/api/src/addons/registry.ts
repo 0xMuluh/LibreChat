@@ -104,7 +104,8 @@ async function ask(
   decide: () => AddonDecision | Promise<AddonDecision>,
   asked: Asked,
 ): Promise<AddonDecision | null> {
-  let error: unknown;
+  /** Only the error's class is audited, since its text may echo a request. */
+  let error = 'no decision';
   try {
     const decision = await decide();
     if (decision?.allowed === true || decision?.allowed === false) {
@@ -112,7 +113,7 @@ async function ask(
     }
     logger.error(`[addons] ${name}: ${hook} gave no decision; the ${asked.refused} is refused`);
   } catch (thrown) {
-    error = thrown;
+    error = thrown instanceof Error ? thrown.name : 'thrown';
     logger.error(`[addons] ${name}: ${hook} failed; the ${asked.refused} is refused`, thrown);
   }
   await auditHookFailure(name, hook, asked, error);
@@ -121,13 +122,13 @@ async function ask(
 
 /**
  * Records in the core audit log that an add-on's admission or write guard failed, and so refused
- * what it was asked. Only the error's class is kept, since its text may echo a request.
+ * what it was asked; `error` is the error's class, or `no decision`.
  */
 async function auditHookFailure(
   name: string,
   hook: DecidingHook,
   { userId, conversationId, refused, trigger }: Asked,
-  error: unknown,
+  error: string,
 ): Promise<void> {
   if (!recordAudit) {
     return;
@@ -143,7 +144,7 @@ async function auditHookFailure(
         addon: name,
         hook,
         refused,
-        error: error instanceof Error ? error.name : error === undefined ? 'no decision' : 'thrown',
+        error,
         userId,
         triggerSource: trigger ? `${trigger.source.type} ${trigger.source.id}` : null,
       },

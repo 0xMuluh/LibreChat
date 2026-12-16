@@ -539,10 +539,7 @@ describe('spend admission', () => {
 
     expect(await refuseRun(request(), res)).toBe(false);
     expect(res.status).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('audit'),
-      expect.any(Error),
-    );
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('audit'), expect.any(Error));
     expect(audit).not.toHaveBeenCalled();
   });
 });
