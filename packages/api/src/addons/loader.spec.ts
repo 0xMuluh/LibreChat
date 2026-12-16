@@ -4,10 +4,11 @@ import express from 'express';
 import request from 'supertest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { logger, isValidCapability } from '@librechat/data-schemas';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
 import type { AddonContext, AddonCore } from './loader';
+import type { ServerRequest } from '~/types/http';
+import { hooks, refuseRun, checkConversationWrite, setMissingRequiredAddons } from './registry';
 import { loadAddons, listAddonClients } from './loader';
-import { hooks } from './registry';
 
 const env = { ...process.env };
 
@@ -362,4 +363,116 @@ test('notes.holdRetention holds as is and releases with the owner config', async
     expect.objectContaining({ userId: 'u1', role: 'USER', tenantId: 't1' }),
   );
   expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', false, interfaceConfig);
+});
+
+describe('OMICSBASE_ADDONS_REQUIRED', () => {
+  const ask = async () => {
+    const res = { status: jest.fn(), json: jest.fn() };
+    res.status.mockReturnValue(res);
+    const req = { user: { id: 'u1' }, body: { conversationId: 'c1' } } as unknown as ServerRequest;
+    const run = await refuseRun(req, res as unknown as Response);
+    const write = await checkConversationWrite({
+      userId: 'u1',
+      conversationId: 'c1',
+      kind: 'message.create',
+    });
+    return { run, write, res };
+  };
+
+  afterEach(() => setMissingRequiredAddons([]));
+
+  test('a required add-on whose module is missing refuses every run and write, audited once', async () => {
+    process.env.OMICSBASE_ADDONS = '/opt/addons/budgets';
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'budgets';
+    const server = core({});
+
+    await loadAddons(server);
+    const { run, write, res } = await ask();
+
+    expect(run).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({
+      error: expect.stringContaining('could not be checked'),
+    });
+    expect(write).toEqual(expect.stringContaining('could not be checked'));
+    expect(server.recordAuditEntry).toHaveBeenCalledTimes(1);
+    expect(server.recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'addon.failed',
+        target: { type: 'addon', id: 'budgets' },
+        metadata: expect.objectContaining({ addon: 'budgets', hook: 'load', error: 'Error' }),
+      }),
+    );
+  });
+
+  test('a required add-on that throws in register refuses runs, audited with its error class', async () => {
+    process.env.OMICSBASE_ADDONS = 'signoff,budgets';
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'signoff, budgets';
+    const server = core({
+      signoff: { register: () => undefined },
+      budgets: {
+        register: () => {
+          throw new TypeError('policy store missing');
+        },
+      },
+    });
+
+    await loadAddons(server);
+    const { run, write } = await ask();
+
+    expect(run).toBe(true);
+    expect(write).not.toBeNull();
+    expect(server.recordAuditEntry).toHaveBeenCalledTimes(1);
+    expect(server.recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ addon: 'budgets', error: 'TypeError' }),
+      }),
+    );
+  });
+
+  test('a required add-on that is not listed in OMICSBASE_ADDONS counts as not loaded', async () => {
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'audit';
+    const server = core({});
+
+    await loadAddons(server);
+
+    expect((await ask()).run).toBe(true);
+    expect(server.recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ error: 'not loaded' }) }),
+    );
+  });
+
+  test('unset, a failed add-on leaves runs and writes as before', async () => {
+    process.env.OMICSBASE_ADDONS = '/opt/addons/budgets';
+    delete process.env.OMICSBASE_ADDONS_REQUIRED;
+    const server = core({});
+
+    await loadAddons(server);
+    const { run, write, res } = await ask();
+
+    expect(run).toBe(false);
+    expect(write).toBeNull();
+    expect(res.status).not.toHaveBeenCalled();
+    expect(server.recordAuditEntry).not.toHaveBeenCalled();
+  });
+
+  test('when every required add-on loads, nothing is refused', async () => {
+    process.env.OMICSBASE_ADDONS = 'budgets';
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'budgets';
+    const server = core({ budgets: { register: () => undefined } });
+
+    await loadAddons(server);
+
+    expect((await ask()).run).toBe(false);
+    expect(server.recordAuditEntry).not.toHaveBeenCalled();
+  });
+
+  test('OMICSBASE_ADDONS_DISABLED=1 requires nothing', async () => {
+    process.env.OMICSBASE_ADDONS_DISABLED = '1';
+    process.env.OMICSBASE_ADDONS_REQUIRED = 'budgets';
+
+    await loadAddons(core({}));
+
+    expect((await ask()).run).toBe(false);
+  });
 });

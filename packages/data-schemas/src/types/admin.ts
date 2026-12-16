@@ -1344,8 +1344,9 @@ export const AUDIT_ACTIONS = [
   'audit.exported',
   'audit.purged',
   /**
-   * An add-on's run admission or write guard threw or gave no decision, so the core refused the
-   * run or the write; target the note, or `{ type: 'run' }` before it has one.
+   * An add-on's run admission or write guard failed, so the core refused the run or the write
+   * (target the note, or `{ type: 'run' }` before it has one); or a required add-on did not
+   * load, so every run and write is refused (target `{ type: 'addon', id: name }`).
    */
   'addon.failed',
 ] as const;

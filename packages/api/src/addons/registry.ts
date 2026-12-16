@@ -89,6 +89,16 @@ export function setAddonAuditRecorder(recorder: AuditRecorder | undefined): void
   recordAudit = recorder;
 }
 
+let missingRequired: readonly string[] = [];
+
+/**
+ * The add-ons `OMICSBASE_ADDONS_REQUIRED` names that did not load. While any is missing, every
+ * run and every conversation write is refused, as if its admission or guard had failed.
+ */
+export function setMissingRequiredAddons(names: readonly string[]): void {
+  missingRequired = names;
+}
+
 type DecidingHook = 'spend.beforeRun' | 'write guard';
 
 type Asked = {
@@ -232,6 +242,9 @@ export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Prom
 export async function checkConversationWrite(
   asked: Parameters<ConversationWriteGuard>[0],
 ): Promise<string | null> {
+  if (missingRequired.length > 0) {
+    return WRITE_UNCHECKED;
+  }
   const trigger =
     asked.trigger ??
     (asked.req ? readAddonRunTrigger(asked.req) : undefined) ??
@@ -277,8 +290,8 @@ export async function refuseConversationWrite(
 
 /**
  * {@link refuseConversationWrite} for each conversation `list` names, as each of `kinds`, before
- * anything changes. `list` is called only when an add-on guards writes, so without one the write
- * reads nothing more.
+ * anything changes. `list` is called only when an add-on guards writes or a required add-on is
+ * missing, so otherwise the write reads nothing more.
  */
 async function refuseEachConversationWrite(
   req: ServerRequest,
@@ -286,7 +299,7 @@ async function refuseEachConversationWrite(
   kinds: ConversationWriteKind[],
   list: () => Promise<string[]>,
 ): Promise<boolean> {
-  if (hooks.writeGuards.length === 0) {
+  if (hooks.writeGuards.length === 0 && missingRequired.length === 0) {
     return false;
   }
   for (const conversationId of await list()) {
@@ -363,6 +376,10 @@ export async function refuseRun(
   res: Response,
   fields?: Partial<RunFields>,
 ): Promise<boolean> {
+  if (missingRequired.length > 0) {
+    res.status(402).json({ error: RUN_UNCHECKED });
+    return true;
+  }
   if (hooks.runAdmissions.length === 0 && hooks.runAdmitted.length === 0) {
     return false;
   }

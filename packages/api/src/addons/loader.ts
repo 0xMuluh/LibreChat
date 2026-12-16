@@ -13,7 +13,7 @@ import type { Express, RequestHandler } from 'express';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
 import { getAppConfigOptionsFromUser } from '~/app/service';
-import { hooks, setAddonAuditRecorder } from './registry';
+import { hooks, setAddonAuditRecorder, setMissingRequiredAddons } from './registry';
 
 /** What the server hands to the loader. */
 export interface AddonCore {
@@ -222,24 +222,25 @@ function addonName(specifier: string, addon: Addon): string {
 /**
  * Loads the add-ons named in `OMICSBASE_ADDONS`, a comma list of module specifiers, each
  * exporting `register(ctx)`. An add-on that fails to load, or whose name is already taken, is
- * logged and left out; the server starts without it. `OMICSBASE_ADDONS_DISABLED=1` loads none.
+ * logged and left out; the server starts without it, unless `OMICSBASE_ADDONS_REQUIRED` names
+ * it ({@link requireAddons}). `OMICSBASE_ADDONS_DISABLED=1` loads none and requires none.
  * A loaded add-on's admission or write guard that fails is recorded through `recordAuditEntry`.
  */
 export async function loadAddons(core: AddonCore): Promise<void> {
   addonClients.length = 0;
+  setMissingRequiredAddons([]);
   if (process.env.OMICSBASE_ADDONS_DISABLED === '1') {
     return;
   }
   setAddonAuditRecorder(core.recordAuditEntry);
-  const specifiers = (process.env.OMICSBASE_ADDONS ?? '')
-    .split(',')
-    .map((specifier) => specifier.trim())
-    .filter(Boolean);
   const loaded = new Set<string>();
-  for (const specifier of specifiers) {
+  /** The error class of each add-on that failed, by name, or by its specifier's last segment. */
+  const failed = new Map<string, string>();
+  for (const specifier of list(process.env.OMICSBASE_ADDONS)) {
+    let name = path.basename(specifier, path.extname(specifier));
     try {
       const addon = core.load(specifier) as Addon;
-      const name = addonName(specifier, addon);
+      name = addonName(specifier, addon);
       if (loaded.has(name)) {
         throw new Error(`an add-on named ${name} is already loaded`);
       }
@@ -258,10 +259,60 @@ export async function loadAddons(core: AddonCore): Promise<void> {
       enableRetentionHolds();
       logger.info(`[addons] Loaded ${name}`);
     } catch (error) {
+      if (!loaded.has(name)) {
+        failed.set(name, error instanceof Error ? error.name : 'thrown');
+      }
       logger.error(
         `[addons] ${specifier} could not be loaded; the server starts without it`,
         error,
       );
+    }
+  }
+  await requireAddons(core, loaded, failed);
+}
+
+/** A comma list, trimmed, without empty entries. */
+function list(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+/**
+ * `OMICSBASE_ADDONS_REQUIRED` names add-ons an install must not run without. Each one that is not
+ * loaded, because it failed to load or register or is not in `OMICSBASE_ADDONS`, is logged and
+ * audited once, and every run and conversation write is refused until a start where all load.
+ * Unset, nothing is required.
+ */
+async function requireAddons(
+  core: AddonCore,
+  loaded: ReadonlySet<string>,
+  failed: ReadonlyMap<string, string>,
+): Promise<void> {
+  const missing = list(process.env.OMICSBASE_ADDONS_REQUIRED).filter((name) => !loaded.has(name));
+  if (missing.length === 0) {
+    return;
+  }
+  setMissingRequiredAddons(missing);
+  for (const name of missing) {
+    logger.error(`[addons] ${name} is required and not loaded; every run and write is refused`);
+    try {
+      await core.recordAuditEntry({
+        action: 'addon.failed',
+        outcome: 'failure',
+        severity: 'critical',
+        actor: { type: 'system', name: 'add-on loader' },
+        target: { type: 'addon', id: name },
+        metadata: {
+          addon: name,
+          hook: 'load',
+          refused: 'every run and write',
+          error: failed.get(name) ?? 'not loaded',
+        },
+      });
+    } catch (error) {
+      logger.error(`[addons] The missing required add-on ${name} could not be audited`, error);
     }
   }
 }
