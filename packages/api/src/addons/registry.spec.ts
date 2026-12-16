@@ -1,6 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import type { ServerRequest } from '~/types/http';
+import type { AddonDecision } from './registry';
 import {
   hooks,
   emitNoteEvent,
@@ -160,7 +161,9 @@ describe('write guard', () => {
     );
   });
 
-  test('a guard that answers no decision refuses', async () => {
+  test('a guard that answers no decision refuses, and is logged and audited', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
     hooks.writeGuards.push({
       name: 'broken',
       fn: (() => undefined) as unknown as (typeof hooks.writeGuards)[number]['fn'],
@@ -169,6 +172,26 @@ describe('write guard', () => {
 
     expect(await refuseConversationWrite(request(), res, 'c1', 'convo.fork')).toBe(true);
     expect(res.status).toHaveBeenCalledWith(423);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ hook: 'write guard', error: 'no decision' }),
+      }),
+    );
+  });
+
+  test('a refusal without a reason is a refusal, not a failure', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    hooks.writeGuards.push({
+      name: 'signoff',
+      fn: () => ({ allowed: false }) as unknown as AddonDecision,
+    });
+    const res = response();
+
+    expect(await refuseConversationWrite(request(), res, 'c1', 'message.edit')).toBe(true);
+    expect(res.json).toHaveBeenCalledWith({ error: 'This conversation cannot be changed' });
+    expect(audit).not.toHaveBeenCalled();
   });
 
   test('guards run in registration order and the first refusal wins', async () => {

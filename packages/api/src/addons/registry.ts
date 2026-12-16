@@ -83,25 +83,55 @@ export function setAddonAuditRecorder(recorder: AuditRecorder | undefined): void
   recordAudit = recorder;
 }
 
+type DecidingHook = 'spend.beforeRun' | 'write guard';
+
+type Asked = {
+  userId: string;
+  conversationId?: string;
+  /** What a failure refuses: `run`, or the write's kind. */
+  refused: string;
+  trigger?: AddonRunTrigger;
+};
+
+/**
+ * Asks one add-on's admission or write guard. These fail closed: an error, or an answer that is
+ * neither `{ allowed: true }` nor `{ allowed: false }`, is logged and audited and comes back as
+ * null, which the caller refuses.
+ */
+async function ask(
+  name: string,
+  hook: DecidingHook,
+  decide: () => AddonDecision | Promise<AddonDecision>,
+  asked: Asked,
+): Promise<AddonDecision | null> {
+  let error: unknown;
+  try {
+    const decision = await decide();
+    if (decision?.allowed === true || decision?.allowed === false) {
+      return decision;
+    }
+    logger.error(`[addons] ${name}: ${hook} gave no decision; the ${asked.refused} is refused`);
+  } catch (thrown) {
+    error = thrown;
+    logger.error(`[addons] ${name}: ${hook} failed; the ${asked.refused} is refused`, thrown);
+  }
+  await auditHookFailure(name, hook, asked, error);
+  return null;
+}
+
 /**
  * Records in the core audit log that an add-on's admission or write guard failed, and so refused
  * what it was asked. Only the error's class is kept, since its text may echo a request.
  */
 async function auditHookFailure(
   name: string,
-  hook: 'spend.beforeRun' | 'write guard',
-  fields: {
-    userId: string;
-    conversationId?: string;
-    refused: string;
-    error?: unknown;
-    trigger?: AddonRunTrigger;
-  },
+  hook: DecidingHook,
+  { userId, conversationId, refused, trigger }: Asked,
+  error: unknown,
 ): Promise<void> {
   if (!recordAudit) {
     return;
   }
-  const { userId, conversationId, refused, error, trigger } = fields;
   try {
     await recordAudit({
       action: 'addon.failed',
@@ -183,22 +213,17 @@ export async function checkConversationWrite(
     currentAddonRunTrigger();
   const write = trigger ? { ...asked, trigger } : asked;
   for (const { name, fn } of hooks.writeGuards) {
-    let decision: AddonDecision;
-    try {
-      decision = await fn(write);
-    } catch (error) {
-      logger.error(`[addons] ${name}: write guard failed; the ${write.kind} is refused`, error);
-      await auditHookFailure(name, 'write guard', {
-        userId: write.userId,
-        conversationId: write.conversationId,
-        refused: write.kind,
-        error,
-        trigger: write.trigger,
-      });
+    const decision = await ask(name, 'write guard', () => fn(write), {
+      userId: write.userId,
+      conversationId: write.conversationId,
+      refused: write.kind,
+      trigger: write.trigger,
+    });
+    if (!decision) {
       return WRITE_UNCHECKED;
     }
-    if (decision?.allowed !== true) {
-      return decision?.reason || WRITE_REFUSED;
+    if (decision.allowed === false) {
+      return decision.reason || WRITE_REFUSED;
     }
   }
   return null;
@@ -325,32 +350,17 @@ export async function refuseRun(
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
-    let decision: AddonDecision | undefined;
-    let failed = false;
-    let error: unknown;
-    try {
-      decision = await fn(run);
-    } catch (thrown) {
-      failed = true;
-      error = thrown;
-      logger.error(`[addons] ${name}: spend.beforeRun failed; the run is refused`, thrown);
-    }
-    if (!failed && decision?.allowed !== true && decision?.allowed !== false) {
-      failed = true;
-      logger.error(`[addons] ${name}: spend.beforeRun gave no decision; the run is refused`);
-    }
-    if (failed) {
-      await auditHookFailure(name, 'spend.beforeRun', {
-        userId: run.userId,
-        conversationId: run.conversationId,
-        refused: 'run',
-        error,
-        trigger: run.trigger,
-      });
+    const decision = await ask(name, 'spend.beforeRun', () => fn(run), {
+      userId: run.userId,
+      conversationId: run.conversationId,
+      refused: 'run',
+      trigger: run.trigger,
+    });
+    if (!decision) {
       res.status(402).json({ error: RUN_UNCHECKED });
       return true;
     }
-    if (decision?.allowed === false) {
+    if (decision.allowed === false) {
       res.status(402).json({ error: decision.reason || RUN_REFUSED });
       return true;
     }
