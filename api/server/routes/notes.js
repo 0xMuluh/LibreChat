@@ -1,5 +1,6 @@
 const express = require('express');
 const { pipeline } = require('stream');
+const { NOTE_FRAME_CSP } = require('librechat-data-provider');
 const { NoteError, guardConversationWrite, refuseConversationWrite } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
@@ -39,13 +40,19 @@ function withArtifactUrls(conversationId, cellId, executionId, payload) {
   return payload;
 }
 
+/** Artifacts this route never renders itself: the page fetches them and shows them. */
+const SAVED = new Set(['file', 'widget']);
+/** Content a browser would run scripts in, were it to render the response. */
+const MARKUP = /^\s*(text\/html|application\/xhtml\+xml|image\/svg\+xml)\b/i;
+
 /**
- * Names the download. A file the run wrote is saved, never shown in the page; the plain
- * `filename` keeps ASCII only and `filename*` carries the real name (RFC 5987).
+ * Names the download. A file the run wrote is saved, never shown in the page; so is an
+ * interactive output, which is a page of the user's own code and must not run on this origin.
+ * The plain `filename` keeps ASCII only and `filename*` carries the real name (RFC 5987).
  */
 function contentDisposition(artifact) {
   const name = (artifact.relativePath || 'artifact').split('/').pop() || 'artifact';
-  const type = artifact.artifactType === 'file' ? 'attachment' : 'inline';
+  const type = SAVED.has(artifact.artifactType) ? 'attachment' : 'inline';
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
   const encoded = encodeURIComponent(name).replace(
     /['()*]/g,
@@ -357,6 +364,12 @@ authed.get(
     res.setHeader('Content-Type', content.contentType);
     res.setHeader('Content-Disposition', contentDisposition(content.artifact));
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Belt and braces for a page of the user's own code: were a browser to render this response
+    // anyway, `sandbox` leaves it on an opaque origin, with no reach into the app. Keyed on the
+    // type as well, so a page a cell saved as a plain file gets it too.
+    if (content.artifact.artifactType === 'widget' || MARKUP.test(content.contentType)) {
+      res.setHeader('Content-Security-Policy', `sandbox; ${NOTE_FRAME_CSP}`);
+    }
     if (!content.stream) {
       return res.send(content.buffer);
     }

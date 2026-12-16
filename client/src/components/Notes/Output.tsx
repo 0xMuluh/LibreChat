@@ -13,7 +13,9 @@ import type { useRCell } from './useRCell';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 import { TERMINAL_STATUSES } from '~/data-provider/Notes/notesCellsApi';
 import { useExplain, ExplainButton, ExplainPanel } from './Explain';
+import { Interactive } from './Interactive';
 import { useDownload } from './useDownload';
+import { Structures } from './Structure';
 import { useLocalize } from '~/hooks';
 import { BookRefs } from './BookRefs';
 import { Files } from './Files';
@@ -21,7 +23,7 @@ import { cn } from '~/utils';
 
 type OutputProps = Pick<
   ReturnType<typeof useRCell>,
-  'execution' | 'stdout' | 'executionError' | 'authPlotUrls' | 'tables'
+  'execution' | 'stdout' | 'executionError' | 'authPlotUrls' | 'tables' | 'pages' | 'structures'
 > & {
   /** Why a run ended early (stopped, cancelled, interrupted), shown above its output. */
   endingNotice?: string | null;
@@ -43,6 +45,8 @@ export function Output({
   executionError,
   authPlotUrls,
   tables,
+  pages,
+  structures,
   endingNotice,
 }: OutputProps) {
   const localize = useLocalize();
@@ -81,6 +85,8 @@ export function Output({
         executionError ||
         endingNotice ||
         authPlotUrls.length > 0 ||
+        pages.items.length + pages.skipped > 0 ||
+        structures.items.length + structures.skipped > 0 ||
         tables.length > 0 ||
         files.length > 0) && (
         <div className="border-border-light bg-surface-secondary/30 dark:border-border-heavy dark:bg-surface-secondary/10 border-t p-3">
@@ -199,6 +205,9 @@ export function Output({
               ))}
             </div>
           )}
+
+          <Interactive shown={pages} />
+          <Structures shown={structures} />
 
           {authPlotUrls.length > 0 && (
             <div className="space-y-3">

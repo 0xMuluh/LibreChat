@@ -105,6 +105,42 @@ test('registers each file the run wrote once, as a download', () => {
   expect(files[1].modifiedAt).toBeNull();
 });
 
+test('registers each interactive output the run saved', () => {
+  const execution = {
+    _id: new mongoose.Types.ObjectId(),
+    conversationId: 'convo',
+    user: 'user',
+  };
+  const engine = 'http://engine/projects/convo';
+  const artifacts = buildNoteArtifacts(execution, {
+    run_dir: 'runs/r1',
+    widgets: [
+      { file: 'widget_001.html', bytes: 420000, url: `${engine}/runs/r1/widgets/widget_001.html` },
+      // The engine named the file but not its URL.
+      { file: 'widget_002.html' },
+    ],
+  });
+  expect(
+    artifacts.map(({ artifactType, relativePath, mimeType, byteSize }) => [
+      artifactType,
+      relativePath,
+      mimeType,
+      byteSize,
+    ]),
+  ).toEqual([
+    ['widget', 'runs/r1/widgets/widget_001.html', 'text/html', 420000],
+    ['widget', 'runs/r1/widgets/widget_002.html', 'text/html', 0],
+  ]);
+});
+
+test('tells the agent the figure is under the cell rather than at an engine URL', () => {
+  expect(
+    labelEngineFiles(
+      '[Interactive output](http://engine/projects/c/runs/r1/widgets/widget_001.html)',
+    ),
+  ).toBe('Interactive figure (shown under the cell)');
+});
+
 test('saves file artifacts and whether the engine left files out', async () => {
   const saved = await lifecycle.start('test-conversation', 'test-user', 'write.csv(x, "x.csv")');
   await lifecycle.finish('test-conversation', saved.executionId, {

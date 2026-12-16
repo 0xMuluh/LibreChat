@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import { useToastContext } from '@librechat/client';
-import type { RCellBlockProps, TablePreview } from './types';
+import type { Shown, TablePreview, NoteStructure, RCellBlockProps, InteractivePage } from './types';
 import {
   noteCellsApi,
   TERMINAL_STATUSES,
@@ -9,11 +9,15 @@ import {
   type NoteCellExecution,
   type NoteArtifact,
 } from '~/data-provider/Notes/notesCellsApi';
+import { loadPages, loadStructures, isPageArtifact } from './artifacts';
 import { parseCellMeta, parseMarkdownOutput } from './parsing';
 import { addonRefusalOf } from '~/addons/refusal';
 import { useShareContext } from '~/Providers';
 
 /** The server refused the card's cell because its message is saved in another note. */
+/** A run that saved no figures or structures. */
+const NONE = { items: [], skipped: 0 };
+
 function inOtherNote(err: unknown): boolean {
   return (
     axios.isAxiosError(err) &&
@@ -65,12 +69,16 @@ export function useRCell(
   const [history, setHistory] = useState<NoteCellExecution[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [authPlotUrls, setAuthPlotUrls] = useState<string[]>([]);
+  const [pages, setPages] = useState<Shown<InteractivePage>>(NONE);
+  const [structures, setStructures] = useState<Shown<NoteStructure>>(NONE);
   const [tables, setTables] = useState<TablePreview[]>(initialTables);
   const [legacyStdout, setLegacyStdout] = useState<string | null>(null);
 
   const wasLive = useRef(isParentRunning);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
+  // Which load the figures and structures arriving now belong to; an older run's are dropped.
+  const loadRef = useRef(0);
   // Set once the cell record holds a revision saved after its creation: from then on that
   // revision, not the tool call's code, is what the cell shows and runs.
   const hasSavedRevision = useRef(false);
@@ -110,6 +118,16 @@ export function useRCell(
       const arts = exec.artifacts || [];
       const plotArts = arts.filter((a) => a.artifactType === 'plot' && a.contentUrl);
       const tableArts = arts.filter((a) => a.artifactType === 'table');
+      // Figures and structures arrive on their own, so a large page never holds back the plots.
+      const load = ++loadRef.current;
+      const shown = Promise.all([loadPages(arts), loadStructures(arts)]).then(
+        ([nextPages, nextStructures]) => {
+          if (load === loadRef.current) {
+            setPages(nextPages);
+            setStructures(nextStructures);
+          }
+        },
+      );
 
       const plotUrls: string[] = [];
       for (const art of plotArts) {
@@ -134,7 +152,7 @@ export function useRCell(
         })),
       );
 
-      if (!plotUrls.length && !tableArts.length && exec.markdown) {
+      if (!plotUrls.length && !tableArts.length && !arts.some(isPageArtifact) && exec.markdown) {
         const { plots, cleanedText } = parseMarkdownOutput(exec.markdown);
         setLegacyStdout(cleanedText);
         if (plots.length) {
@@ -143,6 +161,7 @@ export function useRCell(
       } else {
         setLegacyStdout(null);
       }
+      await shown;
     },
     [revokeBlobs],
   );
@@ -459,6 +478,9 @@ export function useRCell(
       setRunCode(null);
       setExecution(exec);
       setAuthPlotUrls([]);
+      loadRef.current++;
+      setPages(NONE);
+      setStructures(NONE);
       setTables([]);
       setLegacyStdout(null);
       startPolling(cellId, exec.id);
@@ -523,6 +545,8 @@ export function useRCell(
     showHistory,
     setShowHistory,
     authPlotUrls,
+    pages,
+    structures,
     tables,
     isDirty,
     execStatus,

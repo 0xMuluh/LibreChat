@@ -52,6 +52,9 @@ export function labelEngineFiles(markdown: string): string {
     if (found?.kind === 'table') {
       return `Table: ${found.file} (shown under the cell)`;
     }
+    if (found?.kind === 'widget') {
+      return 'Interactive figure (shown under the cell)';
+    }
     if (!plots.has(url)) {
       plots.set(url, plots.size + 1);
     }
@@ -101,6 +104,19 @@ export function buildNoteArtifacts(
         relativePath: path,
         mimeType: 'image/png',
         byteSize: 0,
+      });
+    }
+  }
+  for (const widget of result.widgets || []) {
+    const path =
+      relative(widget.url) || (runDir && widget.file ? `${runDir}/widgets/${widget.file}` : null);
+    if (path) {
+      artifacts.push({
+        ...base,
+        artifactType: 'widget',
+        relativePath: path,
+        mimeType: 'text/html',
+        byteSize: Number.isFinite(widget.bytes) ? Number(widget.bytes) : 0,
       });
     }
   }

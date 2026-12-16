@@ -29,6 +29,7 @@
   },
   "homepage": "https://librechat.ai",
   "dependencies": {
+    "3dmol": "^3.0.0",
     "@ariakit/react": "^0.4.29",
     "@ariakit/react-components": "^0.1.2",
     "@codesandbox/sandpack-react": "^2.19.10",

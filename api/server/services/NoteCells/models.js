@@ -67,7 +67,11 @@ const noteExecutionArtifactSchema = new mongoose.Schema(
     executionId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
     conversationId: { type: String, required: true },
     user: { type: String, required: true },
-    artifactType: { type: String, enum: ['plot', 'table', 'console', 'file'], required: true },
+    artifactType: {
+      type: String,
+      enum: ['plot', 'table', 'console', 'file', 'widget'],
+      required: true,
+    },
     relativePath: { type: String, required: true },
     mimeType: { type: String, default: 'application/octet-stream' },
     byteSize: { type: Number, default: 0 },

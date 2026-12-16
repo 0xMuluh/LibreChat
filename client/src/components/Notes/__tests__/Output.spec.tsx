@@ -1,6 +1,7 @@
 import React from 'react';
 import axios from 'axios';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { InteractivePage } from '../types';
 import { triggerDownload } from '~/utils';
 import { Output } from '../Output';
 
@@ -30,9 +31,19 @@ jest.mock('~/components/Chat/Messages/Content/MarkdownLite', () => ({
 const url = '/api/notes/c1/cells/a/executions/b/artifacts/t1/content';
 const table = { file: 'counts.csv', rows: 2, cols: 3, markdown: '| a |', url };
 
+const none = { items: [], skipped: 0 };
+
 const renderOutput = () =>
   render(
-    <Output execution={null} stdout="" executionError={null} authPlotUrls={[]} tables={[table]} />,
+    <Output
+      execution={null}
+      stdout=""
+      executionError={null}
+      authPlotUrls={[]}
+      pages={none}
+      structures={none}
+      tables={[table]}
+    />,
   );
 
 describe('Output table download', () => {
@@ -79,6 +90,8 @@ describe('Output console', () => {
         stdout={stdout}
         executionError={null}
         authPlotUrls={[]}
+        pages={none}
+        structures={none}
         tables={[]}
       />,
     );
@@ -111,5 +124,90 @@ describe('Output console', () => {
     expect(consoleText()).toContain('line 100');
     expect(consoleText()).not.toContain('line 60\n');
     expect(screen.queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Output interactive figures', () => {
+  const show = (page: InteractivePage, skipped = 0) =>
+    render(
+      <Output
+        execution={null}
+        stdout=""
+        executionError={null}
+        authPlotUrls={[]}
+        pages={{ items: [page], skipped }}
+        structures={none}
+        tables={[]}
+      />,
+    );
+
+  it('shows the page as the frame’s own document, running scripts with no origin of its own', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' });
+
+    const frame = screen.getByTestId('note-cell-interactive-frame');
+    expect(frame).toHaveAttribute('srcdoc', '<p>figure</p>');
+    expect(frame).not.toHaveAttribute('src');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-downloads');
+  });
+
+  it('takes the figure down once its page navigates the frame away', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>', downloadUrl: url });
+
+    fireEvent.load(screen.getByTestId('note-cell-interactive-frame'));
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+    fireEvent.load(screen.getByTestId('note-cell-interactive-frame'));
+
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByTestId('note-cell-interactive-left')).toHaveTextContent(
+      'tried to open another page',
+    );
+    expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
+  });
+
+  it('takes the figure down as soon as its page starts to leave, on its own frame’s word only', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>', downloadUrl: url });
+    const frame = screen.getByTestId('note-cell-interactive-frame') as HTMLIFrameElement;
+    const leave = (source: MessageEventSource | null) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', { data: 'omicsbase:figure-left', source }),
+        );
+      });
+
+    leave(window);
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+    leave(frame.contentWindow);
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByTestId('note-cell-interactive-left')).toBeInTheDocument();
+  });
+
+  it('keeps the figure when the reader leaves the note itself', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' });
+    const frame = screen.getByTestId('note-cell-interactive-frame') as HTMLIFrameElement;
+
+    act(() => {
+      window.dispatchEvent(new Event('beforeunload'));
+      window.dispatchEvent(
+        new MessageEvent('message', { data: 'omicsbase:figure-left', source: frame.contentWindow }),
+      );
+    });
+
+    expect(screen.getByTestId('note-cell-interactive-frame')).toBeInTheDocument();
+  });
+
+  it('says so, and keeps the download, when the page is too large to show', () => {
+    show({ id: 'w1', name: 'widget_001.html', unavailable: 'too_large', downloadUrl: url });
+
+    expect(screen.queryByTestId('note-cell-interactive-frame')).not.toBeInTheDocument();
+    expect(screen.getByText(/too large to show here/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Download widget_001.html')).toBeInTheDocument();
+  });
+
+  it('says how many figures past the first four are not shown', () => {
+    show({ id: 'w1', name: 'widget_001.html', html: '<p>figure</p>' }, 3);
+
+    expect(screen.getByTestId('note-cell-interactive-skipped')).toHaveTextContent(
+      'past the first four: 3',
+    );
   });
 });
