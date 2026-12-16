@@ -134,6 +134,25 @@ describe('readAddonRunTrigger', () => {
     expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toBeUndefined();
   });
 
+  it('keeps Discord as the source of a wake-up for a task a Discord /ask run began', () => {
+    const began = { id: 'd0', type: 'discord.ask', occurredAt: 1 };
+    const body = {
+      clientRequestId: 'k8',
+      agentEvent: event('subagent.completion', 'e8', { type: 'internal', id: 'task-4' }),
+      agentCompletion: {
+        version: 1,
+        sourceId: 'task-4',
+        trigger: { origin: { agentId: 'a1', delivery: { key: 'k0', event: began } } },
+      },
+    };
+    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toMatchObject({
+      mode: 'continue',
+      source: { type: 'discord', id: 'd0' },
+      event: { type: 'subagent.completion', id: 'e8' },
+      origin: { event: { type: 'discord.ask', id: 'd0' } },
+    });
+  });
+
   it('reads nothing from a request the trigger host did not sign', () => {
     const body = {
       clientRequestId: 'k1',
@@ -240,6 +259,22 @@ describe('addonRunScope', () => {
     };
     expect(await run(req, { metadata: saved })).toEqual(trigger);
     expect(readAddonRunTrigger(req as never)).toEqual(trigger);
+  });
+
+  it('runs a resumed Discord /ask run under Discord', async () => {
+    const req = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
+    const asked = {
+      userId: 'u1',
+      agent_id: 'a1',
+      trigger: { delivery: { key: 'k9', event: { id: 'd9', type: 'discord.ask', occurredAt: 1 } } },
+    };
+    expect(await run(req, { metadata: asked })).toEqual({
+      mode: 'continue',
+      source: { type: 'discord', id: 'd9' },
+      event: { type: 'discord.ask', id: 'd9' },
+      deliveryId: 'k9',
+      resumed: true,
+    });
   });
 
   it("gives a person's own resume, and a job saved for someone else, no trigger", async () => {

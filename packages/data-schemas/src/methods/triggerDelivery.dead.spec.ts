@@ -305,6 +305,32 @@ describe('dead letters by tenant partition', () => {
     await expect(Delivery.countDocuments({})).resolves.toBe(5);
   });
 
+  it('reads a delivery as dead exactly where a requeue would take it', async () => {
+    const set = (id: string, fields: Record<string, unknown>) =>
+      Delivery.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: fields });
+    const shield = { requiredWorkerCapability: 'capability-v1', capabilityStatus: 'dead' };
+    const read = async (id: string) => {
+      const row = await Delivery.findById(id).lean();
+      return (await methods.getAgentTriggerDelivery(row!.deliveryKey))?.status;
+    };
+    const pending = await kill();
+    const leased = await kill();
+    const republished = await kill();
+    const publishing = await kill();
+    const running = await kill();
+    await set(pending, { status: 'pending', ...shield });
+    await set(leased, { status: 'leased', ...shield });
+    await set(republished, { status: 'capability_pending', ...shield });
+    await set(publishing, { status: 'capability_staging', ...shield });
+    await set(running, { status: 'capability_leased', ...shield });
+
+    await expect(read(pending)).resolves.toBe('capability_dead');
+    await expect(read(leased)).resolves.toBe('capability_dead');
+    await expect(read(republished)).resolves.toBe('capability_pending');
+    await expect(read(publishing)).resolves.toBe('capability_staging');
+    await expect(read(running)).resolves.toBe('capability_leased');
+  });
+
   it('orders by last change and then id, whatever order the index holds the rows in', async () => {
     const stamp = (id: string, fields: Record<string, unknown>) =>
       Delivery.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: fields });

@@ -92,6 +92,8 @@ const UNDELIVERED_STATUSES: IAgentTriggerDelivery['status'][] = [
   'leased',
   'capability_leased',
 ];
+/** Statuses under which a capability shield's private `dead` means the delivery is dead. */
+const SHIELD_DEAD_STATUSES: IAgentTriggerDelivery['status'][] = ['pending', 'leased'];
 /**
  * A delivery no worker will claim: dead outright, or dead inside its capability shield. These
  * are the states a requeue accepts. A `capability_pending` row whose private lifecycle still
@@ -99,9 +101,9 @@ const UNDELIVERED_STATUSES: IAgentTriggerDelivery['status'][] = [
  */
 const DEAD_SCOPE = {
   $or: [
-    { status: { $in: ['dead', 'capability_dead'] } },
+    { status: { $in: DEAD_STATUSES } },
     {
-      status: { $in: ['pending', 'leased'] },
+      status: { $in: SHIELD_DEAD_STATUSES },
       requiredWorkerCapability: { $exists: true },
       capabilityStatus: 'dead',
     },
@@ -871,10 +873,19 @@ function toRecord(delivery: IAgentTriggerDelivery): AgentTriggerDeliveryRecord {
   /** A pre-shield worker can requeue and finish a capability delivery without
    * knowing to update its private lifecycle. Its terminal success is exact
    * execution evidence, so stale private metadata cannot override it. */
-  const shieldedCapability =
+  const shielded =
     delivery.requiredWorkerCapability != null && delivery.status !== 'succeeded'
       ? delivery.capabilityStatus
       : undefined;
+  /** A private `dead` reads as dead only where `DEAD_SCOPE` counts it, so readers and the
+   * requeue agree: a row a pre-shield replica republished (`capability_pending`) is waiting
+   * to run, whatever its private lifecycle still says. */
+  const shieldedCapability =
+    shielded === 'dead' &&
+    !DEAD_STATUSES.includes(delivery.status) &&
+    !SHIELD_DEAD_STATUSES.includes(delivery.status)
+      ? undefined
+      : shielded;
   const projectedStatus =
     shieldedCapability == null ? delivery.status : capabilityStatusProjection[shieldedCapability];
   return {

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { RequestHandler } from 'express';
 import type { GenerationJobManagerClass } from '~/stream/GenerationJobManager';
 import type { ExecutionContext } from '~/agents/authority/context';
+import type { Delivery } from '~/agents/authority/trigger';
 import { createTriggerExecutionContext, restoreExecutionContext } from '~/agents/authority/context';
 import { readResumeJob } from '~/schedules/resume';
 
@@ -49,6 +50,18 @@ const SUBJECT_SOURCES = {
 const UNKNOWN_EVENT = { type: 'unknown', id: '' };
 
 /**
+ * The outside source of an event type only the server writes for a delivery that acts for no
+ * subject, keyed as the core keys a Discord `/ask` (`channels/discord/ask.ts`). Its id is the
+ * event's, as the source the trigger host names on such an event.
+ */
+const OUTSIDE_EVENT_SOURCES: Record<string, string> = { 'discord.ask': 'discord' };
+
+function outsideSourceOf(delivery?: Delivery): AddonRunTrigger['source'] | undefined {
+  const type = delivery ? OUTSIDE_EVENT_SOURCES[delivery.event.type] : undefined;
+  return type && delivery ? { type, id: delivery.event.id } : undefined;
+}
+
+/**
  * The add-on view of a run's execution context. Undefined for a run no trigger started, and for
  * a person's own turn the trigger host delivers. `named` is the source the delivery's event
  * names, for one that acts for no subject.
@@ -62,9 +75,13 @@ export function addonTriggerOf(
   if (source?.type !== 'trigger') return;
   const { subject, delivery, origin } = source;
   // A delivery that acts for no subject is a person's own turn (a queued turn, a session start,
-  // the result of their own task) unless its event names an outside source. Work a schedule,
-  // subscription or key began keeps that subject, so its lineage is not lost here.
-  const from = subject ? { type: SUBJECT_SOURCES[subject.kind], id: subject.id } : named;
+  // the result of their own task) unless it, or the run whose work it reports, came from an
+  // outside source: the request's event names it, or the saved delivery's event type does, as
+  // on a resumed run or a task's wake-up. Work a schedule, subscription or key began keeps that
+  // subject, so its lineage is not lost here.
+  const from = subject
+    ? { type: SUBJECT_SOURCES[subject.kind], id: subject.id }
+    : (named ?? outsideSourceOf(delivery) ?? outsideSourceOf(origin?.delivery));
   if (!from) return;
   const event = delivery
     ? { type: delivery.event.type, id: delivery.event.id }
