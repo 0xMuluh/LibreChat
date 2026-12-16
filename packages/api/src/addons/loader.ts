@@ -13,7 +13,7 @@ import type { Express, RequestHandler } from 'express';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
 import { getAppConfigOptionsFromUser } from '~/app/service';
-import { hooks } from './registry';
+import { hooks, setAddonAuditRecorder } from './registry';
 
 /** What the server hands to the loader. */
 export interface AddonCore {
@@ -223,12 +223,14 @@ function addonName(specifier: string, addon: Addon): string {
  * Loads the add-ons named in `OMICSBASE_ADDONS`, a comma list of module specifiers, each
  * exporting `register(ctx)`. An add-on that fails to load, or whose name is already taken, is
  * logged and left out; the server starts without it. `OMICSBASE_ADDONS_DISABLED=1` loads none.
+ * A loaded add-on's admission or write guard that fails is recorded through `recordAuditEntry`.
  */
 export async function loadAddons(core: AddonCore): Promise<void> {
   addonClients.length = 0;
   if (process.env.OMICSBASE_ADDONS_DISABLED === '1') {
     return;
   }
+  setAddonAuditRecorder(core.recordAuditEntry);
   const specifiers = (process.env.OMICSBASE_ADDONS ?? '')
     .split(',')
     .map((specifier) => specifier.trim())

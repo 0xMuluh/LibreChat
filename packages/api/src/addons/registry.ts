@@ -1,6 +1,6 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants } from 'librechat-data-provider';
-import type { AuditLog, ITransaction } from '@librechat/data-schemas';
+import type { AuditLog, ITransaction, RecordAuditEntryInput } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
@@ -72,8 +72,61 @@ export const hooks = {
 const WRITE_REFUSED = 'This conversation cannot be changed';
 const WRITE_UNCHECKED = 'This change could not be checked, so it was not made';
 const RUN_REFUSED = 'This run is over the spending limit';
+const RUN_UNCHECKED = 'This run could not be checked, so it was not started. Try again later.';
 
-/** Runs one add-on's handler; its error is logged under the add-on's name and goes no further. */
+type AuditRecorder = (input: RecordAuditEntryInput) => Promise<unknown>;
+
+let recordAudit: AuditRecorder | undefined;
+
+/** Where a failed admission or write guard is recorded; the loader passes `recordAuditEntry`. */
+export function setAddonAuditRecorder(recorder: AuditRecorder | undefined): void {
+  recordAudit = recorder;
+}
+
+/**
+ * Records in the core audit log that an add-on's admission or write guard failed, and so refused
+ * what it was asked. Only the error's class is kept, since its text may echo a request.
+ */
+async function auditHookFailure(
+  name: string,
+  hook: 'spend.beforeRun' | 'write guard',
+  fields: {
+    userId: string;
+    conversationId?: string;
+    refused: string;
+    error?: unknown;
+    trigger?: AddonRunTrigger;
+  },
+): Promise<void> {
+  if (!recordAudit) {
+    return;
+  }
+  const { userId, conversationId, refused, error, trigger } = fields;
+  try {
+    await recordAudit({
+      action: 'addon.failed',
+      outcome: 'denied',
+      severity: 'critical',
+      actor: { type: 'system', name: `${name} add-on` },
+      target: conversationId ? { type: 'note', id: conversationId } : { type: 'run' },
+      metadata: {
+        addon: name,
+        hook,
+        refused,
+        error: error instanceof Error ? error.name : error === undefined ? 'no decision' : 'thrown',
+        userId,
+        triggerSource: trigger ? `${trigger.source.type} ${trigger.source.id}` : null,
+      },
+    });
+  } catch (failure) {
+    logger.error(`[addons] ${name}: the failed ${hook} could not be audited`, failure);
+  }
+}
+
+/**
+ * Runs one add-on's handler; its error is logged under the add-on's name and goes no further.
+ * Admission and the write guard do not use this: there an error refuses.
+ */
 async function call<T>(name: string, hook: string, run: () => T): Promise<Awaited<T> | undefined> {
   try {
     return await run();
@@ -135,6 +188,13 @@ export async function checkConversationWrite(
       decision = await fn(write);
     } catch (error) {
       logger.error(`[addons] ${name}: write guard failed; the ${write.kind} is refused`, error);
+      await auditHookFailure(name, 'write guard', {
+        userId: write.userId,
+        conversationId: write.conversationId,
+        refused: write.kind,
+        error,
+        trigger: write.trigger,
+      });
       return WRITE_UNCHECKED;
     }
     if (decision?.allowed !== true) {
@@ -241,10 +301,11 @@ export function guardConversationWrite(
 type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;
 
 /**
- * Answers 402 and returns true when an add-on refuses to start this run. An admission that
- * throws is logged and skipped. The run's fields default to those of a chat request, whose
- * model is that of the agent `buildEndpointOption` loaded; callers pass the fields their
- * request differs in.
+ * Answers 402 and returns true when an add-on refuses to start this run. Admission fails closed:
+ * an admission that throws, or answers neither `{ allowed: true }` nor `{ allowed: false }`,
+ * refuses the run and is logged and audited. The run's fields default to those of a chat
+ * request, whose model is that of the agent `buildEndpointOption` loaded; callers pass the
+ * fields their request differs in.
  */
 export async function refuseRun(
   req: ServerRequest,
@@ -264,7 +325,31 @@ export async function refuseRun(
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
-    const decision = await call(name, 'spend.beforeRun', () => fn(run));
+    let decision: AddonDecision | undefined;
+    let failed = false;
+    let error: unknown;
+    try {
+      decision = await fn(run);
+    } catch (thrown) {
+      failed = true;
+      error = thrown;
+      logger.error(`[addons] ${name}: spend.beforeRun failed; the run is refused`, thrown);
+    }
+    if (!failed && decision?.allowed !== true && decision?.allowed !== false) {
+      failed = true;
+      logger.error(`[addons] ${name}: spend.beforeRun gave no decision; the run is refused`);
+    }
+    if (failed) {
+      await auditHookFailure(name, 'spend.beforeRun', {
+        userId: run.userId,
+        conversationId: run.conversationId,
+        refused: 'run',
+        error,
+        trigger: run.trigger,
+      });
+      res.status(402).json({ error: RUN_UNCHECKED });
+      return true;
+    }
     if (decision?.allowed === false) {
       res.status(402).json({ error: decision.reason || RUN_REFUSED });
       return true;
