@@ -31,6 +31,11 @@ export interface RoihuConfig {
   appUrl: string;
   /** OMICSBASE_ADDONS_DISABLED, passed on to each Reports job. */
   addonsDisabled: string;
+  /**
+   * A server install's launcher of per-report session containers (reports_launcher.py in the
+   * omicsbase repo, which takes the router's secret); empty where Reports runs elsewhere.
+   */
+  launcherUrl: string;
 }
 
 /** Reads the configuration; null when no router is set up on this deployment. */
@@ -50,6 +55,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     scriptsDir: env.ROIHU_SCRIPTS_DIR || '',
     appUrl: (env.DOMAIN_CLIENT || '').replace(/\/$/, ''),
     addonsDisabled: env.OMICSBASE_ADDONS_DISABLED || '',
+    launcherUrl: (env.OMICSBASE_REPORTS_LAUNCHER_URL || '').replace(/\/$/, ''),
   };
 }
 
@@ -188,11 +194,23 @@ interface JobMeta {
   tokenExpires?: number;
 }
 
-type RouteMeta = JobMeta | AttachedMeta;
+/** A report's session container on a server install, made by the launcher with its route. */
+interface ContainerMeta {
+  kind: 'container';
+  report: string;
+  host: string;
+  startedAt: number;
+}
+
+type RouteMeta = JobMeta | AttachedMeta | ContainerMeta;
 
 /** Whether a route leads to a machine of the user's own rather than a Roihu job. */
 function isMachine(meta: RouteMeta): meta is AttachedMeta {
   return meta.kind === 'attached' || meta.kind === 'linked';
+}
+
+function isContainer(meta: RouteMeta): meta is ContainerMeta {
+  return meta.kind === 'container';
 }
 
 interface JobInfo {
@@ -297,6 +315,8 @@ export interface RoihuClient {
   view(userId: string, report: string): Promise<SessionView>;
   list(userId: string): Promise<SessionView[]>;
   launch(userId: string, report: string, input: LaunchInput): Promise<SessionView>;
+  /** A session container for the report, on a server install with a launcher. */
+  start(userId: string, report: string): Promise<SessionView>;
   openLink(userId: string, report: string): Promise<string>;
   stop(userId: string, report: string): Promise<SessionView>;
   pair(userId: string): Promise<PairingView>;
@@ -333,9 +353,10 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return c;
   }
 
-  async function router(method: string, route: string, body?: unknown) {
+  /** The router, or with `launcher` the launcher of session containers; both take its secret. */
+  async function router(method: string, route: string, body?: unknown, launcher = false) {
     const c = config();
-    const res = await deps.fetch(`${c.routerUrl}${route}`, {
+    const res = await deps.fetch(`${launcher ? c.launcherUrl : c.routerUrl}${route}`, {
       method,
       headers: { Authorization: `Bearer ${c.routerSecret}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -376,11 +397,14 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
   }
 
   /**
-   * The route that serves `report`: its own Roihu job first, then a job from before per-report
-   * sessions, then the user's own machine (both of those serve every report).
+   * The route that serves `report`: its own Roihu job or session container first, then a job
+   * from before per-report sessions, then the user's own machine (both of those serve every
+   * report).
    */
   function routeFor(routes: RouterRoute[], report: string): RouterRoute | null {
-    const jobs = routes.filter((r) => !isMachine(r.meta)) as Array<RouterRoute & { meta: JobMeta }>;
+    const jobs = routes.filter((r) => !isMachine(r.meta)) as Array<
+      RouterRoute & { meta: JobMeta | ContainerMeta }
+    >;
     return (
       jobs.find((r) => r.meta.report === report) ??
       jobs.find((r) => r.meta.report == null) ??
@@ -457,6 +481,14 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         state: 'offline',
         machine: m.name,
         message: `OmicsBase cannot reach ${m.name} on port 8443. Check that this computer can reach it, or Disconnect.`,
+      };
+    }
+    // The launcher removes the route within a minute of the container's end.
+    if (isContainer(m)) {
+      return {
+        report: m.report,
+        launchedAt: m.startedAt,
+        state: r.connected ? 'running' : 'starting',
       };
     }
     const base = {
@@ -552,7 +584,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       'relayFingerprint',
     ]);
     const jobs = (await userRoutes(userId)).filter((r) => !isMachine(r.meta)) as Array<
-      RouterRoute & { meta: JobMeta }
+      RouterRoute & { meta: JobMeta | ContainerMeta }
     >;
     const busy = 'This report already has a Reports session.';
     if (jobs.some((r) => r.meta.report === report)) {
@@ -725,6 +757,25 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     };
   }
 
+  /** A session container for the report on this server, from the launcher. */
+  async function start(userId: string, report: string): Promise<SessionView> {
+    configFor('Reports sessions', ['launcherUrl']);
+    const { status, data } = await router('POST', '/sessions', { user: userId, report }, true);
+    if (status === 409) {
+      throw new UserFacingError(409, 'This report already has a Reports session.');
+    }
+    if (status === 503 && data?.code === 'full') {
+      throw new UserFacingError(
+        503,
+        'All Reports sessions of this server are in use. Stop one of yours, or try again later.',
+      );
+    }
+    if (status !== 201) {
+      throw new Error(`launcher answered ${status}`);
+    }
+    return { report, state: 'starting', launchedAt: Math.floor(Date.now() / 1000) };
+  }
+
   async function openLink(userId: string, report: string): Promise<string> {
     const r = routeFor(await userRoutes(userId), report);
     if (!r) {
@@ -752,6 +803,18 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
             ? `${m.name} is disconnected and can no longer reach OmicsBase. Remove its container there: docker rm -f omicsbase-reports`
             : `Disconnected from ${m.name}. Its container keeps running there; remove it with docker rm -f omicsbase-reports.`,
       };
+    }
+    if (isContainer(m)) {
+      const { status } = await router(
+        'DELETE',
+        `/sessions/${r.route}?user=${encodeURIComponent(userId)}`,
+        undefined,
+        true,
+      );
+      if (status !== 204 && status !== 404) {
+        throw new Error(`launcher answered ${status}`);
+      }
+      return { report: m.report, state: 'ended', message: 'Your session was stopped.' };
     }
     try {
       const token = await decrypt(m.token);
@@ -887,7 +950,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return viewRoute(userId, r);
   }
 
-  return { view, list, launch, openLink, stop, pair, claim, link };
+  return { view, list, launch, start, openLink, stop, pair, claim, link };
 }
 
 /** OmicsBase report (project) ids are MongoDB object ids. */
@@ -935,6 +998,10 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
     getSession: wrap((userId, req) => client.view(userId, requestedReport(req))),
     listSessions: wrap(async (userId) => ({ sessions: await client.list(userId) })),
     launchSession: async (req: AuthedRequest, res: Response): Promise<Response> => {
+      // A server install with a launcher starts a container: no form to fill in.
+      if (deps.config()?.launcherUrl) {
+        return wrap((userId, r) => client.start(userId, requestedReport(r)))(req, res);
+      }
       const { input, errors } = validateLaunch(req.body);
       if (!input) {
         res.setHeader('Cache-Control', 'no-store');

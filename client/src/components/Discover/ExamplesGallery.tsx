@@ -32,7 +32,8 @@ type Props = {
 export default function ExamplesGallery({ onFieldChange, query = '' }: Props) {
   const localize = useLocalize();
   const { data: startupConfig } = useGetStartupConfig();
-  const localReports = startupConfig?.reportsMode === 'local';
+  /** Reports runs on this server (one container, or one per report), not on Roihu. */
+  const localReports = ['local', 'containers'].includes(startupConfig?.reportsMode ?? '');
   const [q, setQ] = useState('');
   /** The network node chosen as a filter; '' is all. */
   const [node, setNode] = useState('');

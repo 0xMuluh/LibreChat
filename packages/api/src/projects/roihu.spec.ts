@@ -1,5 +1,11 @@
 import type { PairingView, RoihuConfig } from './roihu';
-import { createRoihuClient, roihuConfig, validateLaunch, UserFacingError } from './roihu';
+import {
+  createRoihuClient,
+  createRoihuHandlers,
+  roihuConfig,
+  validateLaunch,
+  UserFacingError,
+} from './roihu';
 
 const config: RoihuConfig = {
   routerUrl: 'http://router',
@@ -13,6 +19,7 @@ const config: RoihuConfig = {
   scriptsDir: '/scripts',
   appUrl: 'https://omicsbase.example',
   addonsDisabled: '',
+  launcherUrl: '',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -40,6 +47,8 @@ function fakeWorld(
     config?: RoihuConfig;
     /** Whether a linked machine answers at once. */
     linkConnected?: boolean;
+    /** Whether every session container of the server is in use. */
+    full?: boolean;
   } = {},
 ) {
   const routes: Record<
@@ -173,6 +182,46 @@ function fakeWorld(
         return reply(204);
       }
     }
+    // The launcher of session containers (reports_launcher.py), which makes each one's route.
+    if (u.host === 'launcher') {
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer router-secret');
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (method === 'POST' && parts.join('/') === 'sessions') {
+        if (opts.full) {
+          return reply(503, {
+            error: 'all 10 Reports sessions of this server are in use',
+            code: 'full',
+          });
+        }
+        if (
+          Object.values(routes).some((r) => r.user === body.user && r.meta.report === body.report)
+        ) {
+          return reply(409, { error: 'this report already has a session' });
+        }
+        const id = `r${Object.keys(routes).length + 1}`;
+        routes[id] = {
+          user: body.user,
+          expires: null,
+          meta: {
+            kind: 'container',
+            report: body.report,
+            host: `omicsbase-session-${id}`,
+            startedAt: 1,
+          },
+          connected: false,
+        };
+        return reply(201, { route: id, report: body.report });
+      }
+      if (method === 'DELETE' && parts[0] === 'sessions') {
+        const r = routes[parts[1]];
+        if (!r || r.user !== u.searchParams.get('user')) {
+          return reply(404);
+        }
+        delete routes[parts[1]];
+        return reply(204);
+      }
+      return reply(404);
+    }
     if (!tokenValid) {
       return reply(401, { message: 'invalid token' });
     }
@@ -237,6 +286,7 @@ function fakeWorld(
     routes,
     jobs,
     calls,
+    fetch: fetchFake,
     expireToken: () => {
       tokenValid = false;
     },
@@ -679,5 +729,83 @@ describe('createRoihuClient', () => {
     expect(session.body.env).toMatchObject({
       REPORTS_IMAGE: `${own}/omicsbase-reports_v1.41.0-roihu1.sif`,
     });
+  });
+});
+
+describe('session containers on a server install', () => {
+  const containers = {
+    ...config,
+    relayUrl: '',
+    relayFingerprint: '',
+    launcherUrl: 'http://launcher',
+  };
+
+  it('reads the launcher from OMICSBASE_REPORTS_LAUNCHER_URL', () => {
+    const env = {
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      OMICSBASE_REPORTS_LAUNCHER_URL: 'http://reports-launcher:18097/',
+    };
+    expect(roihuConfig(env)?.launcherUrl).toBe('http://reports-launcher:18097');
+    expect(roihuConfig({ ...env, OMICSBASE_REPORTS_LAUNCHER_URL: '' })?.launcherUrl).toBe('');
+  });
+
+  it('starts a container per report, lists them all, and stops them by the launcher', async () => {
+    const w = fakeWorld({ config: containers });
+    expect(await w.client.start('u1', R1)).toMatchObject({ report: R1, state: 'starting' });
+    expect(await w.client.view('u1', R1)).toEqual({ report: R1, launchedAt: 1, state: 'starting' });
+    w.routes.r1.connected = true;
+    expect((await w.client.view('u1', R1)).state).toBe('running');
+    expect((await w.client.view('u1', R2)).state).toBe('none');
+    await w.client.start('u1', R2);
+    expect((await w.client.list('u1')).map((s) => s.report)).toEqual([R1, R2]);
+    expect(await w.client.view('u2', R1)).toEqual({ state: 'none' });
+    expect(await w.client.openLink('u1', R1)).toBe('https://relay/roihu/open?c=once');
+    expect(await w.client.stop('u1', R1)).toMatchObject({ report: R1, state: 'ended' });
+    expect(Object.keys(w.routes)).toEqual(['r2']);
+    expect(w.calls).toContain('DELETE /sessions/r1');
+    const roihu = w.calls.filter((call) => call.includes('/compute/') || call.includes('/status/'));
+    expect(roihu).toEqual([]);
+  });
+
+  it('refuses a second session of a report, and says when the server is full', async () => {
+    const w = fakeWorld({ config: containers });
+    await w.client.start('u1', R1);
+    await expect(w.client.start('u1', R1)).rejects.toMatchObject({ status: 409 });
+    const full = fakeWorld({ config: containers, full: true });
+    await expect(full.client.start('u1', R1)).rejects.toMatchObject({
+      status: 503,
+      message:
+        'All Reports sessions of this server are in use. Stop one of yours, or try again later.',
+    });
+  });
+
+  it('needs a launcher to start one', async () => {
+    const w = fakeWorld({ config: { ...containers, launcherUrl: '' } });
+    await expect(w.client.start('u1', R1)).rejects.toBeInstanceOf(UserFacingError);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('a launch with a launcher starts a container without the Roihu form', async () => {
+    const w = fakeWorld({ config: containers });
+    const handlers = createRoihuHandlers({ config: () => containers, fetch: w.fetch });
+    const res = {
+      statusCode: 200,
+      body: undefined as unknown,
+      setHeader: () => undefined,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body: unknown) {
+        this.body = body;
+        return this;
+      },
+    };
+    const req = { user: { id: 'u1' }, query: {}, body: { report: R1 } };
+    await handlers.launchSession(req as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ report: R1, state: 'starting' });
+    expect(w.calls).toEqual(['POST /sessions']);
   });
 });

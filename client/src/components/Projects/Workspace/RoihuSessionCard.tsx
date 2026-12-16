@@ -75,6 +75,13 @@ const ERROR_KEY: Record<Field, TranslationKeys> = {
   token: 'com_roihu_err_token',
 };
 
+/** The card's heading: Reports on Roihu, on the user's own computer, or in a container here. */
+const HEADINGS = {
+  roihu: { title: 'com_roihu_title', intro: 'com_roihu_intro' },
+  local: { title: 'com_roihu_local_title', intro: 'com_roihu_local_intro' },
+  containers: { title: 'com_roihu_containers_title', intro: 'com_roihu_containers_intro' },
+} as const;
+
 const ACTIVE: SessionState[] = [
   'preparing',
   'queued',
@@ -264,6 +271,11 @@ interface RoihuSessionCardProps {
    * their own: the card is a bar above the local Reports while there is no session.
    */
   local?: boolean;
+  /**
+   * A server install where each report runs in a container of its own, started here: the
+   * bar of a local install, with a button that starts this report's session.
+   */
+  containers?: boolean;
   /** Whether Reports goes to a session of the user's (null while unknown). */
   onSessionChange?: (active: boolean | null) => void;
 }
@@ -280,6 +292,7 @@ export default function RoihuSessionCard({
   reportId,
   onConnectedChange,
   local = false,
+  containers = false,
   onSessionChange,
 }: RoihuSessionCardProps) {
   const uid = useId();
@@ -474,6 +487,19 @@ export default function RoihuSessionCard({
     }
   };
 
+  /** This report's session container on a server install. */
+  const start = async () => {
+    setNotice('');
+    setBusy(true);
+    try {
+      setSession((await request.post('/api/roihu/session', { report: reportId })) as SessionView);
+    } catch (err) {
+      setNotice(serverError(err) ?? generic);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startPairing = async () => {
     setNotice('');
     setCopied('');
@@ -545,6 +571,12 @@ export default function RoihuSessionCard({
     token = localize('com_roihu_bar_launched', { 0: clock(session.launchedAt) });
   }
   const active = session != null && ACTIVE.includes(session.state);
+  let heading: (typeof HEADINGS)[keyof typeof HEADINGS] = HEADINGS.roihu;
+  if (containers && !attached) {
+    heading = HEADINGS.containers;
+  } else if (local || containers) {
+    heading = HEADINGS.local;
+  }
   const stopButton = (
     <Button type="button" variant="outline" size="sm" onClick={stop} disabled={busy}>
       <Square className="h-3.5 w-3.5" aria-hidden={true} />
@@ -639,22 +671,27 @@ export default function RoihuSessionCard({
   }
 
   if (session?.state === 'running' && connected) {
-    const label = attached
-      ? localize('com_roihu_bar_machine', { 0: session.machine ?? '' })
-      : localize('com_roihu_bar_running');
-    const details = attached
-      ? ''
-      : [
-          localize('com_roihu_bar_details', {
-            0: session.project ?? '',
-            1: String(session.cores ?? ''),
-            2: String(session.memory ?? ''),
-          }),
-          until ? localize('com_roihu_bar_until', { 0: until }) : '',
-          token,
-        ]
-          .filter(Boolean)
-          .join(' · ');
+    let label = localize('com_roihu_bar_running');
+    if (attached) {
+      label = localize('com_roihu_bar_machine', { 0: session.machine ?? '' });
+    } else if (containers) {
+      label = localize('com_roihu_containers_bar_running');
+    }
+    // A Roihu job's project, resources, end and token; a session container has none.
+    const details =
+      attached || session.project == null
+        ? ''
+        : [
+            localize('com_roihu_bar_details', {
+              0: session.project ?? '',
+              1: String(session.cores ?? ''),
+              2: String(session.memory ?? ''),
+            }),
+            until ? localize('com_roihu_bar_until', { 0: until }) : '',
+            token,
+          ]
+            .filter(Boolean)
+            .join(' · ');
     return (
       <div className="border-border-light flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm">
         <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -690,25 +727,35 @@ export default function RoihuSessionCard({
   const commandClass =
     'bg-surface-secondary text-text-primary mb-3 overflow-x-auto rounded-lg p-3 text-xs break-all whitespace-pre-wrap';
 
-  // A local install without a session: Reports runs on this computer, below this bar.
-  if (local && session != null && !active) {
+  // A local install without a session: Reports runs on this computer, below this bar. On a
+  // server install with session containers, the bar starts this report's session.
+  if ((local || containers) && session != null && !active) {
     return (
       <div className="border-border-light border-b px-4 py-2 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-text-secondary">
-            {session.message ?? localize('com_roihu_local_bar')}
+            {session.message ??
+              localize(containers ? 'com_roihu_containers_bar' : 'com_roihu_local_bar')}
           </p>
           {!pairing && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={startPairing}
-              disabled={busy}
-            >
-              <Laptop className="h-3.5 w-3.5" aria-hidden={true} />
-              {localize('com_roihu_attach_start')}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {containers && (
+                <Button type="button" size="sm" onClick={start} disabled={busy}>
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden={true} />}
+                  {localize('com_roihu_containers_start')}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={startPairing}
+                disabled={busy}
+              >
+                <Laptop className="h-3.5 w-3.5" aria-hidden={true} />
+                {localize('com_roihu_attach_start')}
+              </Button>
+            </div>
           )}
         </div>
         {notice && (
@@ -770,11 +817,11 @@ export default function RoihuSessionCard({
         <div className="mb-1 flex items-center gap-2">
           <Server className="text-text-secondary h-5 w-5" aria-hidden={true} />
           <h2 id={`${uid}-title`} className="text-text-primary text-base font-semibold">
-            {localize(local ? 'com_roihu_local_title' : 'com_roihu_title')}
+            {localize(heading.title)}
           </h2>
         </div>
         <p className="text-text-secondary mb-5 text-sm">
-          {localize(local ? 'com_roihu_local_intro' : 'com_roihu_intro')}
+          {localize(heading.intro)}
         </p>
 
         <div role="status" aria-live="polite">

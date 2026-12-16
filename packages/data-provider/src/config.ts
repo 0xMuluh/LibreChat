@@ -5172,8 +5172,9 @@ export type TStartupConfig = {
   modelDescriptions?: Record<string, Record<string, string>>;
   sharedLinksEnabled: boolean;
   sessionHandoff?: true;
-  /** OmicsBase: Reports in a container on this machine (`local`) or as the user's Roihu job. */
-  reportsMode?: 'local' | 'roihu';
+  /** OmicsBase: Reports in one container on this machine (`local`), in a container per report on
+   * this machine (`containers`), or as the user's Roihu job. */
+  reportsMode?: 'local' | 'containers' | 'roihu';
   publicSharedLinksEnabled: boolean;
   /** Whether shared links snapshot conversation files (gates the per-link "share files" checkbox). */
   sharedLinksSnapshotFilesEnabled?: boolean;
