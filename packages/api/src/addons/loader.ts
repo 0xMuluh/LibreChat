@@ -12,8 +12,8 @@ import type {
 import type { Express, RequestHandler } from 'express';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { NoteService } from '~/notes/service';
-import { getAppConfigOptionsFromUser } from '~/app/service';
 import { hooks, setAddonAuditRecorder, setMissingRequiredAddons } from './registry';
+import { getAppConfigOptionsFromUser } from '~/app/service';
 
 /** What the server hands to the loader. */
 export interface AddonCore {
