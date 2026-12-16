@@ -7,6 +7,7 @@ const {
   isContentFilterError,
   isActiveExpirationDate,
   getConversationExpirationDate,
+  refuseConversationWrite,
 } = require('@librechat/api');
 const {
   Tools,
@@ -132,6 +133,10 @@ const callTool = async (req, res) => {
     }
     const conversationId = message.conversationId;
     req.body.conversationId = conversationId;
+    // The output and its files are saved into the message's conversation: an add-on may refuse.
+    if (await refuseConversationWrite(req, res, conversationId, 'tool.call')) {
+      return;
+    }
     req.fileRetentionSource = {
       isTemporary: message.isTemporary,
       expiredAt: message.expiredAt,

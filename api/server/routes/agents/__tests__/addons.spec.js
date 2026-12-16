@@ -168,6 +168,23 @@ describe('add-on run admission', () => {
     );
   });
 
+  it.each(['/fixed/dispatch', '/resume'])(
+    'refuses a run on %s when the admission throws',
+    async (route) => {
+      const ResumeController = require('~/server/controllers/agents/resume');
+      refusals.fail = true;
+
+      const res = await request(app)
+        .post(`/api/agents/chat${route}`)
+        .send({ conversationId: 'c1', agent_id: 'agent_1', endpoint: 'agents', text: 'Hello' })
+        .expect(402);
+
+      expect(res.body.error).toMatch(/could not be checked/);
+      expect(mockAgentController).not.toHaveBeenCalled();
+      expect(ResumeController).not.toHaveBeenCalled();
+    },
+  );
+
   it('a note event handler that throws does not stop the run', async () => {
     const { emitNoteEvent } = require('@librechat/api');
     refusals.events = true;
