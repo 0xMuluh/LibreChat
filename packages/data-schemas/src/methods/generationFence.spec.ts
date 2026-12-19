@@ -280,7 +280,7 @@ describe('a fenced chat turn', () => {
 
     const [plain, stored] = [await rows(unfenced), await rows(fenced.conversationId)];
     expect(stored.conversation).toMatchObject({
-      title: 'New Chat',
+      title: 'New Note',
       isArchived: false,
       chatProjectId: null,
       tags: ['kept'],

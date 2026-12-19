@@ -31,6 +31,10 @@ jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
   createOpenIDSessionTokenProvider: jest.fn(),
 }));
 jest.mock('~/server/services/Endpoints/agents', () => ({ initializeClient: jest.fn() }));
+jest.mock('~/server/services/MCP', () => ({ getAccessibleMCPServers: jest.fn() }));
+jest.mock('~/server/services/Agents/balance', () => ({
+  admitResume: () => (_req, _res, next) => next(),
+}));
 jest.mock('~/server/services/Endpoints/agents/title', () => jest.fn());
 jest.mock('~/server/controllers/agents/request', () => mockAgentController);
 jest.mock('~/server/controllers/agents/resume', () => jest.fn());

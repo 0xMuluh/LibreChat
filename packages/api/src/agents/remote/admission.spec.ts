@@ -113,7 +113,7 @@ describe('admitRemoteAgentRun', () => {
     const owned = { conversationId: 'conversation-1', user: 'user-1', tenantId: 'tenant-1' };
     const continued = { conversationId: 'conversation-1', rejectSubagentThread: true };
 
-    it("asks the write guard about a continued conversation, and its refusal is final", async () => {
+    it('asks the write guard about a continued conversation, and its refusal is final', async () => {
       const { admit, services } = createRun({ getConvo: jest.fn(async () => owned) });
       services.refuseWrite = jest.fn(async () => 'The note is signed off');
       services.refuseRun = jest.fn(async () => null);

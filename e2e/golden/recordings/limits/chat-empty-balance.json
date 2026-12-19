@@ -73,7 +73,7 @@
         "model": "<agent main>",
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }

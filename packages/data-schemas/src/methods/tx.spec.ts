@@ -1970,7 +1970,7 @@ describe('Google Model Tests', () => {
   });
 
   it('should price Gemini 4 models without their own entry at the gemini-4 fallback', () => {
-    const model = 'gemini-4-carbon';
+    const model = 'gemini-4-pro';
     expect(getValueKey(model, EModelEndpoint.google)).toBe('gemini-4');
     expect(getMultiplier({ model, tokenType: 'prompt', endpoint: EModelEndpoint.google })).toBe(4);
     expect(getMultiplier({ model, tokenType: 'completion', endpoint: EModelEndpoint.google })).toBe(

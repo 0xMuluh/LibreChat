@@ -18,7 +18,7 @@ interface WorkspaceRequest extends Request {
 }
 
 export function createWorkspaceHandler(
-  deps: Pick<ChatProjectMethods, 'getChatProject'>,
+  deps: Pick<ChatProjectMethods, 'getOwnedChatProject'>,
 ): (req: WorkspaceRequest, res: Response) => Promise<Response> {
   return async (req, res) => {
     const userId = req.user?.id ?? req.user?._id?.toString() ?? '';
@@ -34,7 +34,7 @@ export function createWorkspaceHandler(
       return res.status(503).json({ error: 'Workspace authentication is not configured' });
     }
     try {
-      if (!(await deps.getChatProject(userId, projectId))) {
+      if (!(await deps.getOwnedChatProject(userId, projectId))) {
         return res.status(404).json({ error: 'Project not found' });
       }
       const urls = workspaceURLs();

@@ -35,7 +35,10 @@ router.use(checkProjectsUse);
 router.get('/', handlers.listProjects);
 router.post('/', checkProjectsCreate, configMiddleware, handlers.createProject);
 router.put('/conversations/:conversationId', handlers.assignConversationToProject);
-router.post('/:projectId/workspace', createWorkspaceHandler({ getChatProject: db.getChatProject }));
+router.post(
+  '/:projectId/workspace',
+  createWorkspaceHandler({ getOwnedChatProject: db.getOwnedChatProject }),
+);
 router.get('/:projectId/files/available', handlers.listAvailableProjectFiles);
 router.get('/:projectId/files', handlers.listProjectFiles);
 router.post('/:projectId/files', configMiddleware, handlers.addProjectFile);

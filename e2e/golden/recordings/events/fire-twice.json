@@ -87,7 +87,7 @@
         "messages": ["<object:1>", "<object:2>"],
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }
@@ -208,6 +208,9 @@
         "context": "message",
         "conversationId": "<id:2>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:3>",
         "messageId": "<id:3>",
         "model": "golden-main",

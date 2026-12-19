@@ -282,6 +282,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:1>",
         "messageId": "<resp:1>",
         "model": "golden-main",

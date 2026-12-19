@@ -3,9 +3,8 @@ import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
-import { ChartNoAxesColumn, MessagesSquare, Shapes } from 'lucide-react';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
-import { BarChart3, Database, LayoutGrid, MessagesSquare } from 'lucide-react';
+import { ChartNoAxesColumn, Database, LayoutGrid, MessagesSquare, Shapes } from 'lucide-react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { AddonSidebarLink } from '~/addons/registry';
 import type { NavLink } from '~/common';
@@ -204,7 +203,6 @@ export default function useUnifiedSidebarLinks() {
     isInsightsAccessLoading,
     isInsightsAccessError,
     insightsAccessError,
-    navigate,
     sideNavLinks,
     presentation,
   ]);

@@ -13,7 +13,7 @@ const db = require('~/models');
  */
 const router = express.Router();
 const publishing = createReportPublishing({
-  getChatProject: db.getChatProject,
+  getChatProject: db.getOwnedChatProject,
   getUserById: db.getUserById,
 });
 const purge = setInterval(() => publishing.purgeUnpublished(), 24 * 3600 * 1000);

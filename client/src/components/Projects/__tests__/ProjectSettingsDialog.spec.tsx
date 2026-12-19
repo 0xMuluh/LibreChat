@@ -63,7 +63,7 @@ describe('ProjectSettingsDialog', () => {
       .mockResolvedValue({ ...project, name: 'Q1 launch plan' });
     const { onOpenChange } = renderDialog();
 
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
     fireEvent.change(within(dialog).getByLabelText('Name'), {
       target: { value: 'Q1 launch plan' },
     });
@@ -86,7 +86,7 @@ describe('ProjectSettingsDialog', () => {
       project: { ...project, description: 'A stored description longer than ten characters' },
     });
 
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
     await waitFor(() =>
       expect(within(dialog).getByLabelText('Description')).toHaveValue(
         'A stored description longer than ten characters',
@@ -109,7 +109,7 @@ describe('ProjectSettingsDialog', () => {
       .mockResolvedValue({ ...project, name: 'Renamed' });
     const { onOpenChange } = renderDialog({ maxDescriptionLength: 0 });
 
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
     await waitFor(() =>
       expect(within(dialog).queryByRole('textbox', { name: 'Description' })).toBeNull(),
     );
@@ -126,8 +126,8 @@ describe('ProjectSettingsDialog', () => {
     const deleteSpy = jest.spyOn(request, 'delete').mockResolvedValue({ deletedCount: 1 });
     const { onOpenChange } = renderDialog();
 
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete project' }));
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete report' }));
 
     const alertDialog = await screen.findByRole('alertdialog');
     expect(alertDialog).toHaveTextContent('Delete "Q4 launch plan"?');
@@ -162,7 +162,7 @@ describe('ProjectSettingsDialog', () => {
     );
 
     const { rerender } = render(renderWith(true, project));
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
     fireEvent.change(within(dialog).getByLabelText('Name'), {
       target: { value: 'Unsaved local draft' },
     });
@@ -181,7 +181,7 @@ describe('ProjectSettingsDialog', () => {
     // Closing and reopening loads the latest server values.
     rerender(renderWith(false, refreshed));
     rerender(renderWith(true, refreshed));
-    const reopened = screen.getByRole('dialog', { name: 'Project settings' });
+    const reopened = screen.getByRole('dialog', { name: 'Report settings' });
     expect(within(reopened).getByLabelText('Name')).toHaveValue('Renamed elsewhere');
   });
 
@@ -252,7 +252,7 @@ describe('ProjectSettingsDialog', () => {
 
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Add description' }));
-    const dialog = screen.getByRole('dialog', { name: 'Project settings' });
+    const dialog = screen.getByRole('dialog', { name: 'Report settings' });
     fireEvent.change(within(dialog).getByLabelText('Description'), {
       target: { value: 'New description' },
     });

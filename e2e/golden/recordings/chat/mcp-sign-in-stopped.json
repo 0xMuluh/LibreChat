@@ -60,7 +60,7 @@
             "text": "Use the tool"
           },
           "responseMessage": null,
-          "title": "New Chat"
+          "title": "New Note"
         },
         "event": "message"
       }

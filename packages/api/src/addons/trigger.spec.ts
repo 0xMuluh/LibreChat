@@ -30,7 +30,9 @@ describe('readAddonRunTrigger', () => {
       deliveryId: 'k1',
     });
     const manual = { ...body, agentTrigger: { ...fire, metadata: { manual: true } } };
-    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body: manual })).toMatchObject({
+    expect(
+      readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body: manual }),
+    ).toMatchObject({
       source: { type: 'schedule', id: 's1' },
       manual: true,
     });

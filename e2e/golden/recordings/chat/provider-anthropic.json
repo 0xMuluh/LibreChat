@@ -448,7 +448,7 @@
             "messages": ["<object:1>", "<object:2>"],
             "resendFiles": true,
             "tags": [],
-            "title": "New Chat",
+            "title": "New Note",
             "updatedAt": "<time>",
             "user": "<user>"
           },
@@ -571,7 +571,7 @@
             "text": "",
             "tokenCount": 1003
           },
-          "title": "New Chat"
+          "title": "New Note"
         },
         "event": "message"
       }
@@ -700,7 +700,7 @@
         "messages": ["<object:1>", "<object:2>"],
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }
@@ -878,6 +878,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "messageId": "<id:3>",
         "model": "golden-native",
         "rate": 6,
@@ -891,6 +894,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "messageId": "<id:3>",
         "model": "golden-native",
         "rate": 6,

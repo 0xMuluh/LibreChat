@@ -2065,7 +2065,7 @@ describe('createResponse controller', () => {
     expect(mockResolveConversationTitle).toHaveBeenCalledWith({
       filters: req.config.filters,
       candidate: 'Test Agent',
-      fallback: 'New Chat',
+      fallback: 'New Note',
     });
   });
 
@@ -2311,7 +2311,7 @@ describe('createResponse controller', () => {
       expect(db.saveConvo).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          title: 'New Chat',
+          title: 'New Note',
         }),
         expect.anything(),
       );

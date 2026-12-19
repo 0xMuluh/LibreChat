@@ -1009,6 +1009,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:7>",
         "messageId": "<resp:3>",
         "model": "golden-native",
@@ -1023,6 +1026,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:7>",
         "messageId": "<resp:4>",
         "model": "golden-native",
@@ -1037,6 +1043,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:7>",
         "messageId": "<resp:2>",
         "model": "golden-native",
@@ -1051,6 +1060,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:7>",
         "messageId": "<resp:1>",
         "model": "golden-native",
@@ -1082,6 +1094,9 @@
         "context": "summarization",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:7>",
         "messageId": "<resp:1>",
         "model": "golden-native",

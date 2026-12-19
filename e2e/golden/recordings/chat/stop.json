@@ -124,7 +124,7 @@
             "sender": "Golden main",
             "unfinished": true
           },
-          "title": "New Chat"
+          "title": "New Note"
         },
         "event": "message"
       }
@@ -179,7 +179,7 @@
         "model": "<agent main>",
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }

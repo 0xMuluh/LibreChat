@@ -244,6 +244,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:2>",
         "messageId": "<resp:1>",
         "model": "golden-main",
@@ -258,6 +261,9 @@
         "context": "message",
         "conversationId": "<id:1>",
         "createdAt": "<time>",
+        "impacts": {
+          "unmapped": true
+        },
         "keyId": "<object:2>",
         "messageId": "<completion:1>",
         "model": "golden-main",

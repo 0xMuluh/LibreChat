@@ -71,7 +71,7 @@
         "messages": ["<object:1>", "<object:2>"],
         "model": "<agent main>",
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }

@@ -114,7 +114,7 @@
         "messages": ["<object:1>", "<object:2>"],
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }

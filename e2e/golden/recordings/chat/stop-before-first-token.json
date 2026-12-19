@@ -76,7 +76,7 @@
             "sender": "Golden main",
             "unfinished": true
           },
-          "title": "New Chat"
+          "title": "New Note"
         },
         "event": "message"
       }
@@ -126,7 +126,7 @@
         "messages": ["<object:1>"],
         "resendFiles": true,
         "tags": [],
-        "title": "New Chat",
+        "title": "New Note",
         "updatedAt": "<time>",
         "user": "<user>"
       }
