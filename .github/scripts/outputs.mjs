@@ -1,7 +1,7 @@
 // Drives the note seeded by outputs.sh: the interactive figure's frame and the structure
 // viewer. Each step is recorded on its own, so a step that fails leaves a screenshot of the
 // page as it was and the rest still run; the script fails at the end if any step failed.
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire('/tmp/outputs-runner/')('playwright');
@@ -264,13 +264,15 @@ await step('05-structure-viewer', async () => {
 
 // DEBUG (temporary): what held each thread for more than two seconds.
 {
-  const events = JSON.parse((await browser.stopTracing()).toString()).traceEvents ?? [];
+  const raw = await browser.stopTracing();
+  writeFileSync('screens/trace.json', raw);
+  const events = JSON.parse(raw.toString()).traceEvents ?? [];
   const names = new Map();
   for (const event of events) {
     if (event.ph === 'M' && event.name === 'thread_name') names.set(`${event.pid}:${event.tid}`, event.args.name);
     if (event.ph === 'M' && event.name === 'process_name') names.set(`${event.pid}`, event.args.name);
   }
-  const first = Math.min(...events.filter((event) => event.ts > 0).map((event) => event.ts));
+  const first = events.reduce((low, event) => (event.ts > 0 && event.ts < low ? event.ts : low), Infinity);
   const long = events
     .filter((event) => event.ph === 'X' && event.dur > 2_000_000)
     .sort((a, b) => b.dur - a.dur)
