@@ -105,59 +105,13 @@ const beat = setInterval(async () => {
   ]);
   console.log(`DEBUG ${at()} heartbeat ${Date.now() - started}ms: ${answer}`);
 }, 5000);
+await browser.startTracing(page, {
+  categories: [
+    'toplevel', 'blink', 'v8', 'gpu', 'mojom', 'ipc', 'navigation', 'loading', 'content',
+    'renderer', 'browser', 'ServiceWorker', 'devtools.timeline', 'disabled-by-default-devtools.timeline',
+  ],
+});
 await page.goto(`/c/${seed.note}`);
-const cdp = await context.newCDPSession(page);
-await cdp.send('Profiler.enable');
-await cdp.send('Profiler.setSamplingInterval', { interval: 2000 });
-await cdp.send('Profiler.start');
-setTimeout(async () => {
-  console.log(`DEBUG ${at()} stopping the profiler`);
-  const stopped = await Promise.race([
-    cdp.send('Profiler.stop').catch((e) => ({ error: e.message })),
-    new Promise((resolve) => setTimeout(() => resolve({ error: 'no answer in 20s' }), 20000)),
-  ]);
-  if (!stopped.profile) {
-    console.log(`DEBUG profiler: ${stopped.error}`);
-    return;
-  }
-  const { nodes, samples, timeDeltas } = stopped.profile;
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const self = new Map();
-  samples.forEach((id, i) => {
-    const { functionName, url: where, lineNumber, columnNumber } = byId.get(id).callFrame;
-    const key = `${functionName || '(anon)'} ${where.replace(url, '')}:${lineNumber}:${columnNumber}`;
-    self.set(key, (self.get(key) ?? 0) + (timeDeltas[i] ?? 0));
-  });
-  const top = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25);
-  for (const [key, us] of top) {
-    console.log(`DEBUG profile ${(us / 1000).toFixed(0)}ms ${key}`);
-  }
-  // The stacks of the hottest JS frames, outermost last, with the code around each.
-  const parent = new Map();
-  for (const node of nodes) for (const child of node.children ?? []) parent.set(child, node.id);
-  const hot = new Map();
-  samples.forEach((id) => hot.set(id, (hot.get(id) ?? 0) + 1));
-  const hottest = [...hot.entries()]
-    .filter(([id]) => byId.get(id).callFrame.url)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3);
-  const sources = new Map();
-  for (const [id, count] of hottest) {
-    console.log(`DEBUG stack (${count} samples):`);
-    for (let at2 = id, depth = 0; at2 != null && depth < 25; at2 = parent.get(at2), depth++) {
-      const { functionName, url: where, lineNumber, columnNumber } = byId.get(at2).callFrame;
-      let code = '';
-      if (where.startsWith(url) && depth < 8) {
-        if (!sources.has(where)) {
-          sources.set(where, await context.request.get(where).then((r) => r.text()).catch(() => ''));
-        }
-        const line = sources.get(where).split('\n')[lineNumber] ?? '';
-        code = line.slice(Math.max(0, columnNumber - 80), columnNumber + 160);
-      }
-      console.log(`DEBUG   ${functionName || '(anon)'} ${where.replace(url, '')}:${lineNumber}:${columnNumber} ${code}`);
-    }
-  }
-}, 25000);
 await page.getByText('Diversity is higher').first().waitFor({ timeout: 60_000 });
 
 const figure = page.locator('iframe[title="Interactive figure: widget_001.html"]');
@@ -308,6 +262,38 @@ await step('05-structure-viewer', async () => {
   }
 });
 
+// DEBUG (temporary): what held each thread for more than two seconds.
+{
+  const events = JSON.parse((await browser.stopTracing()).toString()).traceEvents ?? [];
+  const names = new Map();
+  for (const event of events) {
+    if (event.ph === 'M' && event.name === 'thread_name') names.set(`${event.pid}:${event.tid}`, event.args.name);
+    if (event.ph === 'M' && event.name === 'process_name') names.set(`${event.pid}`, event.args.name);
+  }
+  const first = Math.min(...events.filter((event) => event.ts > 0).map((event) => event.ts));
+  const long = events
+    .filter((event) => event.ph === 'X' && event.dur > 2_000_000)
+    .sort((a, b) => b.dur - a.dur)
+    .slice(0, 60);
+  const where = (event) => `${names.get(`${event.pid}`) ?? event.pid}/${names.get(`${event.pid}:${event.tid}`) ?? event.tid}`;
+  for (const event of long) {
+    console.log(
+      `DEBUG long ${((event.ts - first) / 1e6).toFixed(1)}s +${(event.dur / 1e6).toFixed(1)}s ${where(event)} ${event.cat} ${event.name} ${JSON.stringify(event.args ?? {}).slice(0, 400)}`,
+    );
+  }
+  // Begin events never ended, on any thread.
+  const open = new Map();
+  for (const event of events) {
+    const key = `${event.pid}:${event.tid}`;
+    if (event.ph === 'B') (open.get(key) ?? open.set(key, []).get(key)).push(event);
+    if (event.ph === 'E') open.get(key)?.pop();
+  }
+  for (const [key, stack] of open) {
+    for (const event of stack) {
+      console.log(`DEBUG open ${((event.ts - first) / 1e6).toFixed(1)}s ${where(event)} ${event.cat} ${event.name} ${JSON.stringify(event.args ?? {}).slice(0, 300)}`);
+    }
+  }
+}
 await step('06-structure-turned', async () => {
   const box = await page.getByTestId('note-cell-structure-canvas').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
