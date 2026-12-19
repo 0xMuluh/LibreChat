@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { TooltipAnchor } from '@librechat/client';
 import { NOTE_FRAME_LEFT } from 'librechat-data-provider';
 import { Download, MousePointerClick } from 'lucide-react';
@@ -45,7 +46,9 @@ function Figure({ page }: { page: InteractivePage }) {
         event.source === frame.current?.contentWindow &&
         Date.now() - unloading.current > UNLOAD_GRACE_MS
       ) {
-        setLeft(true);
+        // Taken down before this handler returns, so the frame is gone before the other page
+        // can answer, however busy the note is.
+        flushSync(() => setLeft(true));
       }
     };
     window.addEventListener('beforeunload', onUnload);

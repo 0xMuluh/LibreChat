@@ -1,7 +1,7 @@
 // Drives the note seeded by outputs.sh: the interactive figure's frame and the structure
 // viewer. Each step is recorded on its own, so a step that fails leaves a screenshot of the
 // page as it was and the rest still run; the script fails at the end if any step failed.
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const { chromium } = createRequire('/tmp/outputs-runner/')('playwright');
@@ -72,45 +72,6 @@ page.on('response', (response) => {
   }
 });
 
-// DEBUG (temporary): what the page does after it opens.
-const t0 = Date.now();
-const at = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
-page.on('pageerror', (error) => console.log(`DEBUG ${at()} pageerror: ${error.stack ?? error.message}`));
-page.on('framenavigated', (frame) => {
-  console.log(`DEBUG ${at()} navigated ${frame === page.mainFrame() ? 'main' : 'frame'}: ${frame.url().slice(0, 120)}`);
-});
-page.on('requestfinished', async (request) => {
-  if (request.url().startsWith(url)) {
-    const response = await request.response().catch(() => null);
-    console.log(`DEBUG ${at()} ${request.method()} ${request.url().slice(url.length, url.length + 140)} ${response?.status()}`);
-  }
-});
-page.on('requestfailed', (request) => {
-  console.log(`DEBUG ${at()} failed ${request.url().slice(0, 140)} ${request.failure()?.errorText}`);
-});
-page.on('console', (message) => {
-  if (message.type() === 'warning' || message.type() === 'log') {
-    console.log(`DEBUG ${at()} console ${message.type()}: ${message.text().slice(0, 300)}`);
-  }
-});
-page.on('dialog', (dialog) => {
-  console.log(`DEBUG ${at()} dialog ${dialog.type()}: ${dialog.message().slice(0, 200)}`);
-  dialog.dismiss().catch(() => {});
-});
-const beat = setInterval(async () => {
-  const started = Date.now();
-  const answer = await Promise.race([
-    page.evaluate(() => document.body.innerText.slice(0, 80).replace(/\s+/g, ' ')).catch((e) => `error ${e.message}`),
-    new Promise((resolve) => setTimeout(() => resolve('NO ANSWER in 4s'), 4000)),
-  ]);
-  console.log(`DEBUG ${at()} heartbeat ${Date.now() - started}ms: ${answer}`);
-}, 5000);
-await browser.startTracing(page, {
-  categories: [
-    'toplevel', 'blink', 'v8', 'gpu', 'mojom', 'ipc', 'navigation', 'loading', 'content',
-    'renderer', 'browser', 'ServiceWorker', 'devtools.timeline', 'disabled-by-default-devtools.timeline',
-  ],
-});
 await page.goto(`/c/${seed.note}`);
 await page.getByText('Diversity is higher').first().waitFor({ timeout: 60_000 });
 
@@ -262,40 +223,6 @@ await step('05-structure-viewer', async () => {
   }
 });
 
-// DEBUG (temporary): what held each thread for more than two seconds.
-{
-  const raw = await browser.stopTracing();
-  writeFileSync('screens/trace.json', raw);
-  const events = JSON.parse(raw.toString()).traceEvents ?? [];
-  const names = new Map();
-  for (const event of events) {
-    if (event.ph === 'M' && event.name === 'thread_name') names.set(`${event.pid}:${event.tid}`, event.args.name);
-    if (event.ph === 'M' && event.name === 'process_name') names.set(`${event.pid}`, event.args.name);
-  }
-  const first = events.reduce((low, event) => (event.ts > 0 && event.ts < low ? event.ts : low), Infinity);
-  const long = events
-    .filter((event) => event.ph === 'X' && event.dur > 2_000_000)
-    .sort((a, b) => b.dur - a.dur)
-    .slice(0, 60);
-  const where = (event) => `${names.get(`${event.pid}`) ?? event.pid}/${names.get(`${event.pid}:${event.tid}`) ?? event.tid}`;
-  for (const event of long) {
-    console.log(
-      `DEBUG long ${((event.ts - first) / 1e6).toFixed(1)}s +${(event.dur / 1e6).toFixed(1)}s ${where(event)} ${event.cat} ${event.name} ${JSON.stringify(event.args ?? {}).slice(0, 400)}`,
-    );
-  }
-  // Begin events never ended, on any thread.
-  const open = new Map();
-  for (const event of events) {
-    const key = `${event.pid}:${event.tid}`;
-    if (event.ph === 'B') (open.get(key) ?? open.set(key, []).get(key)).push(event);
-    if (event.ph === 'E') open.get(key)?.pop();
-  }
-  for (const [key, stack] of open) {
-    for (const event of stack) {
-      console.log(`DEBUG open ${((event.ts - first) / 1e6).toFixed(1)}s ${where(event)} ${event.cat} ${event.name} ${JSON.stringify(event.args ?? {}).slice(0, 300)}`);
-    }
-  }
-}
 await step('06-structure-turned', async () => {
   const box = await page.getByTestId('note-cell-structure-canvas').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -306,7 +233,6 @@ await step('06-structure-turned', async () => {
   await shot('06-structure-turned', page.getByTestId('note-cell-structures'));
 });
 
-clearInterval(beat);
 await step('07-note', async () => {
   await page.getByRole('button', { name: 'Cartoon' }).click();
   await shot('07-note');
