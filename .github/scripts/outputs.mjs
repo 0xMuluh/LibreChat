@@ -72,6 +72,35 @@ page.on('response', (response) => {
   }
 });
 
+// DEBUG (temporary): what the page does after it opens.
+const t0 = Date.now();
+const at = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+page.on('pageerror', (error) => console.log(`DEBUG ${at()} pageerror: ${error.stack ?? error.message}`));
+page.on('framenavigated', (frame) => {
+  console.log(`DEBUG ${at()} navigated ${frame === page.mainFrame() ? 'main' : 'frame'}: ${frame.url().slice(0, 120)}`);
+});
+page.on('requestfinished', async (request) => {
+  if (request.url().startsWith(url)) {
+    const response = await request.response().catch(() => null);
+    console.log(`DEBUG ${at()} ${request.method()} ${request.url().slice(url.length, url.length + 140)} ${response?.status()}`);
+  }
+});
+page.on('requestfailed', (request) => {
+  console.log(`DEBUG ${at()} failed ${request.url().slice(0, 140)} ${request.failure()?.errorText}`);
+});
+page.on('console', (message) => {
+  if (message.type() === 'warning' || message.type() === 'log') {
+    console.log(`DEBUG ${at()} console ${message.type()}: ${message.text().slice(0, 300)}`);
+  }
+});
+const beat = setInterval(async () => {
+  const started = Date.now();
+  const answer = await Promise.race([
+    page.evaluate(() => document.body.innerText.slice(0, 80).replace(/\s+/g, ' ')).catch((e) => `error ${e.message}`),
+    new Promise((resolve) => setTimeout(() => resolve('NO ANSWER in 4s'), 4000)),
+  ]);
+  console.log(`DEBUG ${at()} heartbeat ${Date.now() - started}ms: ${answer}`);
+}, 5000);
 await page.goto(`/c/${seed.note}`);
 await page.getByText('Diversity is higher').first().waitFor({ timeout: 60_000 });
 
@@ -233,6 +262,7 @@ await step('06-structure-turned', async () => {
   await shot('06-structure-turned', page.getByTestId('note-cell-structures'));
 });
 
+clearInterval(beat);
 await step('07-note', async () => {
   await page.getByRole('button', { name: 'Cartoon' }).click();
   await shot('07-note');
