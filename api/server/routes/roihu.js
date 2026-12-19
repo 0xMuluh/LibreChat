@@ -11,7 +11,11 @@ const db = require('~/models');
  * Session requests name their report (`?report=`, or `report` in a launch's body).
  */
 const router = express.Router();
-const handlers = createRoihuHandlers({ config: () => roihuConfig(), fetch });
+const handlers = createRoihuHandlers({
+  config: () => roihuConfig(),
+  fetch,
+  getChatProject: db.getChatProject,
+});
 // The last rendered version of each report, kept so it can be read while no session runs.
 const snapshots = createReportSnapshots({
   publishing: createReportPublishing({

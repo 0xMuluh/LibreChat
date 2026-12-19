@@ -50,6 +50,18 @@ describe('workspace identity bridge', () => {
     expect(response.headers['cache-control']).toBe('no-store');
   });
 
+  it('with one Reports container per report, signs the ticket with no shared secret', async () => {
+    process.env.OMICSBASE_REPORTS_MODE = 'containers';
+    try {
+      const response = await request(appFor(owner).app).post(`/projects/${project}/workspace`);
+      expect(response.status).toBe(200);
+      expect(() => jwt.verify(response.body.ticket, 'workspace-test-secret')).toThrow();
+      expect(jwt.decode(response.body.ticket)).toMatchObject({ project_id: project, sub: owner });
+    } finally {
+      delete process.env.OMICSBASE_REPORTS_MODE;
+    }
+  });
+
   it('signs the engine cookie with the engine secret and the ticket with the Reports one', async () => {
     process.env.OMICSBASE_ENGINE_SECRET = 'engine-test-secret';
     try {

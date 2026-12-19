@@ -397,4 +397,44 @@ describe('RoihuSessionCard', () => {
     await waitFor(() => expect(onSessionChange).toHaveBeenLastCalledWith(false));
     expect(screen.queryByTitle('com_roihu_frame_title')).not.toBeInTheDocument();
   });
+
+  it('with session containers, the bar starts the report session', async () => {
+    mockGet.mockResolvedValue({ state: 'none' });
+    mockPost.mockResolvedValue({ report: REPORT, state: 'starting', launchedAt: 1.99e9 });
+    render(<RoihuSessionCard reportId={REPORT} containers onConnectedChange={jest.fn()} />);
+    expect(await screen.findByText('com_roihu_containers_bar')).toBeInTheDocument();
+    expect(screen.queryByLabelText('com_roihu_project')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_roihu_attach_start' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'com_roihu_containers_start' }));
+    expect(mockPost).toHaveBeenCalledWith('/api/roihu/session', { report: REPORT });
+    expect(await screen.findByText('com_roihu_starting_title')).toBeInTheDocument();
+    expect(screen.getByText('com_roihu_containers_title')).toBeInTheDocument();
+  });
+
+  it('says when every session container of the server is in use', async () => {
+    mockGet.mockResolvedValue({ state: 'none' });
+    const error = 'All Reports sessions of this server are in use.';
+    mockPost.mockRejectedValue({ response: { data: { error } } });
+    render(<RoihuSessionCard reportId={REPORT} containers onConnectedChange={jest.fn()} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'com_roihu_containers_start' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(error);
+  });
+
+  it('a running session container shows no Roihu project or CSC token in its bar', async () => {
+    mockGet.mockResolvedValue({ report: REPORT, state: 'running', launchedAt: 1.99e9 });
+    mockPost.mockResolvedValue({ url: 'https://reports.example/roihu/open?c=abc' });
+    render(<RoihuSessionCard reportId={REPORT} containers onConnectedChange={jest.fn()} />);
+    await screen.findByTitle('com_roihu_frame_title');
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: 'https://reports.example',
+        data: { type: 'omicsbase:roihu-open' },
+      }),
+    );
+    expect(await screen.findByText('com_roihu_containers_bar_running')).toBeInTheDocument();
+    const details = /com_roihu_bar_launched|com_roihu_bar_details/;
+    expect(screen.queryByText(details)).not.toBeInTheDocument();
+  });
 });

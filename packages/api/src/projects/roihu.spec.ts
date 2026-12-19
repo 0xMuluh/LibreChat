@@ -1,5 +1,11 @@
 import type { PairingView, RoihuConfig } from './roihu';
-import { createRoihuClient, roihuConfig, validateLaunch, UserFacingError } from './roihu';
+import {
+  createRoihuClient,
+  createRoihuHandlers,
+  roihuConfig,
+  validateLaunch,
+  UserFacingError,
+} from './roihu';
 
 const config: RoihuConfig = {
   routerUrl: 'http://router',
@@ -13,6 +19,8 @@ const config: RoihuConfig = {
   scriptsDir: '/scripts',
   appUrl: 'https://omicsbase.example',
   addonsDisabled: '',
+  launcherUrl: '',
+  launcherSecret: '',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -40,6 +48,12 @@ function fakeWorld(
     config?: RoihuConfig;
     /** Whether a linked machine answers at once. */
     linkConnected?: boolean;
+    /** Whether every session container of the server is in use. */
+    full?: boolean;
+    /** Whether the user has as many session containers as allowed. */
+    userFull?: boolean;
+    /** Reports that are not the user's own. */
+    foreign?: string[];
   } = {},
 ) {
   const routes: Record<
@@ -173,6 +187,51 @@ function fakeWorld(
         return reply(204);
       }
     }
+    // The launcher of session containers (reports_launcher.py), which makes each one's route.
+    if (u.host === 'launcher') {
+      expect((init?.headers as Record<string, string>).Authorization).toBe(
+        'Bearer launcher-secret',
+      );
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (method === 'POST' && parts.join('/') === 'sessions') {
+        if (opts.userFull) {
+          return reply(429, { error: 'you have 3 Reports sessions open', code: 'user_full' });
+        }
+        if (opts.full) {
+          return reply(503, {
+            error: 'all 10 Reports sessions of this server are in use',
+            code: 'full',
+          });
+        }
+        if (
+          Object.values(routes).some((r) => r.user === body.user && r.meta.report === body.report)
+        ) {
+          return reply(409, { error: 'this report already has a session' });
+        }
+        const id = `r${Object.keys(routes).length + 1}`;
+        routes[id] = {
+          user: body.user,
+          expires: null,
+          meta: {
+            kind: 'container',
+            report: body.report,
+            host: `omicsbase-session-${id}`,
+            startedAt: 1,
+          },
+          connected: false,
+        };
+        return reply(201, { route: id, report: body.report });
+      }
+      if (method === 'DELETE' && parts[0] === 'sessions') {
+        const r = routes[parts[1]];
+        if (!r || r.user !== u.searchParams.get('user')) {
+          return reply(404);
+        }
+        delete routes[parts[1]];
+        return reply(204);
+      }
+      return reply(404);
+    }
     if (!tokenValid) {
       return reply(401, { message: 'invalid token' });
     }
@@ -225,18 +284,21 @@ function fakeWorld(
     return reply(404);
   }) as unknown as typeof fetch;
 
+  const foreign = new Set(opts.foreign ?? []);
   const client = createRoihuClient({
     config: () => opts.config ?? config,
     fetch: fetchFake,
     encrypt: async (v) => `enc(${v})`,
     decrypt: async (v) => v.replace(/^enc\((.*)\)$/, '$1'),
     readScript: (_dir, name) => `#!/bin/bash\n# ${name}\necho run\n`,
+    getChatProject: async (_user, report) => (foreign.has(report) ? null : { _id: report }),
   });
   return {
     client,
     routes,
     jobs,
     calls,
+    fetch: fetchFake,
     expireToken: () => {
       tokenValid = false;
     },
@@ -679,5 +741,113 @@ describe('createRoihuClient', () => {
     expect(session.body.env).toMatchObject({
       REPORTS_IMAGE: `${own}/omicsbase-reports_v1.41.0-roihu1.sif`,
     });
+  });
+});
+
+describe('session containers on a server install', () => {
+  const containers = {
+    ...config,
+    relayUrl: '',
+    relayFingerprint: '',
+    launcherUrl: 'http://launcher',
+    launcherSecret: 'launcher-secret',
+  };
+
+  it('has a launcher only in containers mode, so the mode and the launcher agree', () => {
+    const env = {
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      OMICSBASE_REPORTS_MODE: 'containers',
+      OMICSBASE_REPORTS_LAUNCHER_URL: 'http://launcher.example:18097/',
+      OMICSBASE_REPORTS_LAUNCHER_SECRET: 'launcher-secret',
+    };
+    expect(roihuConfig(env)).toMatchObject({
+      launcherUrl: 'http://launcher.example:18097',
+      launcherSecret: 'launcher-secret',
+    });
+    const fallback = roihuConfig({ ...env, OMICSBASE_REPORTS_LAUNCHER_URL: '' });
+    expect(fallback?.launcherUrl).toBe('http://reports-launcher:18097');
+    for (const mode of ['local', 'roihu', '']) {
+      const other = roihuConfig({ ...env, OMICSBASE_REPORTS_MODE: mode });
+      expect(other).toMatchObject({ launcherUrl: '', launcherSecret: '' });
+    }
+  });
+
+  it('starts sessions only for reports the user owns', async () => {
+    const w = fakeWorld({ config: containers, foreign: [R2] });
+    await expect(w.client.start('u1', R2)).rejects.toMatchObject({ status: 404 });
+    expect(w.calls).toEqual([]);
+  });
+
+  it('says when the user has as many sessions as allowed', async () => {
+    const w = fakeWorld({ config: containers, userFull: true });
+    await expect(w.client.start('u1', R1)).rejects.toMatchObject({
+      status: 429,
+      message:
+        'You have as many Reports sessions open as this server allows. Stop one to start another.',
+    });
+  });
+
+  it('starts a container per report, lists them all, and stops them by the launcher', async () => {
+    const w = fakeWorld({ config: containers });
+    expect(await w.client.start('u1', R1)).toMatchObject({ report: R1, state: 'starting' });
+    expect(await w.client.view('u1', R1)).toEqual({ report: R1, launchedAt: 1, state: 'starting' });
+    w.routes.r1.connected = true;
+    expect((await w.client.view('u1', R1)).state).toBe('running');
+    expect((await w.client.view('u1', R2)).state).toBe('none');
+    await w.client.start('u1', R2);
+    expect((await w.client.list('u1')).map((s) => s.report)).toEqual([R1, R2]);
+    expect(await w.client.view('u2', R1)).toEqual({ state: 'none' });
+    expect(await w.client.openLink('u1', R1)).toBe('https://relay/roihu/open?c=once');
+    expect(await w.client.stop('u1', R1)).toMatchObject({ report: R1, state: 'ended' });
+    expect(Object.keys(w.routes)).toEqual(['r2']);
+    expect(w.calls).toContain('DELETE /sessions/r1');
+    const roihu = w.calls.filter((call) => call.includes('/compute/') || call.includes('/status/'));
+    expect(roihu).toEqual([]);
+  });
+
+  it('refuses a second session of a report, and says when the server is full', async () => {
+    const w = fakeWorld({ config: containers });
+    await w.client.start('u1', R1);
+    await expect(w.client.start('u1', R1)).rejects.toMatchObject({ status: 409 });
+    const full = fakeWorld({ config: containers, full: true });
+    await expect(full.client.start('u1', R1)).rejects.toMatchObject({
+      status: 503,
+      message:
+        'All Reports sessions of this server are in use. Stop one of yours, or try again later.',
+    });
+  });
+
+  it('needs a launcher to start one', async () => {
+    const w = fakeWorld({ config: { ...containers, launcherUrl: '' } });
+    await expect(w.client.start('u1', R1)).rejects.toBeInstanceOf(UserFacingError);
+    expect(w.calls).toEqual([]);
+  });
+
+  it('a launch with a launcher starts a container without the Roihu form', async () => {
+    const w = fakeWorld({ config: containers });
+    const handlers = createRoihuHandlers({
+      config: () => containers,
+      fetch: w.fetch,
+      getChatProject: async () => ({}),
+    });
+    const res = {
+      statusCode: 200,
+      body: undefined as unknown,
+      setHeader: () => undefined,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body: unknown) {
+        this.body = body;
+        return this;
+      },
+    };
+    const req = { user: { id: 'u1' }, query: {}, body: { report: R1 } };
+    await handlers.launchSession(req as never, res as never);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ report: R1, state: 'starting' });
+    expect(w.calls).toEqual(['POST /sessions']);
   });
 });

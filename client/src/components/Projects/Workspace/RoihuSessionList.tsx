@@ -73,8 +73,10 @@ export default function RoihuSessionList({ reportId }: { reportId: string }) {
     return localize('com_roihu_list_shared');
   };
 
-  const stop = async (report: string) => {
-    if (!window.confirm(localize('com_roihu_stop_confirm'))) {
+  /** A Roihu job's files stay in its CSC project; a session container's stay on this server. */
+  const stop = async (report: string, roihu: boolean) => {
+    const question = roihu ? 'com_roihu_stop_confirm' : 'com_roihu_containers_stop_confirm';
+    if (!window.confirm(localize(question))) {
       return;
     }
     setStopping(report);
@@ -139,7 +141,7 @@ export default function RoihuSessionList({ reportId }: { reportId: string }) {
                     size="sm"
                     variant="outline"
                     disabled={stopping === s.report}
-                    onClick={() => stop(s.report as string)}
+                    onClick={() => stop(s.report as string, s.project != null)}
                   >
                     {localize('com_roihu_list_stop')}
                   </Button>

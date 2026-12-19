@@ -497,6 +497,10 @@ describe('GET /api/config', () => {
         process.env.OMICSBASE_REPORTS_MODE = 'local';
         expect((await request(app).get('/api/config')).body.reportsMode).toBe('local');
         expect((await request(createApp()).get('/api/config')).body.reportsMode).toBe('local');
+        process.env.OMICSBASE_REPORTS_MODE = 'containers';
+        expect((await request(app).get('/api/config')).body.reportsMode).toBe('containers');
+        process.env.OMICSBASE_REPORTS_MODE = 'other';
+        expect((await request(app).get('/api/config')).body.reportsMode).toBe('roihu');
       } finally {
         if (original === undefined) delete process.env.OMICSBASE_REPORTS_MODE;
         else process.env.OMICSBASE_REPORTS_MODE = original;

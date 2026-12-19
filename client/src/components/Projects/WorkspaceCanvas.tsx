@@ -40,6 +40,8 @@ export default function WorkspaceCanvas({
   const { data: startupConfig } = useGetStartupConfig();
   /** Reports runs in a container on this machine: there is no session to start. */
   const localReports = startupConfig?.reportsMode === 'local';
+  /** Each report runs in a container of its own on this server, started from its Workspace. */
+  const containerReports = startupConfig?.reportsMode === 'containers';
   /** The user's Reports session (on Roihu or their own computer) is running and this browser is connected to it. */
   const [roihuConnected, setRoihuConnected] = useState(false);
   /** Whether Reports goes to a session of the user's rather than this computer (null while unknown). */
@@ -405,6 +407,7 @@ export default function WorkspaceCanvas({
           key={projectId}
           reportId={projectId}
           local={localReports}
+          containers={containerReports}
           onConnectedChange={setRoihuConnected}
           onSessionChange={setOwnSession}
         />

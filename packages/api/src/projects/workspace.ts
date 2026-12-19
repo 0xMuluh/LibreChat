@@ -1,8 +1,17 @@
 import jwt from 'jsonwebtoken';
+import { randomBytes } from 'node:crypto';
 import { isValidObjectIdString } from '@librechat/data-schemas';
 import type { ChatProjectMethods } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import { workspaceURLs } from './deployment';
+
+/**
+ * With one Reports container per report (OMICSBASE_REPORTS_MODE=containers) no Reports service
+ * holds OMICSBASE_AUTH_SECRET: a session reads the report from the ticket without checking its
+ * signature, behind its own session key. The ticket is then signed with a key of this process
+ * only, so it opens nothing that checks OmicsBase's secret.
+ */
+const TICKET_KEY = randomBytes(32).toString('hex');
 
 interface WorkspaceRequest extends Request {
   user?: { id: string; _id?: { toString(): string } };
@@ -42,7 +51,8 @@ export function createWorkspaceHandler(
         ...options,
         expiresIn: '1h',
       });
-      const ticket = jwt.sign({ purpose: 'launch', project_id: projectId }, secret, {
+      const ticketKey = process.env.OMICSBASE_REPORTS_MODE === 'containers' ? TICKET_KEY : secret;
+      const ticket = jwt.sign({ purpose: 'launch', project_id: projectId }, ticketKey, {
         ...options,
         expiresIn: '2m',
       });
