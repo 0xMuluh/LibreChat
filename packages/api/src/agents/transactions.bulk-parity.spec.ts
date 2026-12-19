@@ -611,13 +611,10 @@ describe('Multi-entry batch parity', () => {
       tokenType: 'prompt',
       inputTokenCount: totalInput,
     });
-    // Cache rates also have a long-context tier for this model (above the same threshold).
-    const writeMultiplier =
-      getCacheMultiplier({ model, cacheType: 'write', inputTokenCount: totalInput }) ??
-      promptMultiplier;
-    const readMultiplier =
-      getCacheMultiplier({ model, cacheType: 'read', inputTokenCount: totalInput }) ??
-      promptMultiplier;
+    const cacheRate = (cacheType: 'write' | 'read') =>
+      getCacheMultiplier({ model, cacheType, inputTokenCount: totalInput }) ?? promptMultiplier;
+    const writeMultiplier = cacheRate('write');
+    const readMultiplier = cacheRate('read');
 
     const expectedPromptCost =
       tokenUsage.promptTokens.input * premiumPromptRate +

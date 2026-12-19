@@ -27,6 +27,7 @@ const {
   createForkLimiters,
 } = require('~/server/middleware');
 const { forkConversationWithAnchor, readForkTranscript } = require('~/server/utils/import/fork');
+const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const { checkPermission } = require('~/server/services/PermissionService');
 const { initializeClient } = require('~/server/services/Endpoints/agents');
@@ -99,6 +100,7 @@ module.exports = function sessionHandoff(readiness) {
     validateConvoAccess,
     buildEndpointOption,
     createOpenIDTokenRefresh({
+      getAccessibleMCPServers,
       createOpenIDSessionTokenProvider,
       getAgent: db.getAgentWithVersionCount,
     }),

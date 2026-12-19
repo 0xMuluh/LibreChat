@@ -5,6 +5,7 @@ import {
   readAddonRunTrigger,
   withAddonRunTrigger,
 } from './trigger';
+import { asTurn } from '~/agents/chat/turn.helper';
 
 const user = { id: 'u1' };
 
@@ -22,14 +23,14 @@ describe('readAddonRunTrigger', () => {
       event: event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' }),
     };
     const body = { agent_id: 'a1', clientRequestId: 'k1', agentTrigger: fire };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toEqual({
       mode: 'fire',
       source: { type: 'schedule', id: 's1' },
       event: { type: 'schedule.occurrence', id: 'e1' },
       deliveryId: 'k1',
     });
     const manual = { ...body, agentTrigger: { ...fire, metadata: { manual: true } } };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body: manual })).toMatchObject({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body: manual })).toMatchObject({
       source: { type: 'schedule', id: 's1' },
       manual: true,
     });
@@ -43,7 +44,7 @@ describe('readAddonRunTrigger', () => {
     const subscription = { type: 'subscription', id: 'sub1' };
     expect(
       readAddonRunTrigger({
-        _isAgentTrigger: true,
+        ...asTurn({ triggered: true }),
         user,
         body: fire('github.issues.opened', subscription),
       }),
@@ -55,14 +56,14 @@ describe('readAddonRunTrigger', () => {
     });
     expect(
       readAddonRunTrigger({
-        _isAgentTrigger: true,
+        ...asTurn({ triggered: true }),
         user,
         body: fire('subscription.manual', subscription),
       }),
     ).toMatchObject({ event: { type: 'subscription.manual' }, manual: true });
     expect(
       readAddonRunTrigger({
-        _isAgentTrigger: true,
+        ...asTurn({ triggered: true }),
         user,
         body: fire('lims.run', { type: 'remote_api_key', id: 'key1' }),
       }),
@@ -72,7 +73,7 @@ describe('readAddonRunTrigger', () => {
   it("names a delivery that acts for nobody by its event's source, such as Discord", () => {
     const ask = event('discord.ask', 'e3', { type: 'discord', id: 'd1' });
     const body = { clientRequestId: 'k3', agentTrigger: { version: 1, event: ask } };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toEqual({
       mode: 'fire',
       source: { type: 'discord', id: 'd1' },
       event: { type: 'discord.ask', id: 'e3' },
@@ -94,7 +95,7 @@ describe('readAddonRunTrigger', () => {
         },
       },
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toEqual({
       mode: 'continue',
       source: { type: 'schedule', id: 's1' },
       event: { type: 'subagent.completion', id: 'e9' },
@@ -116,7 +117,7 @@ describe('readAddonRunTrigger', () => {
       agentCompletion: { version: 1, sourceId: 'task-2' },
     };
     for (const body of [queued, started, woken]) {
-      expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toBeUndefined();
+      expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toBeUndefined();
     }
   });
 
@@ -131,7 +132,7 @@ describe('readAddonRunTrigger', () => {
         trigger: { origin: { agentId: 'a1', delivery: { key: 'k0', event: began } } },
       },
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toBeUndefined();
   });
 
   it('keeps Discord as the source of a wake-up for a task a Discord /ask run began', () => {
@@ -145,7 +146,7 @@ describe('readAddonRunTrigger', () => {
         trigger: { origin: { agentId: 'a1', delivery: { key: 'k0', event: began } } },
       },
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toMatchObject({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toMatchObject({
       mode: 'continue',
       source: { type: 'discord', id: 'd0' },
       event: { type: 'subagent.completion', id: 'e8' },
@@ -162,14 +163,14 @@ describe('readAddonRunTrigger', () => {
       },
     };
     expect(readAddonRunTrigger({ user, body })).toBeUndefined();
-    expect(readAddonRunTrigger({ _isAgentTrigger: false, user, body })).toBeUndefined();
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: false }), user, body })).toBeUndefined();
   });
 
   it('marks a trigger the server cannot read as unreadable', () => {
     const body = {
       agentTrigger: { version: 1, event: event('x', 'e', { type: 'subscription', id: ' ' }) },
     };
-    expect(readAddonRunTrigger({ _isAgentTrigger: true, user, body })).toEqual({
+    expect(readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body })).toEqual({
       mode: 'fire',
       source: { type: 'unreadable', id: '' },
       event: { type: 'unknown', id: '' },
@@ -185,7 +186,7 @@ describe('readAddonRunTrigger', () => {
       },
     };
     expect(
-      readAddonRunTrigger({ _isAgentTrigger: true, user, body, _addonRunTrigger: null }),
+      readAddonRunTrigger({ ...asTurn({ triggered: true }), user, body, _addonRunTrigger: null }),
     ).toBeUndefined();
   });
 });

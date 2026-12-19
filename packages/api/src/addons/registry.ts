@@ -374,23 +374,21 @@ export function guardConversationWrite(
 type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;
 
 /**
- * Answers 402 and returns true when an add-on refuses to start this run. Admission fails closed:
- * an admission that fails, as {@link ask} counts it (an error, no decision, or no answer in time),
- * refuses the run and is logged and audited. The run's fields default to those of a chat
- * request, whose model is that of the agent `buildEndpointOption` loaded; callers pass the
- * fields their request differs in.
+ * Asks the add-ons' run admissions in order and returns the first refusal's reason, else null.
+ * Admission fails closed: an admission that fails, as {@link ask} counts it (an error, no
+ * decision, or no answer in time), refuses the run and is logged and audited. The run's fields
+ * default to those of a chat request, whose model is that of the agent `buildEndpointOption`
+ * loaded; callers pass the fields their request differs in.
  */
-export async function refuseRun(
+export async function checkRunAdmission(
   req: ServerRequest,
-  res: Response,
   fields?: Partial<RunFields>,
-): Promise<boolean> {
+): Promise<string | null> {
   if (missingRequired.length > 0) {
-    res.status(402).json({ error: RUN_UNCHECKED });
-    return true;
+    return RUN_UNCHECKED;
   }
   if (hooks.runAdmissions.length === 0 && hooks.runAdmitted.length === 0) {
-    return false;
+    return null;
   }
   const run = {
     req,
@@ -410,16 +408,28 @@ export async function refuseRun(
       tenantId: req.user?.tenantId,
     });
     if (!decision) {
-      res.status(402).json({ error: RUN_UNCHECKED });
-      return true;
+      return RUN_UNCHECKED;
     }
     if (decision.allowed === false) {
-      res.status(402).json({ error: decision.reason || RUN_REFUSED });
-      return true;
+      return decision.reason || RUN_REFUSED;
     }
   }
   for (const { name, fn } of hooks.runAdmitted) {
     await call(name, 'spend.onAdmitted', () => fn(run));
   }
-  return false;
+  return null;
+}
+
+/** {@link checkRunAdmission} for a route: answers 402 and returns true when the run is refused. */
+export async function refuseRun(
+  req: ServerRequest,
+  res: Response,
+  fields?: Partial<RunFields>,
+): Promise<boolean> {
+  const reason = await checkRunAdmission(req, fields);
+  if (reason == null) {
+    return false;
+  }
+  res.status(402).json({ error: reason });
+  return true;
 }

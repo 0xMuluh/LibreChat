@@ -1129,7 +1129,7 @@ export function createAgentTriggerDeliveryMethods(
                 $set: { awaitTerminalHandling: true },
               }),
             },
-            { new: true, sort: { laneSequence: -1, _id: -1 } },
+            { returnDocument: 'after', sort: { laneSequence: -1, _id: -1 } },
           )
           .lean<IAgentTriggerDelivery>();
         if (batchRoot == null) {
@@ -1387,7 +1387,7 @@ export function createAgentTriggerDeliveryMethods(
             },
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('_id orderingKey batchMemberIds batchMembersSettledAt requeueCount')
       .lean<
@@ -1451,7 +1451,7 @@ export function createAgentTriggerDeliveryMethods(
               claimToken: 1,
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .lean<IAgentTriggerDelivery>();
       if (adopted == null) {
@@ -1542,7 +1542,7 @@ export function createAgentTriggerDeliveryMethods(
                 ...(next.tenantId != null && { tenantId: next.tenantId }),
               },
             },
-            { new: true, upsert: true, setDefaultsOnInsert: true },
+            { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
           )
           .lean<IAgentTriggerLaneSequence>();
       } catch (error) {
@@ -2151,7 +2151,7 @@ export function createAgentTriggerDeliveryMethods(
                   : { capabilityLeaseBy: 1, capabilityLeaseUntil: 1, capabilityClaimToken: 1 }),
               },
             },
-            { new: true, timestamps: false },
+            { returnDocument: 'after', timestamps: false },
           )
           .lean<IAgentTriggerDelivery>();
         if (claimed != null) {
@@ -2609,7 +2609,7 @@ export function createAgentTriggerDeliveryMethods(
           ],
         },
         { $inc: { attempts: 1 } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('attempts')
       .lean<Pick<IAgentTriggerDelivery, 'attempts'>>();
@@ -2688,7 +2688,7 @@ export function createAgentTriggerDeliveryMethods(
             },
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select(
         '_id orderingKey laneCleanupPendingAt batchMemberIds batchMembersSettledAt requeueCount awaitTerminalHandling handling',
@@ -2826,7 +2826,7 @@ export function createAgentTriggerDeliveryMethods(
           $unset: { 'run.checkedAt': 1, 'run.reason': 1 },
           $inc: { 'run.turn': 1 },
         },
-        { new: true, projection: { 'run.turn': 1 } },
+        { returnDocument: 'after', projection: { 'run.turn': 1 } },
       )
       .lean<Pick<IAgentTriggerDelivery, 'run'>>();
     return resumed?.run?.turn;
@@ -2998,7 +2998,7 @@ export function createAgentTriggerDeliveryMethods(
               ...(discardEmptyPlan && { backgroundToolResultBatch: 1 }),
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .select('_id orderingKey laneCleanupPendingAt')
         .lean<Pick<IAgentTriggerDelivery, '_id' | 'orderingKey' | 'laneCleanupPendingAt'>>();
@@ -3618,7 +3618,7 @@ export function createAgentTriggerDeliveryMethods(
             'backgroundToolResultBatch.releaseId': releaseId,
           },
         },
-        { new: true, timestamps: false },
+        { returnDocument: 'after', timestamps: false },
       )
       .select('status +backgroundToolResultBatch')
       .lean<Pick<IAgentTriggerDelivery, 'status' | 'backgroundToolResultBatch'>>();
@@ -4113,7 +4113,7 @@ export function createAgentTriggerDeliveryMethods(
           'backgroundToolResultBatch.releasing': { $ne: true },
         },
         { $min: { 'backgroundToolResultBatch.appliedAt': new Date() } },
-        { new: true, timestamps: false },
+        { returnDocument: 'after', timestamps: false },
       )
       .select('status +backgroundToolResultBatch')
       .lean<Pick<IAgentTriggerDelivery, 'status' | 'backgroundToolResultBatch'>>();
@@ -4188,7 +4188,7 @@ export function createAgentTriggerDeliveryMethods(
             ...(input.action == null && { 'handling.action': 1 }),
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('_id orderingKey batchMemberIds status settledAt awaitTerminalHandling handling')
       .lean<
@@ -4315,7 +4315,7 @@ export function createAgentTriggerDeliveryMethods(
             ...(!applied && { 'handling.action': 1 }),
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select(
         '_id orderingKey batchMemberIds status settledAt awaitTerminalHandling handling +actorReceipt',
@@ -4362,7 +4362,7 @@ export function createAgentTriggerDeliveryMethods(
               }),
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .select(
           '_id orderingKey batchMemberIds status settledAt awaitTerminalHandling handling +actorReceipt',
@@ -4601,7 +4601,7 @@ export function createAgentTriggerDeliveryMethods(
           actorDetachedAction: { $exists: false },
         },
         { $set: { actorDetachedAction: action } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('+actorDetachedAction')
       .lean<Pick<IAgentTriggerDelivery, 'actorDetachedAction'>>();
@@ -4667,7 +4667,7 @@ export function createAgentTriggerDeliveryMethods(
             },
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('+actorDetachedAction')
       .lean<Pick<IAgentTriggerDelivery, 'actorDetachedAction'>>();
@@ -4930,7 +4930,7 @@ export function createAgentTriggerDeliveryMethods(
           },
           $unset: { lastError: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select(
         '_id orderingKey batchMemberIds status settledAt awaitTerminalHandling handling +actorReceipt',
@@ -4977,7 +4977,7 @@ export function createAgentTriggerDeliveryMethods(
           },
           $unset: { lastError: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('_id orderingKey batchMemberIds status settledAt awaitTerminalHandling handling')
       .lean<
@@ -5256,7 +5256,7 @@ export function createAgentTriggerDeliveryMethods(
           { _id: input.id, ...ordinaryFence(input), ...receiptFence, ...filter },
           deadUpdate('dead', deferExpiry),
           {
-            new: true,
+            returnDocument: 'after',
           },
         )
         .select('_id orderingKey batchMemberIds batchMembersSettledAt requeueCount')
@@ -5666,7 +5666,7 @@ export function createAgentTriggerDeliveryMethods(
           },
           $inc: { requeueCount: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean<IAgentTriggerDelivery>();
     if (staged == null) {

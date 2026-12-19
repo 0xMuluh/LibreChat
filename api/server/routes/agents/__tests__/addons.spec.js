@@ -1,5 +1,6 @@
 const express = require('express');
 const request = require('supertest');
+const { setTurn } = require('../../../../test/helpers/turn');
 
 const mockPass = (_req, _res, next) => next();
 const mockAgentController = jest.fn((_req, res) => res.sendStatus(202));
@@ -253,7 +254,7 @@ describe('runs a trigger started', () => {
     triggered.use(express.json());
     triggered.use((req, _res, next) => {
       req.user = { id: 'user-1' };
-      req._isAgentTrigger = req.get('x-test-trigger') === '1';
+      setTurn(req, { triggered: req.get('x-test-trigger') === '1' });
       next();
     });
     triggered.use('/api/agents/chat', require('../chat'));

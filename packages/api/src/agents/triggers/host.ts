@@ -30,6 +30,7 @@ import { FIXED_SCHEDULE_DISPATCH_PATH } from '../../crypto/jwt';
 import { readRunTrigger } from '~/agents/authority/trigger';
 import { SESSION_START_SOURCE } from '../sessions/origin';
 import { fill } from '~/agents/events/placeholders';
+import { isTriggered } from '~/agents/chat/origin';
 import { dispatchAgentTrigger } from './dispatch';
 
 const DEFAULT_FIRE_TIMEOUT_MS = 30_000;
@@ -73,7 +74,7 @@ export function getRunConversationId(req: ChatRunRequest): string {
   req._runConversationId ??=
     getTrustedNewConversationId({
       isScheduledFire: isScheduleFireRequest(req),
-      isAgentTrigger: req._isAgentTrigger === true,
+      isAgentTrigger: isTriggered(req),
       newConversationId: req.body?.newConversationId as string | undefined,
     }) ??
     (typeof clientRequestId === 'string' && clientRequestId.length > 0

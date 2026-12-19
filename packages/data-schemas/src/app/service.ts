@@ -1,5 +1,6 @@
 import {
   AgentCapabilities,
+  EXHIBITS_CONFIG_KEY,
   EModelEndpoint,
   chatProjectsConfigSchema,
   notesConfigSchema,
@@ -176,6 +177,7 @@ export const AppService = async (params?: {
   const summarization = loadSummarizationConfig(config);
   const skillSync = loadSkillSyncConfig(config);
   const skillDeletion = configSchema.shape.skillDeletion.parse(config.skillDeletion);
+  const exhibits = configSchema.shape[EXHIBITS_CONFIG_KEY].parse(config[EXHIBITS_CONFIG_KEY]);
   const filteredTools = config.filteredTools;
   const includedTools = config.includedTools;
   const fileStrategy = (config.fileStrategy ?? configDefaults.fileStrategy) as
@@ -221,6 +223,7 @@ export const AppService = async (params?: {
     balance,
     skillSync,
     skillDeletion,
+    [EXHIBITS_CONFIG_KEY]: exhibits,
     webSearch,
     githubCompare: config.githubCompare,
     timeouts: config.timeouts,

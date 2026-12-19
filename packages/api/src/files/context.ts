@@ -4,8 +4,12 @@ import { FileSources, mergeFileConfig } from 'librechat-data-provider';
 import type { IMongoFile } from '@librechat/data-schemas';
 import type { TFile } from 'librechat-data-provider';
 import type { TokenCountFn } from '~/utils/text';
-import type { ServerRequest } from '~/types';
+import type { TurnCaller } from '~/agents/scope';
+import type { RequestBody } from '~/types';
 import { processTextWithTokenLimit } from '~/utils/text';
+
+/** The body may lower the configured limit on file text tokens, never raise it. */
+export type TextCaller = TurnCaller & { body?: Pick<RequestBody, 'fileTokenLimit'> };
 
 /**
  * Stand-in text for a user turn that carries attachments but no typed message.
@@ -174,6 +178,22 @@ export function isDataFileAttachment(
 }
 
 /**
+ * The file token limit for one request. A conversation may ask for less than the configured
+ * limit, never more: the configured limit is the upper bound. Without a usable value from the
+ * request, the configured limit applies.
+ */
+export function resolveFileTokenLimit(
+  requested: number | string | undefined,
+  configured: number | undefined,
+): number | undefined {
+  const value = typeof requested === 'string' && requested.trim() ? Number(requested) : requested;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return configured;
+  }
+  return configured == null ? value : Math.min(value, configured);
+}
+
+/**
  * Extracts text context from attachments and returns formatted text.
  * This handles text that was already extracted from files (OCR, transcriptions, document text, etc.)
  * as well as data files bridged directly into the R NoteKernel workspace.
@@ -193,7 +213,7 @@ export async function extractFileContext({
     llmDeliveryPath?: string;
     bytes?: number;
   })[];
-  req?: ServerRequest;
+  req?: TextCaller;
   tokenCountFn: TokenCountFn;
 }): Promise<string | undefined> {
   if (!attachments || attachments.length === 0) {
@@ -201,7 +221,10 @@ export async function extractFileContext({
   }
 
   const fileConfig = mergeFileConfig(req?.config?.fileConfig);
-  const fileTokenLimit = req?.body?.fileTokenLimit ?? fileConfig.fileTokenLimit;
+  const fileTokenLimit = resolveFileTokenLimit(
+    req?.body?.fileTokenLimit,
+    fileConfig.fileTokenLimit,
+  );
 
   if (!fileTokenLimit) {
     // If no token limit, return undefined (no processing)

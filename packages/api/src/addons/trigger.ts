@@ -4,6 +4,7 @@ import type { GenerationJobManagerClass } from '~/stream/GenerationJobManager';
 import type { ExecutionContext } from '~/agents/authority/context';
 import type { Delivery } from '~/agents/authority/trigger';
 import { createTriggerExecutionContext, restoreExecutionContext } from '~/agents/authority/context';
+import { isTriggered } from '~/agents/chat/origin';
 import { readResumeJob } from '~/schedules/resume';
 
 /**
@@ -36,7 +37,6 @@ export interface AddonRunTrigger {
 type TriggerRequest = {
   body?: unknown;
   user?: { id?: string; tenantId?: string | null } | null;
-  _isAgentTrigger?: boolean;
   apiKeyBinding?: { kind: string; id: string };
   _addonRunTrigger?: AddonRunTrigger | null;
 };
@@ -143,7 +143,7 @@ export function readAddonRunTrigger(req?: TriggerRequest): AddonRunTrigger | und
       event: { type: 'channel.message', id: runId ?? '' },
     };
   }
-  if (req?._isAgentTrigger !== true || !req.user?.id) return;
+  if (!isTriggered(req) || !req?.user?.id) return;
   try {
     const context = createTriggerExecutionContext(
       req as Parameters<typeof createTriggerExecutionContext>[0],

@@ -159,6 +159,26 @@ it.each([402, 423])(
   },
 );
 
+it.each([402, 423])(
+  "names an add-on's refusal of a Responses run with %s by its code, with the add-on's reason",
+  async (status) => {
+    const error = {
+      type: 'invalid_request',
+      message: 'Group budget spent',
+      code: 'addon_refused',
+      param: null,
+    };
+    const fetch: Fetch = async () => Response.json({ error }, { status });
+    await expect(scoped(() => transport(fetch)(record))).rejects.toMatchObject({
+      message: 'Background response admission rejected: Group budget spent',
+      code: 'addon_refused',
+      status,
+      retryable: false,
+      certainty: 'definite',
+    });
+  },
+);
+
 it('waits without spending an attempt when the owner has no free run slot', async () => {
   const fetch: Fetch = async () =>
     new Response(JSON.stringify({ error: { code: 'concurrent_runs_exceeded' } }), {
