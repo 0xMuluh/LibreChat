@@ -16,6 +16,8 @@ export default defineConfig({
     'src/auth/metadata-worker.ts',
     'src/files/documents/spreadsheet-worker.ts',
     'src/files/documents/emf-worker.ts',
+    'src/files/documents/emf-guard.ts',
+    'src/exhibit/worker.ts',
     'src/files/pdf-parser.cts',
   ],
   format: ['cjs'],

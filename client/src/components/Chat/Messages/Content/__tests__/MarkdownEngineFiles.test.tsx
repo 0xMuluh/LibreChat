@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import ReactMarkdown from 'react-markdown';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { a, img } from '../MarkdownComponents';
 
@@ -35,7 +35,7 @@ describe('plots and tables a reply links at the notes engine', () => {
     expect(screen.getByText('(plot shown under the cell above)')).toBeInTheDocument();
   });
 
-  it('keeps other links and images', () => {
+  it('keeps other links, and other images behind the consent to load them', () => {
     const container = renderMarkdown(
       '[OMA](https://microbiome.github.io/OMA/) ![x](https://example.com/x.png)',
     );
@@ -43,6 +43,8 @@ describe('plots and tables a reply links at the notes engine', () => {
       'href',
       'https://microbiome.github.io/OMA/',
     );
+    expect(container.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button'));
     expect(container.querySelector('img')).toHaveAttribute('src', 'https://example.com/x.png');
   });
 });

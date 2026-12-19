@@ -1,5 +1,6 @@
 const express = require('express');
 const request = require('supertest');
+const { setTurn } = require('../../../../test/helpers/turn');
 
 const mockPass = (_req, _res, next) => next();
 const mockAgentController = jest.fn((_req, res) => res.sendStatus(202));
@@ -30,6 +31,10 @@ jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
   createOpenIDSessionTokenProvider: jest.fn(),
 }));
 jest.mock('~/server/services/Endpoints/agents', () => ({ initializeClient: jest.fn() }));
+jest.mock('~/server/services/MCP', () => ({ getAccessibleMCPServers: jest.fn() }));
+jest.mock('~/server/services/Agents/balance', () => ({
+  admitResume: () => (_req, _res, next) => next(),
+}));
 jest.mock('~/server/services/Endpoints/agents/title', () => jest.fn());
 jest.mock('~/server/controllers/agents/request', () => mockAgentController);
 jest.mock('~/server/controllers/agents/resume', () => jest.fn());
@@ -253,7 +258,7 @@ describe('runs a trigger started', () => {
     triggered.use(express.json());
     triggered.use((req, _res, next) => {
       req.user = { id: 'user-1' };
-      req._isAgentTrigger = req.get('x-test-trigger') === '1';
+      setTurn(req, { triggered: req.get('x-test-trigger') === '1' });
       next();
     });
     triggered.use('/api/agents/chat', require('../chat'));

@@ -17,6 +17,7 @@ import {
   setAddonAuditRecorder,
   ADDON_DECISION_DEADLINE_MS,
 } from './registry';
+import { asTurn } from '~/agents/chat/turn.helper';
 import { withAddonRunTrigger } from './trigger';
 
 const request = (body: Record<string, unknown> = {}) =>
@@ -121,7 +122,7 @@ describe('write guard', () => {
     const source = { type: 'schedule', id: 's1' };
     const event = { id: 'evt_1', type: 'schedule.occurrence', occurredAt: 1, source };
     const body = { clientRequestId: 'd1', agentTrigger: { version: 1, event } };
-    const req = Object.assign(request(body), { _isAgentTrigger: true });
+    const req = Object.assign(request(body), asTurn({ triggered: true }));
 
     expect(await refuseConversationWrite(req, response(), 'c1', 'message.create')).toBe(true);
     expect(fn).toHaveBeenCalledWith(

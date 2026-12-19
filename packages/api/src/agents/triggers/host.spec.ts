@@ -13,6 +13,7 @@ import {
   EVENT_ACTOR_DETACHED_COMPLETION_TYPE,
 } from './detachedAction';
 import { createAgentTriggerEnvelope, getAgentTriggerIdempotencyKey } from './envelope';
+import { asTurn } from '~/agents/chat/turn.helper';
 
 describe('trusted new conversation reservation', () => {
   it.each([
@@ -31,10 +32,10 @@ describe('trusted new conversation reservation', () => {
 });
 
 describe('the conversation a chat run writes to', () => {
-  const chat = (body: Record<string, unknown>, extra: { _isAgentTrigger?: boolean } = {}) => ({
+  const chat = (body: Record<string, unknown>, triggered = false) => ({
     body,
     user: { id: 'user-1' },
-    ...extra,
+    ...asTurn({ triggered }),
   });
 
   it('is the requested conversation when there is one', () => {
@@ -57,7 +58,7 @@ describe('the conversation a chat run writes to', () => {
 
   it('uses the id a trigger reserved, and only for a trigger', () => {
     const body = { newConversationId: 'reserved', clientRequestId: 'submit-1' };
-    expect(getRunConversationId(chat(body, { _isAgentTrigger: true }))).toBe('reserved');
+    expect(getRunConversationId(chat(body, true))).toBe('reserved');
     expect(getRunConversationId(chat(body))).not.toBe('reserved');
   });
 });

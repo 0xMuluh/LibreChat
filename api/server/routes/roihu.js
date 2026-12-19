@@ -14,12 +14,12 @@ const router = express.Router();
 const handlers = createRoihuHandlers({
   config: () => roihuConfig(),
   fetch,
-  getChatProject: db.getChatProject,
+  getChatProject: db.getOwnedChatProject,
 });
 // The last rendered version of each report, kept so it can be read while no session runs.
 const snapshots = createReportSnapshots({
   publishing: createReportPublishing({
-    getChatProject: db.getChatProject,
+    getChatProject: db.getOwnedChatProject,
     getUserById: db.getUserById,
   }),
   config: () => (settings() ? roihuConfig() : null),

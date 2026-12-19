@@ -90,7 +90,7 @@ test('registers each file the run wrote once, as a download', () => {
     files.map(({ relativePath, mimeType, byteSize }) => [relativePath, mimeType, byteSize]),
   ).toEqual([
     ['results/summary.csv', 'text/csv', 12288],
-    ['report.pdf', 'application/octet-stream', 2048],
+    ['report.pdf', 'application/pdf', 2048],
     ['fits/model.rds', 'application/x-r-rds', 900],
     ['counts.h5ad', 'application/x-hdf5', 4096],
     ['unknown.xyz', 'application/octet-stream', 0],

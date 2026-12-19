@@ -4,7 +4,7 @@ import { useRecoilValue } from 'recoil';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
-import { BarChart3, Database, LayoutGrid, MessagesSquare } from 'lucide-react';
+import { ChartNoAxesColumn, Database, LayoutGrid, MessagesSquare, Shapes } from 'lucide-react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { AddonSidebarLink } from '~/addons/registry';
 import type { NavLink } from '~/common';
@@ -14,6 +14,7 @@ import {
   resolveConfiguredSidebarPresentation,
 } from '~/store/sidebarPresentation';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
+import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/access';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import { insightsAvailable } from '~/components/Insights/available';
 import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
@@ -65,6 +66,7 @@ export default function useUnifiedSidebarLinks() {
   const guard = useAtomValue(leaveGuardAtom);
   const { user } = useAuthContext();
   const { canUse: canUseProjects } = useProjectsAccess();
+  const { canUse: canUseLibrary } = useLibraryAccess();
   /** Selector instead of the full conversation atom: the links only depend on
    * the endpoint, so parameter edits and other conversation writes stay out. */
   const endpoint = useRecoilValue(store.conversationEndpointByIndex(0)) ?? undefined;
@@ -138,6 +140,17 @@ export default function useUnifiedSidebarLinks() {
           },
         ]
       : [conversationLink];
+    if (canUseLibrary) {
+      /** A page in either presentation: its tab and search are in the address. */
+      leading.push({
+        title: 'com_ui_exhibits',
+        label: '',
+        icon: Shapes,
+        id: 'artifacts',
+        navigates: true,
+        onClick: () => navigate(LIBRARY_PATH),
+      });
+    }
 
     /* OmicsBase: the public Examples and the built-in Datasets. */
     const discoverLinks: NavLink[] = [
@@ -171,7 +184,7 @@ export default function useUnifiedSidebarLinks() {
     const insightsLink: NavLink = {
       title: 'com_insights_navigation',
       label: '',
-      icon: BarChart3,
+      icon: ChartNoAxesColumn,
       id: 'insights',
       disabled: isInsightsAccessLoading,
       Component: Insights,
@@ -183,12 +196,13 @@ export default function useUnifiedSidebarLinks() {
     return [...leading, ...discoverLinks, ...nextLinks];
   }, [
     canUseProjects,
+    canUseLibrary,
+    navigate,
     insightsAccess?.access,
     insightsFeatureEnabled,
     isInsightsAccessLoading,
     isInsightsAccessError,
     insightsAccessError,
-    navigate,
     sideNavLinks,
     presentation,
   ]);

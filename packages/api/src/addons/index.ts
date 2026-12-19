@@ -10,6 +10,7 @@ export {
   refuseConversationDelete,
   guardBulkConversationWrite,
   guardConversationWrite,
+  checkRunAdmission,
   refuseRun,
 } from './registry';
 export {

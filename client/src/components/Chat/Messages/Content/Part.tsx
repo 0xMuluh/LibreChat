@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { isError } from '@librechat/chat';
-import { Part as ChatPart, partRenderers } from '@librechat/chat/components';
+import { clickHouseToolInfo } from '@librechat/chat/clickhouse';
+import { Part as ChatPart, extendPartRenderers, partRenderers } from '@librechat/chat/components';
 import type { StoredContentPart, TAttachment } from 'librechat-data-provider';
 import type { PartRenderers, ToolRenderer } from '@librechat/chat/components';
 import { NoteToolCall, isNoteToolCall } from '~/components/Notes/ToolCall';
@@ -44,12 +45,13 @@ const renderNoteCell: ToolRenderer = (props) => {
   );
 };
 
-/** The chat package's renderers, with OmicsBase's note cells: this app draws every part with them. */
-export const renderers: PartRenderers = {
-  ...packageRenderers,
+/** The chat package's renderers: this app draws every part with them, the tools of a ClickHouse
+ *  server with the package's card for them, and OmicsBase's note cells. */
+export const renderers: PartRenderers = extendPartRenderers({
+  matchToolInfo: clickHouseToolInfo(),
   matchTool: (toolCall) =>
     isNoteToolCall(toolCall.name ?? '') ? renderNoteCell : packageRenderers.matchTool?.(toolCall),
-};
+});
 
 type PartProps = {
   part?: StoredContentPart;

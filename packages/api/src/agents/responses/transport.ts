@@ -31,12 +31,17 @@ const expiredWorkerCredential = z.object({
   error: z.object({ code: z.literal(RESPONSE_WORKER_TOKEN_EXPIRED) }),
 });
 
-/** An add-on's refusal: 402 from run admission, 423 from the write guard. */
+/** An add-on's refusal: 402 from run admission, 423 from the write guard. A route answers with
+ *  its reason, the Responses API with an error object that carries it. */
 const addonRefusal = z.object({ error: z.string().min(1) });
+const addonRefusalMessage = z.object({ error: z.object({ message: z.string().min(1) }) });
 
 const concurrencyRefusal = z.object({
   error: z.object({ code: z.literal(CONCURRENT_RUNS_EXCEEDED) }),
 });
+
+/** A stable identifier, never text: the refusal's code reaches the response's owner. */
+const refusal = z.object({ error: z.object({ code: z.string().regex(/^[\w.-]{1,128}$/) }) });
 
 /** Waits as long as the refusal asks, so a full user does not spend the delivery's attempts. */
 function concurrencyDelayMs(response: globalThis.Response): number {
@@ -181,7 +186,7 @@ function createResponseWorkerTransport(
     }
     if (!response.ok) {
       const refused = response.status === 402 || response.status === 423;
-      const classified = response.status === 401 || response.status === 429 || refused;
+      const classified = response.status < 500;
       const body = classified ? await response.json().catch(() => null) : undefined;
       if (response.status === 429 && concurrencyRefusal.safeParse(body).success)
         throw new AgentTriggerDeliveryDeferredError(
@@ -189,10 +194,14 @@ function createResponseWorkerTransport(
           concurrencyDelayMs(response),
         );
       const expired = response.status === 401 && expiredWorkerCredential.safeParse(body).success;
-      const reason = refused ? addonRefusal.safeParse(body).data?.error : undefined;
+      const reason = refused
+        ? (addonRefusal.safeParse(body).data?.error ??
+          addonRefusalMessage.safeParse(body).data?.error.message)
+        : undefined;
       // A classified body has already been consumed; cancelling its locked reader would hide the
       // classified outcome with a stream error.
       if (!classified) await response.body?.cancel();
+      const named = refusal.safeParse(body);
       throw new AgentTriggerExecutionError(
         reason
           ? `Background response admission rejected: ${reason}`
@@ -201,7 +210,7 @@ function createResponseWorkerTransport(
           mode: 'fire',
           certainty: response.status >= 500 ? 'ambiguous' : 'definite',
           retryable: expired || response.status >= 500 || response.status === 429,
-          code: expired ? RESPONSE_WORKER_TOKEN_EXPIRED : 'response_admission_rejected',
+          code: named.success ? named.data.error.code : 'response_admission_rejected',
           status: response.status,
         },
       );

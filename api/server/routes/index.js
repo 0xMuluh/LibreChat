@@ -22,11 +22,14 @@ const roihu = require('./roihu');
 const reports = require('./reports');
 const notes = require('./notes');
 const discover = require('./discover');
+const marketplace = require('./marketplace');
 const prompts = require('./prompts');
 const schedules = require('./schedules');
 const events = require('./events');
 const ingress = require('./ingress');
 const skills = require('./skills');
+const exhibits = require('./exhibits');
+const artifactShare = require('./artifactShare');
 const balance = require('./balance');
 const actions = require('./actions');
 const apiKeys = require('./apiKeys');
@@ -93,10 +96,13 @@ module.exports = {
   reports,
   notes,
   discover,
+  marketplace,
   schedules,
   events,
   ingress,
   skills,
+  exhibits,
+  artifactShare,
   actions,
   presets,
   balance,

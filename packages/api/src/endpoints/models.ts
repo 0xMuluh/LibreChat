@@ -13,7 +13,7 @@ import {
 } from 'librechat-data-provider';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import type { TEndpoint } from 'librechat-data-provider';
-import type { IUser } from '@librechat/data-schemas';
+import type { RequestUser } from '~/types';
 import {
   processModelData,
   extractBaseURL,
@@ -95,7 +95,7 @@ export interface FetchModelsParams extends CatalogDiscoveryOptions {
   /** Optional headers for the request */
   headers?: Record<string, string> | null;
   /** Optional user object for header resolution */
-  userObject?: Partial<IUser>;
+  userObject?: Partial<RequestUser>;
   /** Skip MODEL_QUERIES cache (e.g., for user-provided keys) */
   skipCache?: boolean;
   /** Optional request timeout in milliseconds (defaults to 5000, max 300000) */
@@ -147,7 +147,7 @@ async function fetchOllamaModels(
   options: {
     headers?: Record<string, string> | null;
     ssrfAgents?: SSRFSafeAgents;
-    user?: Partial<IUser>;
+    user?: Partial<RequestUser>;
     timeout?: number;
   } = {},
 ): Promise<string[]> {
@@ -457,7 +457,7 @@ export interface GetOpenAIModelsOptions extends CatalogDiscoveryOptions {
   /** Configured custom headers forwarded to the (gateway-fronted) provider */
   headers?: Record<string, string> | null;
   /** User object for resolving header placeholders */
-  userObject?: Partial<IUser>;
+  userObject?: Partial<RequestUser>;
   /** A model list configured for the endpoint; when set, it is returned without discovery. */
   configuredModels?: string[];
 }
@@ -576,7 +576,7 @@ export async function fetchAnthropicModels(
     skipCache?: boolean;
     apiKey?: string;
     headers?: Record<string, string> | null;
-    userObject?: Partial<IUser>;
+    userObject?: Partial<RequestUser>;
   } & CatalogDiscoveryOptions = {},
   _models: string[] = [],
 ): Promise<string[]> {
@@ -630,7 +630,7 @@ export async function getAnthropicModels(
     vertexModels?: string[];
     getUserApiKey?: () => Promise<string | undefined>;
     headers?: Record<string, string> | null;
-    userObject?: Partial<IUser>;
+    userObject?: Partial<RequestUser>;
     /** A model list configured for the endpoint; when set, it is returned without discovery. */
     configuredModels?: string[];
   } & CatalogDiscoveryOptions = {},

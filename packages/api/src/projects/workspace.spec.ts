@@ -12,14 +12,14 @@ function appFor(userId: string, exists = true) {
     Object.assign(req, { user: { id: userId } });
     next();
   });
-  const getChatProject = jest.fn(async () => (exists ? { _id: project } : null));
-  const handler = createWorkspaceHandler({ getChatProject } as Parameters<
+  const getOwnedChatProject = jest.fn(async () => (exists ? { _id: project } : null));
+  const handler = createWorkspaceHandler({ getOwnedChatProject } as Parameters<
     typeof createWorkspaceHandler
   >[0]);
   app.post('/projects/:projectId/workspace', async (req, res) => {
     await handler(req as Parameters<typeof handler>[0], res);
   });
-  return { app, getChatProject };
+  return { app, getOwnedChatProject };
 }
 
 describe('workspace identity bridge', () => {
@@ -33,12 +33,12 @@ describe('workspace identity bridge', () => {
   });
 
   it('signs server-authenticated identity and project ownership, ignoring client identity', async () => {
-    const { app, getChatProject } = appFor(owner);
+    const { app, getOwnedChatProject } = appFor(owner);
     const response = await request(app)
       .post(`/projects/${project}/workspace`)
       .send({ userId: 'attacker' });
     expect(response.status).toBe(200);
-    expect(getChatProject).toHaveBeenCalledWith(owner, project);
+    expect(getOwnedChatProject).toHaveBeenCalledWith(owner, project);
     expect(
       jwt.verify(response.body.ticket, 'workspace-test-secret', {
         audience: 'omicsbase-openhands',
