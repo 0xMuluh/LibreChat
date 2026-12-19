@@ -53,6 +53,11 @@ describe('every project lookup goes through the access rule', () => {
 
   it('uses the owner-only lookup and the raw grant only where listed', () => {
     expect(using(/\bgetOwnedChatProject\b/)).toEqual([
+      // OmicsBase: a report's Workspace, Roihu sessions and publishing stay with its owner
+      'api/server/routes/projects.js',
+      'api/server/routes/reports.js',
+      'api/server/routes/roihu.js',
+      'packages/api/src/projects/workspace.ts',
       'packages/data-schemas/src/methods/chatProject.ts',
     ]);
     expect(using(/\bgetChatProjectGrant\(/)).toEqual([
