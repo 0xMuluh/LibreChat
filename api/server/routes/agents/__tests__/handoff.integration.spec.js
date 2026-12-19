@@ -566,10 +566,13 @@ it('admits one simultaneous confirmation and leaves inherited runtime behind', a
 
 describe('add-on hooks', () => {
   /** What the stand-in add-on refuses; each test sets it and the next one starts clear. */
-  const refusals = { fork: null, run: null };
-  const admission = jest.fn(() =>
-    refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
-  );
+  const refusals = { fork: null, run: null, fail: false };
+  const admission = jest.fn(() => {
+    if (refusals.fail) {
+      throw new Error('budget store unreachable');
+    }
+    return refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true };
+  });
 
   beforeAll(async () => {
     process.env.OMICSBASE_ADDONS = 'budgets';
@@ -597,6 +600,16 @@ describe('add-on hooks', () => {
   afterEach(() => {
     refusals.fork = null;
     refusals.run = null;
+    refusals.fail = false;
+  });
+
+  it('refuses the hand-off run when the admission throws, and starts no provider call', async () => {
+    const { id } = await seed();
+    refusals.fail = true;
+
+    const res = await post(path, { id, input: text }).expect(402);
+    expect(res.body.error).toMatch(/could not be checked/);
+    expect(providerRoutes).toHaveLength(0);
   });
 
   it('refuses a proposal to copy a conversation the add-on refuses', async () => {

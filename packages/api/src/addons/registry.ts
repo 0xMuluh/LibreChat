@@ -1,6 +1,6 @@
 import { logger } from '@librechat/data-schemas';
 import { Constants } from 'librechat-data-provider';
-import type { AuditLog, ITransaction } from '@librechat/data-schemas';
+import type { AuditLog, ITransaction, RecordAuditEntryInput } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
@@ -20,7 +20,9 @@ export type ConversationWriteKind =
   | 'convo.archive'
   | 'note.revise'
   | 'note.execute'
-  | 'note.delete';
+  | 'note.delete'
+  /** A tool called directly on a message (`execute_code`); its output is saved there. */
+  | 'tool.call';
 
 export type ConversationWriteGuard = (write: {
   /** Absent for the agent's own cell writes, which reach the note service without a request. */
@@ -40,6 +42,11 @@ export type RunAdmission = (run: {
   endpoint?: string;
   /** Set when a schedule, an event or a channel started the run, not a person. */
   trigger?: AddonRunTrigger;
+  /**
+   * Aborted when the core stops waiting for this admission and has refused the run, so an
+   * admission that writes skips its writes once it is aborted. Only admissions receive it.
+   */
+  signal?: AbortSignal;
 }) => AddonDecision | Promise<AddonDecision>;
 
 /** Told of each run every admission allowed, before it starts. */
@@ -71,9 +78,129 @@ export const hooks = {
 
 const WRITE_REFUSED = 'This conversation cannot be changed';
 const WRITE_UNCHECKED = 'This change could not be checked, so it was not made';
-const RUN_REFUSED = 'This run is over the spending limit';
+const RUN_REFUSED = 'This run was not allowed';
+const RUN_UNCHECKED = 'This run could not be checked, so it was not started. Try again later.';
 
-/** Runs one add-on's handler; its error is logged under the add-on's name and goes no further. */
+/** How long an admission or a write guard may take before it counts as failed. */
+export const ADDON_DECISION_DEADLINE_MS = 10_000;
+const TIMED_OUT = Symbol('timed out');
+
+type AuditRecorder = (input: RecordAuditEntryInput) => Promise<unknown>;
+
+let recordAudit: AuditRecorder | undefined;
+
+/** Where a failed admission or write guard is recorded; the loader passes `recordAuditEntry`. */
+export function setAddonAuditRecorder(recorder: AuditRecorder | undefined): void {
+  recordAudit = recorder;
+}
+
+let missingRequired: readonly string[] = [];
+
+/**
+ * The add-ons `OMICSBASE_ADDONS_REQUIRED` names that did not load. While any is missing, every
+ * run and every conversation write is refused, as if its admission or guard had failed.
+ */
+export function setMissingRequiredAddons(names: readonly string[]): void {
+  missingRequired = names;
+}
+
+type DecidingHook = 'spend.beforeRun' | 'write guard';
+
+type Asked = {
+  userId: string;
+  conversationId?: string;
+  /** What a failure refuses: `run`, or the write's kind. */
+  refused: string;
+  trigger?: AddonRunTrigger;
+  tenantId?: string;
+};
+
+/**
+ * Asks one add-on's admission or write guard. These fail closed: an error, an answer that is
+ * neither `{ allowed: true }` nor `{ allowed: false }`, or no answer within
+ * {@link ADDON_DECISION_DEADLINE_MS}, is logged and comes back as null, which the caller refuses.
+ * The audit entry is written after, so a slow audit log does not hold the refusal.
+ */
+async function ask(
+  name: string,
+  hook: DecidingHook,
+  decide: (signal: AbortSignal) => AddonDecision | Promise<AddonDecision>,
+  asked: Asked,
+): Promise<AddonDecision | null> {
+  /** Only the error's class is audited, since its text may echo a request. */
+  let error = 'no decision';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new AbortController();
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      stopped.abort();
+      resolve(TIMED_OUT);
+    }, ADDON_DECISION_DEADLINE_MS);
+  });
+  const answer = Promise.resolve().then(() => decide(stopped.signal));
+  // An answer that fails after the deadline was already refused; its error goes no further.
+  void answer.catch(() => undefined);
+  try {
+    const decision = await Promise.race([answer, deadline]);
+    if (decision === TIMED_OUT) {
+      error = 'timeout';
+      logger.error(
+        `[addons] ${name}: ${hook} gave no answer in time; the ${asked.refused} is refused`,
+      );
+    } else if (decision?.allowed === true || decision?.allowed === false) {
+      return decision;
+    } else {
+      logger.error(`[addons] ${name}: ${hook} gave no decision; the ${asked.refused} is refused`);
+    }
+  } catch (thrown) {
+    error = thrown instanceof Error ? thrown.name : 'thrown';
+    logger.error(`[addons] ${name}: ${hook} failed; the ${asked.refused} is refused`, thrown);
+  } finally {
+    clearTimeout(timer);
+  }
+  void auditHookFailure(name, hook, asked, error);
+  return null;
+}
+
+/**
+ * Records in the core audit log that an add-on's admission or write guard failed, and so refused
+ * what it was asked; `error` is the error's class, `no decision` or `timeout`. Never rejects.
+ */
+async function auditHookFailure(
+  name: string,
+  hook: DecidingHook,
+  { userId, conversationId, refused, trigger, tenantId }: Asked,
+  error: string,
+): Promise<void> {
+  if (!recordAudit) {
+    return;
+  }
+  try {
+    await recordAudit({
+      action: 'addon.failed',
+      outcome: 'denied',
+      severity: 'critical',
+      actor: { type: 'system', name: `${name} add-on` },
+      target: conversationId ? { type: 'note', id: conversationId } : { type: 'run' },
+      metadata: {
+        addon: name,
+        hook,
+        refused,
+        error,
+        userId,
+        triggerSource: trigger ? `${trigger.source.type} ${trigger.source.id}` : null,
+      },
+      ...(tenantId ? { tenantId } : {}),
+    });
+  } catch (failure) {
+    logger.error(`[addons] ${name}: the failed ${hook} could not be audited`, failure);
+  }
+}
+
+/**
+ * Runs one add-on's handler; its error is logged under the add-on's name and goes no further.
+ * Admission and the write guard do not use this: there an error refuses.
+ */
 async function call<T>(name: string, hook: string, run: () => T): Promise<Awaited<T> | undefined> {
   try {
     return await run();
@@ -119,26 +246,32 @@ export async function runAfterSignIn(signIn: Parameters<SignInHandler>[0]): Prom
 
 /**
  * Asks the add-ons' write guards in order and returns the first refusal's reason, else null. A
- * guard that throws or answers anything but `{ allowed: true }` refuses, so the guard fails closed.
+ * guard that fails, as {@link ask} counts it, refuses, so the guard fails closed.
  */
 export async function checkConversationWrite(
   asked: Parameters<ConversationWriteGuard>[0],
 ): Promise<string | null> {
+  if (missingRequired.length > 0) {
+    return WRITE_UNCHECKED;
+  }
   const trigger =
     asked.trigger ??
     (asked.req ? readAddonRunTrigger(asked.req) : undefined) ??
     currentAddonRunTrigger();
   const write = trigger ? { ...asked, trigger } : asked;
   for (const { name, fn } of hooks.writeGuards) {
-    let decision: AddonDecision;
-    try {
-      decision = await fn(write);
-    } catch (error) {
-      logger.error(`[addons] ${name}: write guard failed; the ${write.kind} is refused`, error);
+    const decision = await ask(name, 'write guard', () => fn(write), {
+      userId: write.userId,
+      conversationId: write.conversationId,
+      refused: write.kind,
+      trigger: write.trigger,
+      tenantId: write.req?.user?.tenantId,
+    });
+    if (!decision) {
       return WRITE_UNCHECKED;
     }
-    if (decision?.allowed !== true) {
-      return decision?.reason || WRITE_REFUSED;
+    if (decision.allowed === false) {
+      return decision.reason || WRITE_REFUSED;
     }
   }
   return null;
@@ -166,8 +299,8 @@ export async function refuseConversationWrite(
 
 /**
  * {@link refuseConversationWrite} for each conversation `list` names, as each of `kinds`, before
- * anything changes. `list` is called only when an add-on guards writes, so without one the write
- * reads nothing more.
+ * anything changes. `list` is called only when an add-on guards writes or a required add-on is
+ * missing, so otherwise the write reads nothing more.
  */
 async function refuseEachConversationWrite(
   req: ServerRequest,
@@ -175,7 +308,7 @@ async function refuseEachConversationWrite(
   kinds: ConversationWriteKind[],
   list: () => Promise<string[]>,
 ): Promise<boolean> {
-  if (hooks.writeGuards.length === 0) {
+  if (hooks.writeGuards.length === 0 && missingRequired.length === 0) {
     return false;
   }
   for (const conversationId of await list()) {
@@ -241,16 +374,21 @@ export function guardConversationWrite(
 type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;
 
 /**
- * Answers 402 and returns true when an add-on refuses to start this run. An admission that
- * throws is logged and skipped. The run's fields default to those of a chat request, whose
- * model is that of the agent `buildEndpointOption` loaded; callers pass the fields their
- * request differs in.
+ * Answers 402 and returns true when an add-on refuses to start this run. Admission fails closed:
+ * an admission that fails, as {@link ask} counts it (an error, no decision, or no answer in time),
+ * refuses the run and is logged and audited. The run's fields default to those of a chat
+ * request, whose model is that of the agent `buildEndpointOption` loaded; callers pass the
+ * fields their request differs in.
  */
 export async function refuseRun(
   req: ServerRequest,
   res: Response,
   fields?: Partial<RunFields>,
 ): Promise<boolean> {
+  if (missingRequired.length > 0) {
+    res.status(402).json({ error: RUN_UNCHECKED });
+    return true;
+  }
   if (hooks.runAdmissions.length === 0 && hooks.runAdmitted.length === 0) {
     return false;
   }
@@ -264,8 +402,18 @@ export async function refuseRun(
     ...fields,
   };
   for (const { name, fn } of hooks.runAdmissions) {
-    const decision = await call(name, 'spend.beforeRun', () => fn(run));
-    if (decision?.allowed === false) {
+    const decision = await ask(name, 'spend.beforeRun', (signal) => fn({ ...run, signal }), {
+      userId: run.userId,
+      conversationId: run.conversationId,
+      refused: 'run',
+      trigger: run.trigger,
+      tenantId: req.user?.tenantId,
+    });
+    if (!decision) {
+      res.status(402).json({ error: RUN_UNCHECKED });
+      return true;
+    }
+    if (decision.allowed === false) {
       res.status(402).json({ error: decision.reason || RUN_REFUSED });
       return true;
     }

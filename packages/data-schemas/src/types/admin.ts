@@ -1343,6 +1343,12 @@ export const AUDIT_ACTIONS = [
   'audit.read',
   'audit.exported',
   'audit.purged',
+  /**
+   * An add-on's run admission or write guard failed, so the core refused the run or the write
+   * (target the note, or `{ type: 'run' }` before it has one); or a required add-on did not
+   * load, so every run and write is refused (target `{ type: 'addon', id: name }`).
+   */
+  'addon.failed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -1404,6 +1410,7 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'audit.read': 'audit',
   'audit.exported': 'audit',
   'audit.purged': 'audit',
+  'addon.failed': 'extension',
 };
 
 /** Result of the audited operation. Kept first-class instead of being encoded

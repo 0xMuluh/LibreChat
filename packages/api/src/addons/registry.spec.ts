@@ -1,6 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import type { ServerRequest } from '~/types/http';
+import type { AddonDecision } from './registry';
 import {
   hooks,
   emitNoteEvent,
@@ -13,6 +14,8 @@ import {
   guardConversationWrite,
   guardBulkConversationWrite,
   refuseRun,
+  setAddonAuditRecorder,
+  ADDON_DECISION_DEADLINE_MS,
 } from './registry';
 import { withAddonRunTrigger } from './trigger';
 
@@ -36,6 +39,7 @@ afterEach(() => {
   for (const list of Object.values(hooks)) {
     list.length = 0;
   }
+  setAddonAuditRecorder(undefined);
   jest.restoreAllMocks();
 });
 
@@ -125,7 +129,9 @@ describe('write guard', () => {
     );
   });
 
-  test('a guard that throws refuses, and is logged under its name', async () => {
+  test('a guard that throws refuses, and is logged and audited under its name', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
     hooks.writeGuards.push({
       name: 'signoff',
       fn: () => {
@@ -141,9 +147,24 @@ describe('write guard', () => {
       expect.stringContaining('signoff'),
       expect.any(Error),
     );
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'addon.failed',
+        outcome: 'denied',
+        target: { type: 'note', id: 'c1' },
+        metadata: expect.objectContaining({
+          addon: 'signoff',
+          hook: 'write guard',
+          refused: 'convo.delete',
+          error: 'Error',
+        }),
+      }),
+    );
   });
 
-  test('a guard that answers no decision refuses', async () => {
+  test('a guard that answers no decision refuses, and is logged and audited', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
     hooks.writeGuards.push({
       name: 'broken',
       fn: (() => undefined) as unknown as (typeof hooks.writeGuards)[number]['fn'],
@@ -152,6 +173,26 @@ describe('write guard', () => {
 
     expect(await refuseConversationWrite(request(), res, 'c1', 'convo.fork')).toBe(true);
     expect(res.status).toHaveBeenCalledWith(423);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ hook: 'write guard', error: 'no decision' }),
+      }),
+    );
+  });
+
+  test('a refusal without a reason is a refusal, not a failure', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    hooks.writeGuards.push({
+      name: 'signoff',
+      fn: () => ({ allowed: false }) as unknown as AddonDecision,
+    });
+    const res = response();
+
+    expect(await refuseConversationWrite(request(), res, 'c1', 'message.edit')).toBe(true);
+    expect(res.json).toHaveBeenCalledWith({ error: 'This conversation cannot be changed' });
+    expect(audit).not.toHaveBeenCalled();
   });
 
   test('guards run in registration order and the first refusal wins', async () => {
@@ -315,6 +356,7 @@ describe('spend admission', () => {
       conversationId: 'c1',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
     expect(res.status).not.toHaveBeenCalled();
   });
@@ -337,6 +379,7 @@ describe('spend admission', () => {
       conversationId: 'c1',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
     expect(res.status).toHaveBeenCalledWith(402);
     expect(res.json).toHaveBeenCalledWith({ error: 'Group budget spent' });
@@ -358,6 +401,7 @@ describe('spend admission', () => {
       conversationId: 'made-for-the-run',
       model: 'gpt-4o',
       endpoint: 'agents',
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -375,21 +419,234 @@ describe('spend admission', () => {
     expect(admitted).not.toHaveBeenCalled();
   });
 
-  test('an admission that throws is logged and skipped', async () => {
+  test('an admission that throws refuses the run, and is logged and audited', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    const later = jest.fn(() => ({ allowed: true as const }));
+    const admitted = jest.fn();
+    hooks.runAdmissions.push(
+      {
+        name: 'budgets',
+        fn: async () => {
+          throw new Error('no budget store');
+        },
+      },
+      { name: 'signoff', fn: later },
+    );
+    hooks.runAdmitted.push({ name: 'audit', fn: admitted });
+    const res = response();
+
+    expect(await refuseRun(request({ conversationId: 'c1' }), res)).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({
+      error: expect.stringContaining('could not be checked'),
+    });
+    expect(later).not.toHaveBeenCalled();
+    expect(admitted).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('budgets'),
+      expect.any(Error),
+    );
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'addon.failed',
+        outcome: 'denied',
+        actor: { type: 'system', name: 'budgets add-on' },
+        target: { type: 'note', id: 'c1' },
+        metadata: expect.objectContaining({
+          addon: 'budgets',
+          hook: 'spend.beforeRun',
+          refused: 'run',
+          error: 'Error',
+          userId: 'alice',
+        }),
+      }),
+    );
+  });
+
+  test('a throwing admission refuses a triggered run, and the audit names its source', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
     hooks.runAdmissions.push({
       name: 'budgets',
-      fn: async () => {
+      fn: () => {
+        throw new TypeError('policy is undefined');
+      },
+    });
+    const trigger = {
+      mode: 'fire' as const,
+      source: { type: 'schedule', id: 's1' },
+      event: { type: 'schedule.occurrence', id: 'o1' },
+    };
+    const req = Object.assign(request(), { _addonRunTrigger: trigger });
+    const res = response();
+
+    expect(await refuseRun(req, res)).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { type: 'run' },
+        metadata: expect.objectContaining({ error: 'TypeError', triggerSource: 'schedule s1' }),
+      }),
+    );
+  });
+
+  test('an admission that gives no decision refuses the run', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: (() => undefined) as unknown as (typeof hooks.runAdmissions)[number]['fn'],
+    });
+    const res = response();
+
+    expect(await refuseRun(request(), res)).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ error: 'no decision' }),
+      }),
+    );
+  });
+
+  test('the refusal does not wait for the audit log, and a failed audit write is logged', async () => {
+    let failAudit: (error: Error) => void = () => undefined;
+    setAddonAuditRecorder(
+      () =>
+        new Promise((_resolve, reject) => {
+          failAudit = reject;
+        }),
+    );
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: () => {
         throw new Error('no budget store');
+      },
+    });
+    const res = response();
+
+    expect(await refuseRun(request(), res)).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+
+    failAudit(new Error('audit store down'));
+    await settle();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('could not be audited'),
+      expect.any(Error),
+    );
+  });
+
+  test('an admission that never answers refuses the run at the deadline, audited as timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      const audit = jest.fn(async () => undefined);
+      setAddonAuditRecorder(audit);
+      const seen: { signal?: AbortSignal } = {};
+      hooks.runAdmissions.push({
+        name: 'budgets',
+        fn: (run) => {
+          seen.signal = run.signal;
+          return new Promise<never>(() => undefined);
+        },
+      });
+      const res = response();
+
+      const refused = refuseRun(request({ conversationId: 'c1' }), res);
+      await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
+
+      expect(await refused).toBe(true);
+      // The admission is told the core stopped waiting, so it can skip its writes.
+      expect(seen.signal?.aborted).toBe(true);
+      expect(res.status).toHaveBeenCalledWith(402);
+      expect(res.json).toHaveBeenCalledWith({
+        error: expect.stringContaining('could not be checked'),
+      });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ error: 'timeout' }) }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a write guard that never answers refuses the write at the deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      hooks.writeGuards.push({ name: 'signoff', fn: () => new Promise<never>(() => undefined) });
+      const res = response();
+
+      const refused = refuseConversationWrite(request(), res, 'c1', 'tool.call');
+      await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
+
+      expect(await refused).toBe(true);
+      expect(res.status).toHaveBeenCalledWith(423);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("the audit entry carries the requester's tenant", async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: () => {
+        throw new Error('no budget store');
+      },
+    });
+    const req = Object.assign(request(), { user: { id: 'alice', tenantId: 'tenant-a' } });
+
+    expect(await refuseRun(req, response())).toBe(true);
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-a' }));
+  });
+
+  test('an admission that answers in time keeps a signal that is never aborted', async () => {
+    jest.useFakeTimers();
+    try {
+      const seen: { signal?: AbortSignal } = {};
+      hooks.runAdmissions.push({
+        name: 'budgets',
+        fn: (run) => {
+          seen.signal = run.signal;
+          return { allowed: true };
+        },
+      });
+
+      expect(await refuseRun(request(), response())).toBe(false);
+      await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
+      expect(seen.signal?.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a refusal without a reason gets a neutral message, not a budget one', async () => {
+    hooks.runAdmissions.push({
+      name: 'signoff',
+      fn: () => ({ allowed: false }) as unknown as AddonDecision,
+    });
+    const res = response();
+
+    expect(await refuseRun(request(), res)).toBe(true);
+    expect(res.json).toHaveBeenCalledWith({ error: 'This run was not allowed' });
+  });
+
+  test('onAdmitted is not an admission: one that throws is logged and the run starts', async () => {
+    const audit = jest.fn(async () => undefined);
+    setAddonAuditRecorder(audit);
+    hooks.runAdmissions.push({ name: 'budgets', fn: () => ({ allowed: true as const }) });
+    hooks.runAdmitted.push({
+      name: 'audit',
+      fn: () => {
+        throw new Error('stream closed');
       },
     });
     const res = response();
 
     expect(await refuseRun(request(), res)).toBe(false);
     expect(res.status).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('budgets'),
-      expect.any(Error),
-    );
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('audit'), expect.any(Error));
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 

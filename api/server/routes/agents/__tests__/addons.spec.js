@@ -36,15 +36,19 @@ jest.mock('~/server/controllers/agents/resume', () => jest.fn());
 jest.mock('~/models', () => ({ getFiles: jest.fn(), getRoleByName: jest.fn() }));
 
 /** What the stand-in add-on refuses; each test sets it and the next one starts clear. */
-const refusals = { write: null, run: null };
+const refusals = { write: null, run: null, fail: false, events: false };
 const guard = jest.fn(({ kind }) =>
   refusals.write && kind === 'message.create'
     ? { allowed: false, reason: refusals.write }
     : { allowed: true },
 );
-const admission = jest.fn(() =>
-  refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true },
-);
+const admission = jest.fn(() => {
+  if (refusals.fail) {
+    throw new Error('budget store unreachable');
+  }
+  return refusals.run ? { allowed: false, reason: refusals.run } : { allowed: true };
+});
+const recordAuditEntry = jest.fn();
 const noteEvents = [];
 
 let app;
@@ -57,13 +61,18 @@ beforeAll(async () => {
     getAppConfig: jest.fn(),
     models: {},
     mongoose: {},
-    recordAuditEntry: jest.fn(),
+    recordAuditEntry,
     requireJwtAuth: mockPass,
     load: () => ({
       register(ctx) {
         ctx.guards.beforeConversationWrite(guard);
         ctx.spend.beforeRun(admission);
-        ctx.notes.onEvent((event, payload) => noteEvents.push({ event, payload }));
+        ctx.notes.onEvent((event, payload) => {
+          if (refusals.events) {
+            throw new Error('event stream closed');
+          }
+          noteEvents.push({ event, payload });
+        });
       },
     }),
   });
@@ -81,6 +90,8 @@ beforeAll(async () => {
 afterEach(() => {
   refusals.write = null;
   refusals.run = null;
+  refusals.fail = false;
+  refusals.events = false;
   noteEvents.length = 0;
 });
 
@@ -135,6 +146,63 @@ describe('add-on run admission', () => {
       }),
     );
     expect(mockAgentController).not.toHaveBeenCalled();
+  });
+
+  it('refuses a chat run when the budgets admission throws, and audits it', async () => {
+    refusals.fail = true;
+
+    const res = await request(app)
+      .post('/api/agents/chat/agents')
+      .send({ conversationId: 'c1', agent_id: 'agent_1', endpoint: 'agents', text: 'Hello' })
+      .expect(402);
+
+    expect(res.body.error).toMatch(/could not be checked/);
+    expect(mockAgentController).not.toHaveBeenCalled();
+    expect(recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'addon.failed',
+        outcome: 'denied',
+        target: { type: 'note', id: 'c1' },
+        metadata: expect.objectContaining({ addon: 'budgets', hook: 'spend.beforeRun' }),
+      }),
+    );
+  });
+
+  it.each(['/fixed/dispatch', '/resume'])(
+    'refuses a run on %s when the admission throws',
+    async (route) => {
+      const ResumeController = require('~/server/controllers/agents/resume');
+      refusals.fail = true;
+
+      const res = await request(app)
+        .post(`/api/agents/chat${route}`)
+        .send({ conversationId: 'c1', agent_id: 'agent_1', endpoint: 'agents', text: 'Hello' })
+        .expect(402);
+
+      expect(res.body.error).toMatch(/could not be checked/);
+      expect(mockAgentController).not.toHaveBeenCalled();
+      expect(ResumeController).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a note event handler that throws does not stop the run', async () => {
+    const { emitNoteEvent } = require('@librechat/api');
+    refusals.events = true;
+    mockAgentController.mockImplementationOnce((_req, res) => {
+      emitNoteEvent('note.cell.created', {
+        conversationId: 'c1',
+        userId: 'user-1',
+        cellId: 'x',
+        language: 'r',
+      });
+      res.sendStatus(202);
+    });
+
+    await request(app).post('/api/agents/chat').send({ text: 'Hello' }).expect(202);
+
+    expect(mockAgentController).toHaveBeenCalledTimes(1);
+    expect(noteEvents).toHaveLength(0);
+    expect(recordAuditEntry).not.toHaveBeenCalled();
   });
 
   it('lets an admitted chat run start', async () => {
