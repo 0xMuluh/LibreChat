@@ -109,7 +109,10 @@ export async function admitRemoteAgentRun(
   }
 
   await helpers.assertAgentModelAllowed({ agent, getEndpointModels });
-  const refusedRun = await services.refuseRun?.({ conversationId, model: agent.model ?? undefined });
+  const refusedRun = await services.refuseRun?.({
+    conversationId,
+    model: agent.model ?? undefined,
+  });
   if (refusedRun != null) {
     return { ok: false, error: { code: 'addon_refused', status: 402, message: refusedRun } };
   }
