@@ -26,7 +26,7 @@ export interface ServedFile {
 }
 
 export interface ServedVersion<File extends ServedFile = ServedFile> {
-  /** Documents and diagrams are shown by our reader page, everything else is a page itself. */
+  /** Documents and Mermaid diagrams are shown by our reader page; SVGs and the rest are pages. */
   kind: 'html' | 'react' | 'document' | 'diagram';
   entry: string;
   files: readonly File[];
