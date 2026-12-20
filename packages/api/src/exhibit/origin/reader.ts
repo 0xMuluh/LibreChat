@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 
 const ENTRY = 'src/exhibit/reader/main.tsx';
 
-/** The built page that shows documents and diagrams, see `client/vite.exhibit.config.ts`. */
+/** The built page for documents and Mermaid diagrams, see `client/vite.exhibit.config.ts`. */
 export interface ReaderBundle {
   entry: string;
   styles: string[];
