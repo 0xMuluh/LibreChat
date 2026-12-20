@@ -170,7 +170,9 @@ export function createOriginHandler<File extends ServedFile = ServedFile>(
     }
 
     const entryUrl = contentUrl + version.entry.split('/').map(encodeURIComponent).join('/');
-    const isRead = version.kind === 'document' || version.kind === 'diagram';
+    /** An SVG diagram is a picture, not Mermaid text: shown as a page, as while it is written. */
+    const isPicture = contentTypeOf(version.entry).startsWith('image/svg+xml');
+    const isRead = version.kind === 'document' || (version.kind === 'diagram' && !isPicture);
     const shimUrl = `${base}${PREFIX}${shim.name}`;
     if (page === 'view') {
       const scriptUrl = `${base}${PREFIX}${view.name}`;

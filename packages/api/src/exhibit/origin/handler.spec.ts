@@ -160,6 +160,8 @@ describe('createOriginHandler', () => {
     ['html', 'index.html', false],
     ['html', 'drawing.svg', true],
     ['document', 'report.md', false],
+    ['diagram', 'flow.mmd', false],
+    ['diagram', 'design.svg', true],
   ] as const)('marks a %s with entry %s as unable to report: %s', async (kind, entry, isPlain) => {
     const loadVersion = async () => ({ kind, entry, files: [] });
     const { app, path } = setup({ loadVersion });
@@ -306,6 +308,18 @@ describe('createOriginHandler', () => {
       expect(policy).toContain("default-src 'none'");
       expect(policy).toContain('sandbox allow-scripts allow-forms;');
       expect(policy).toContain(`connect-src ${base}${path('files/')};`);
+    });
+
+    it('shows an SVG diagram as a picture, not in the reader', async () => {
+      const loadVersion = async () => ({
+        kind: 'diagram' as const,
+        entry: 'design.svg',
+        files: [{ path: 'design.svg', sha256: 'hash' }],
+      });
+      const { app, path } = setup({ loadVersion });
+      const view = await get(app, path('view'));
+      expect(view.text).toContain(`data-src="https://${HOST}${path('files/design.svg')}"`);
+      expect((await get(app, path('reader'))).status).toBe(404);
     });
 
     it('has no reader for a page, and none in a tab', async () => {
