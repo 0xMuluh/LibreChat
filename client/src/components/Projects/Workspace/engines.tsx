@@ -1,11 +1,12 @@
 import React from 'react';
-import { Pi, Terminal } from 'lucide-react';
+import { Orbit, Pi, Terminal } from 'lucide-react';
 import { GPTIcon, AnthropicIcon, GeminiIcon } from '@librechat/client';
 import { AgentEngineOption } from './types';
 
 type IconProps = { size?: number; className?: string };
 const PiIcon = (props: IconProps) => <Pi {...props} />;
 const OpenCodeIcon = (props: IconProps) => <Terminal {...props} />;
+const AntigravityIcon = (props: IconProps) => <Orbit {...props} />;
 
 export const OpenHandsIcon = ({
   size = 16,
@@ -69,6 +70,12 @@ export const AGENT_ENGINES: AgentEngineOption[] = [
     name: 'Gemini CLI',
     provider: 'Google ACP',
     icon: GeminiIcon,
+  },
+  {
+    key: 'antigravity',
+    name: 'Antigravity',
+    provider: 'Google ACP',
+    icon: AntigravityIcon,
   },
   {
     key: 'pi',
