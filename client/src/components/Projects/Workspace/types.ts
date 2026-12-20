@@ -8,6 +8,7 @@ export type AgentEngineKey =
   | 'codex'
   | 'claude-code'
   | 'gemini-cli'
+  | 'antigravity'
   | 'pi'
   | 'opencode';
 
