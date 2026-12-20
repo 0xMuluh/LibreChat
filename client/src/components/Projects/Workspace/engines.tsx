@@ -79,7 +79,7 @@ export const AGENT_ENGINES: AgentEngineOption[] = [
   {
     key: 'opencode',
     name: 'OpenCode',
-    provider: 'OpenRouter ACP',
+    provider: 'OpenCode ACP',
     icon: OpenCodeIcon,
   },
 ];
