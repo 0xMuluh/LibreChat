@@ -138,6 +138,11 @@ const {
   recordAuditEntry,
   purgeAuditLogEntries,
   holdConversationRetention,
+  getMultiplier,
+  getCacheMultiplier,
+  bulkInsertTransactions,
+  updateBalance,
+  invalidatePrincipalMemberships,
   sweepOrphanedPreviews,
 } = require('~/models');
 const { checkMigrations } = require('./services/start/migration');
@@ -867,6 +872,11 @@ if (cluster.isMaster) {
       requireJwtAuth,
       readArtifact: noteCells.readArtifact,
       holdConversationRetention,
+      getMultiplier,
+      getCacheMultiplier,
+      bulkInsertTransactions,
+      updateBalance,
+      invalidatePrincipalMemberships,
       load: require,
     });
 

@@ -116,6 +116,11 @@ const {
   recordAuditEntry,
   purgeAuditLogEntries,
   holdConversationRetention,
+  getMultiplier,
+  getCacheMultiplier,
+  bulkInsertTransactions,
+  updateBalance,
+  invalidatePrincipalMemberships,
 } = require('~/models');
 const initializeOAuthReconnectManager = require('./services/initializeOAuthReconnectManager');
 const { capabilityContextMiddleware } = require('./middleware/roles/capabilities');
@@ -680,6 +685,11 @@ const startServer = async () => {
     requireJwtAuth,
     readArtifact: noteCells.readArtifact,
     holdConversationRetention,
+    getMultiplier,
+    getCacheMultiplier,
+    bulkInsertTransactions,
+    updateBalance,
+    invalidatePrincipalMemberships,
     load: require,
   });
 

@@ -34,6 +34,11 @@ function core(addons: Record<string, unknown>, overrides: Partial<AddonCore> = {
     requireJwtAuth,
     readArtifact: jest.fn(),
     holdConversationRetention: jest.fn(),
+    getMultiplier: jest.fn(() => 2),
+    getCacheMultiplier: jest.fn(() => 1),
+    bulkInsertTransactions: jest.fn(),
+    updateBalance: jest.fn(async () => ({})),
+    invalidatePrincipalMemberships: jest.fn(),
     load: jest.fn((name: string) => {
       if (!(name in addons)) {
         throw new Error(`Cannot find module '${name}'`);
@@ -363,6 +368,59 @@ test('notes.holdRetention holds as is and releases with the owner config', async
     expect.objectContaining({ userId: 'u1', role: 'USER', tenantId: 't1' }),
   );
   expect(server.holdConversationRetention).toHaveBeenLastCalledWith('c1', false, interfaceConfig);
+});
+
+test('spend.recordUsage prices, writes and debits with the methods of the core', async () => {
+  process.env.OMICSBASE_ADDONS = 'budgets';
+  let ctx: AddonContext | undefined;
+  const User = {
+    findById: jest.fn(() => found({ role: 'USER', tenantId: 't1', idOnTheSource: 'ext-1' })),
+  };
+  const server = core(
+    { budgets: { register: (c: AddonContext) => void (ctx = c) } },
+    {
+      models: { User } as unknown as AddonCore['models'],
+      getAppConfig: jest.fn(async () => ({ balance: { enabled: true } }) as never),
+    },
+  );
+  await loadAddons(server);
+
+  await ctx!.spend.recordUsage({
+    userId: 'u1',
+    conversationId: 'c1',
+    model: 'gpt-5.6',
+    endpoint: 'openAI',
+    usage: { input: 10, write: 0, read: 5, output: 3 },
+    context: 'reports',
+  });
+
+  expect(User.findById).toHaveBeenCalledWith('u1');
+  expect(server.getAppConfig).toHaveBeenCalledWith({
+    userId: 'u1',
+    role: 'USER',
+    tenantId: 't1',
+    idOnTheSource: 'ext-1',
+  });
+  expect(server.bulkInsertTransactions).toHaveBeenCalledWith([
+    expect.objectContaining({ user: 'u1', tokenType: 'prompt', tokenValue: -25 }),
+    expect.objectContaining({ user: 'u1', tokenType: 'completion', tokenValue: -6 }),
+  ]);
+  expect(server.updateBalance).toHaveBeenCalledWith({
+    user: 'u1',
+    incrementValue: -31,
+    balanceConfig: expect.objectContaining({ enabled: true }),
+  });
+});
+
+test('groups.membersChanged drops the cached groups of the members', async () => {
+  process.env.OMICSBASE_ADDONS = 'scim';
+  let ctx: AddonContext | undefined;
+  const server = core({ scim: { register: (c: AddonContext) => void (ctx = c) } });
+  await loadAddons(server);
+
+  await ctx!.groups.membersChanged(['m1', 'm2']);
+
+  expect(server.invalidatePrincipalMemberships).toHaveBeenCalledWith(['m1', 'm2']);
 });
 
 describe('OMICSBASE_ADDONS_REQUIRED', () => {

@@ -317,6 +317,27 @@ describe('Startup readiness wiring', () => {
     }
   });
 
+  it('hands the add-ons what they record usage and drop cached groups with in both server entries', () => {
+    const experimental = fs.readFileSync(path.join(__dirname, 'experimental.js'), 'utf8');
+    const methods = [
+      'getMultiplier',
+      'getCacheMultiplier',
+      'bulkInsertTransactions',
+      'updateBalance',
+      'invalidatePrincipalMemberships',
+    ];
+
+    for (const [name, contents] of [
+      ['index.js', source],
+      ['experimental.js', experimental],
+    ]) {
+      const start = contents.indexOf('await loadAddons({');
+      const handed = contents.slice(start, contents.indexOf('});', start));
+      const missing = methods.filter((method) => !handed.includes(` ${method},`));
+      expect([name, missing]).toEqual([name, []]);
+    }
+  });
+
   it('mounts the chat-start readiness gate before agent routes', () => {
     const readinessGateIndex = source.indexOf(
       "app.use('/api/agents/chat', rejectChatStartsUntilReady);",
