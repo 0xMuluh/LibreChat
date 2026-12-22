@@ -30,22 +30,22 @@ import type { CollectedMetadataEntry } from './activityLabels/host';
 import type { UsageMetadata } from '~/stream/interfaces/IJobStore';
 import type { EndpointTokenConfig } from '~/types/tokens';
 import {
+  prepareStructuredTokenSpend,
+  bulkWriteTransactions,
+  prepareTokenSpend,
+  attachImpacts,
+} from './transactions';
+import {
   getTokenConfigKey,
   toBillingTokenConfig,
   toFreeTokenConfig,
 } from '~/endpoints/custom/initialize';
-import {
-  prepareStructuredTokenSpend,
-  bulkWriteTransactions,
-  prepareTokenSpend,
-} from './transactions';
 import { collectDetachedSubagentUsage } from './subagentTaskContext';
 import { mapCollectedMetadataToUsage } from './activityLabels/host';
 import Tokenizer, { type EncodingName } from '~/utils/tokenizer';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { getSafeErrorMetadata } from '~/utils/errors';
 import { countRetainedToolTokens } from './client';
-import { estimateImpacts } from './impacts';
 
 type SpendTokensFn = (txData: TxMetadata, tokenUsage: TokenUsage) => Promise<unknown>;
 type SpendStructuredTokensFn = (
@@ -1312,29 +1312,6 @@ export interface RecordUsageParams {
 export interface RecordUsageResult {
   input_tokens: number;
   output_tokens: number;
-}
-
-/**
- * Attaches the energy estimate of one model call to its completion transaction.
- * A model without an estimate is marked `unmapped` so totals can report that
- * they are partial. A failure stores nothing and never reaches billing.
- */
-function attachImpacts(
-  entries: PreparedEntry[],
-  call: { model?: string; outputTokens: number; latencySeconds?: number },
-): void {
-  const completion = entries.find((entry) => entry.doc.tokenType === 'completion');
-  if (completion == null || call.outputTokens <= 0) {
-    return;
-  }
-  try {
-    completion.doc.impacts = estimateImpacts(call) ?? { unmapped: true };
-  } catch (err) {
-    logger.warn(
-      '[packages/api #recordCollectedUsage] Error estimating impacts',
-      getSafeErrorMetadata(err),
-    );
-  }
 }
 
 export interface DetachedSubagentUsageRecorderParams {

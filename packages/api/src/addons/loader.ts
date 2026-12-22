@@ -2,7 +2,7 @@ import path from 'node:path';
 import { Router } from 'express';
 import { logger, enableRetentionHolds, registerExtensionCapability } from '@librechat/data-schemas';
 import type {
-  AppConfig,
+  AllMethods,
   AuditLogMethods,
   ExtensionAuditAction,
   ExtensionCapability,
@@ -10,22 +10,22 @@ import type {
   RetentionHoldMethods,
 } from '@librechat/data-schemas';
 import type { Express, RequestHandler } from 'express';
-import type { GetAppConfigOptions } from '~/app/service';
+import type { UsageCore, UsageEntry } from './usage';
 import type { NoteService } from '~/notes/service';
 import { hooks, setAddonAuditRecorder, setMissingRequiredAddons } from './registry';
 import { getAppConfigOptionsFromUser } from '~/app/service';
+import { recordUsage } from './usage';
 
 /** What the server hands to the loader. */
-export interface AddonCore {
+export interface AddonCore extends UsageCore {
   app: Express;
-  getAppConfig: (options?: GetAppConfigOptions) => Promise<AppConfig | undefined>;
-  models: typeof import('mongoose').models;
   mongoose: typeof import('mongoose');
   recordAuditEntry: (input: RecordAuditEntryInput) => Promise<unknown>;
   purgeAuditLogEntries: AuditLogMethods['purgeAuditLogEntries'];
   requireJwtAuth: RequestHandler;
   readArtifact: NoteService['readArtifact'];
   holdConversationRetention: RetentionHoldMethods['holdConversationRetention'];
+  invalidatePrincipalMemberships: AllMethods['invalidatePrincipalMemberships'];
   /** Resolves an add-on's specifier; the server passes its own `require`. */
   load: (specifier: string) => unknown;
 }
@@ -76,7 +76,9 @@ export interface AddonContext {
     beforeRun: Register<'runAdmissions'>;
     onAdmitted: Register<'runAdmitted'>;
     afterTransaction: Register<'transactionListeners'>;
+    recordUsage: (entry: UsageEntry) => Promise<void>;
   };
+  groups: { membersChanged: (memberIds: string[]) => Promise<void> };
   audit: {
     record(
       entry: Omit<RecordAuditEntryInput, 'action' | 'category'> & { action: string },
@@ -147,6 +149,11 @@ export function createAddonContext(
       beforeRun: hook('runAdmissions'),
       onAdmitted: hook('runAdmitted'),
       afterTransaction: hook('transactionListeners'),
+      recordUsage: (entry: UsageEntry) => recordUsage(core, entry),
+    },
+    groups: {
+      /** Drops the cached groups of members whose groups the add-on changed itself. */
+      membersChanged: (memberIds: string[]) => core.invalidatePrincipalMemberships(memberIds),
     },
     audit: {
       async record(entry: Omit<RecordAuditEntryInput, 'action' | 'category'> & { action: string }) {

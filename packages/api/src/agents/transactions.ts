@@ -1,7 +1,9 @@
-import { CANCEL_RATE } from '@librechat/data-schemas';
+import { logger, CANCEL_RATE } from '@librechat/data-schemas';
 import type { TCustomConfig, TTransactionsConfig } from 'librechat-data-provider';
 import type { TransactionData } from '@librechat/data-schemas';
 import type { EndpointTokenConfig } from '~/types/tokens';
+import { getSafeErrorMetadata } from '~/utils/errors';
+import { estimateImpacts } from './impacts';
 
 type TokenType = 'prompt' | 'completion';
 
@@ -377,6 +379,29 @@ export function prepareStructuredTokenSpend(
   }
 
   return results;
+}
+
+/**
+ * Attaches the energy estimate of one model call to its completion transaction.
+ * A model without an estimate is marked `unmapped` so totals can report that
+ * they are partial. A failure stores nothing and never reaches billing.
+ */
+export function attachImpacts(
+  entries: PreparedEntry[],
+  call: { model?: string; outputTokens: number; latencySeconds?: number },
+): void {
+  const completion = entries.find((entry) => entry.doc.tokenType === 'completion');
+  if (completion == null || call.outputTokens <= 0) {
+    return;
+  }
+  try {
+    completion.doc.impacts = estimateImpacts(call) ?? { unmapped: true };
+  } catch (err) {
+    logger.warn(
+      '[packages/api #attachImpacts] Error estimating impacts',
+      getSafeErrorMetadata(err),
+    );
+  }
 }
 
 export async function bulkWriteTransactions(
