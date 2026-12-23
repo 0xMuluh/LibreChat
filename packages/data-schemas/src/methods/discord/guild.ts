@@ -5,7 +5,7 @@ import { createApplicationModel } from '~/models/discord/application';
 import { createDiscordApplicationStorage } from './application';
 import { createChannelIndexGate } from '../channelIndexes';
 import { createGuildModel } from '~/models/discord/guild';
-import { active, tenant } from './authority';
+import { active, present, tenant } from './authority';
 
 interface Installation {
   applicationId: string;
@@ -87,7 +87,7 @@ export function createDiscordGuildStorage(db: typeof import('mongoose')) {
         })
         .read('primary')
         .lean();
-      return row && (await active(db, row.createdBy, row.tenantId)) ? view(row) : null;
+      return row && (await present(db, row.createdBy, row.tenantId)) ? view(row) : null;
     },
     async identify(installationId: string): Promise<Guild | null> {
       z.uuid().parse(installationId);
@@ -97,7 +97,7 @@ export function createDiscordGuildStorage(db: typeof import('mongoose')) {
         .lean();
       if (!row) return null;
       const app = await apps.read(row.applicationId);
-      return app?.generation === row.generation && (await active(db, row.createdBy, row.tenantId))
+      return app?.generation === row.generation && (await present(db, row.createdBy, row.tenantId))
         ? view(row)
         : null;
     },
@@ -123,7 +123,7 @@ export function createDiscordGuildStorage(db: typeof import('mongoose')) {
       };
       let row = await guilds.findOne(key).read('primary').lean();
       if (row?.state === 'active' && row.revision === command.operationId) {
-        return (await active(db, row.createdBy, tenantId))
+        return (await present(db, row.createdBy, tenantId))
           ? { ok: true, guild: view(row) }
           : { ok: false, code: 'owner_unavailable' };
       }
@@ -188,7 +188,7 @@ export function createDiscordGuildStorage(db: typeof import('mongoose')) {
             pendingUntil: { $exists: false },
           })
           .read('primary'),
-        active(db, row.createdBy, tenantId),
+        present(db, row.createdBy, tenantId),
       ]);
       if (!grant || !installer) {
         if (pending) {

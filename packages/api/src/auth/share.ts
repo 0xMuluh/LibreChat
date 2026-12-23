@@ -19,6 +19,7 @@ type ShareUser = Pick<
   | 'twoFactorEnabled'
   | 'twoFactorEnrolledAt'
   | 'credentialsChangedAt'
+  | 'deactivatedAt'
 >;
 type ShareRequest = Request & {
   user?: ShareUser;

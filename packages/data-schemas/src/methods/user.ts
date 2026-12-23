@@ -16,6 +16,7 @@ import type {
   CreateUserIfAbsentResult,
 } from '~/types';
 import type { TwoFactorEnrollmentGuard, TwoFactorEnrollmentUpdate } from '~/types';
+import type { AccountState } from '~/utils/account';
 import type { CacheStore } from '~/types';
 import {
   scoreSearchMatch,
@@ -27,6 +28,7 @@ import {
   eraseChannelPersistenceForUser,
   resolveChannelErasureConfig,
 } from '~/methods/channelErasure';
+import { accountState, activeAccountFilter, presentAccountFilter } from '~/utils/account';
 import { adjustAgentFavoriteCounts, favoritedAgentIds } from '~/utils/favorites';
 import { closeResponseScopes, eraseResponseRecords } from './responseScope';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
@@ -216,10 +218,13 @@ export function createUserMethods(
     attemptId?: string,
   ) => Promise<boolean>;
   isAgentTriggerPrincipalActive: (userId: string) => Promise<boolean>;
+  getAccountState: (userId: string) => Promise<AccountState>;
+  findDeactivatedUserIds: (userIds: readonly string[]) => Promise<Set<string>>;
   fenceSubagentAdmission: (userId: string, token: string, fencedUntil: Date) => Promise<void>;
   renewSubagentAdmission: (userId: string, token: string, fencedUntil: Date) => Promise<boolean>;
   releaseSubagentAdmission: (userId: string, token: string) => Promise<void>;
   isSubagentOwnerAdmissible: (userId: string) => Promise<boolean>;
+  isSubagentOwnerPresent: (userId: string) => Promise<boolean>;
   deleteUserById: (
     userId: string,
     fence?: { startedAt: Date; attemptId: string },
@@ -608,6 +613,8 @@ export function createUserMethods(
         _id: userId,
         twoFactorEnabled: { $ne: true },
         provider: { $in: TWO_FACTOR_ENROLLMENT_PROVIDERS },
+        /** The later steps carry a nonce and no date, so nothing else stops a switched-off account. */
+        deactivatedAt: null,
         ...guard,
       },
       { $set: updateData, $unset: { expiresAt: '' } },
@@ -918,10 +925,22 @@ export function createUserMethods(
 
   async function isAgentTriggerPrincipalActive(userId: string): Promise<boolean> {
     const User = mongoose.models.User;
-    return (
-      (await User.exists({ _id: userId, agentTriggerDeletionStartedAt: { $exists: false } })) !=
-      null
-    );
+    return (await User.exists({ _id: userId, ...activeAccountFilter() })) != null;
+  }
+
+  /** Why nothing may run as an account, for callers that treat deletion and switching off apart. */
+  async function getAccountState(userId: string): Promise<AccountState> {
+    return accountState(await getUserById(userId, 'agentTriggerDeletionStartedAt deactivatedAt'));
+  }
+
+  /** The accounts among these that are switched off. */
+  async function findDeactivatedUserIds(userIds: readonly string[]): Promise<Set<string>> {
+    const User = mongoose.models.User as mongoose.Model<IUser>;
+    const users = await User.find(
+      { _id: { $in: userIds }, deactivatedAt: { $ne: null } },
+      '_id',
+    ).lean<Array<Pick<IUser, '_id'>>>();
+    return new Set(users.map(({ _id }) => String(_id)));
   }
 
   /**
@@ -1007,16 +1026,21 @@ export function createUserMethods(
     }
   }
 
-  /** True while this owner may admit a new child: no account deletion, no live fence. */
+  /** Matches an owner whose children no bulk conversation deletion is draining. */
+  const unfenced = () => ({
+    subagentAdmissionFences: { $not: { $elemMatch: { expiresAt: { $gt: new Date() } } } },
+  });
+
+  /** True while this owner may admit a new child: an account in use, no live fence. */
   async function isSubagentOwnerAdmissible(userId: string): Promise<boolean> {
     const User = mongoose.models.User;
-    return (
-      (await User.exists({
-        _id: userId,
-        agentTriggerDeletionStartedAt: { $exists: false },
-        subagentAdmissionFences: { $not: { $elemMatch: { expiresAt: { $gt: new Date() } } } },
-      })) != null
-    );
+    return (await User.exists({ _id: userId, ...activeAccountFilter(), ...unfenced() })) != null;
+  }
+
+  /** True while a child of this owner may write how it ended: a switched-off owner keeps it. */
+  async function isSubagentOwnerPresent(userId: string): Promise<boolean> {
+    const User = mongoose.models.User;
+    return (await User.exists({ _id: userId, ...presentAccountFilter(), ...unfenced() })) != null;
   }
 
   /**
@@ -1301,10 +1325,13 @@ export function createUserMethods(
     isAgentTriggerUserDeletionOwner,
     cancelAgentTriggerUserDeletion,
     isAgentTriggerPrincipalActive,
+    getAccountState,
+    findDeactivatedUserIds,
     fenceSubagentAdmission,
     renewSubagentAdmission,
     releaseSubagentAdmission,
     isSubagentOwnerAdmissible,
+    isSubagentOwnerPresent,
     deleteUserById,
     updateUserPlugins,
     toggleUserMemories,

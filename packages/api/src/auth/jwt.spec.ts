@@ -77,7 +77,7 @@ describe('loadJwtUser', () => {
     expect(fullReads(deps.getUserById)).toBe(1);
     expect(deps.getUserById).toHaveBeenLastCalledWith('user-1', AUTH_USER_FRESHNESS_PROJECTION);
     expect(second.user).toMatchObject({ _id: 'user-1', role: 'USER' });
-    expect(second.deleting).toBe(false);
+    expect(second.inactive).toBe(false);
     /** The reverse index lets every user mutation evict this entry. */
     expect(store.values.get(buildAuthUserDocReverseIndexKey('user-1'))).toHaveLength(1);
   });
@@ -104,12 +104,12 @@ describe('loadJwtUser', () => {
 
     db.stored = makeUser({ agentTriggerDeletionStartedAt: new Date('2026-10-01T00:00:00.000Z') });
     const fenced = await loadJwtUser('user-1', deps);
-    expect(fenced.deleting).toBe(true);
+    expect(fenced.inactive).toBe(true);
 
     db.stored = null;
     const removed = await loadJwtUser('user-1', deps);
     expect(removed.user).toBeNull();
-    expect(removed.deleting).toBe(false);
+    expect(removed.inactive).toBe(false);
   });
 
   it('never caches a fenced user', async () => {
@@ -120,7 +120,7 @@ describe('loadJwtUser', () => {
     const lookup = await loadJwtUser('user-1', deps);
     await lookup.remember(false);
 
-    expect(lookup.deleting).toBe(true);
+    expect(lookup.inactive).toBe(true);
     expect(store.set).not.toHaveBeenCalled();
   });
 

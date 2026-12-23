@@ -553,13 +553,13 @@ export class JobPredecessorMismatchError extends Error {
   }
 }
 
-/** Thrown by `createJob` when the owner's account deletion began before the job could be admitted. */
+/** Thrown by `createJob` when the owner's account is being deleted or is switched off. */
 export class GenerationAdmissionDeniedError extends Error {
   readonly code = 'ACCOUNT_DELETION_IN_PROGRESS';
   readonly status = 409;
 
   constructor() {
-    super('Account deletion is in progress');
+    super('This account is not available');
     this.name = 'GenerationAdmissionDeniedError';
   }
 }

@@ -168,6 +168,24 @@ describe('usePasskeySignIn', () => {
       expect(readTwoFactorSetupToken()).toBeFalsy();
     });
 
+    it('says so when the account is switched off', async () => {
+      mockStartAuthentication.mockImplementation(({ useBrowserAutofill }) =>
+        useBrowserAutofill ? deferred().promise : Promise.resolve({ id: 'credential' }),
+      );
+      mockVerifyPasskeyLogin.mockRejectedValue({
+        response: { status: 403, data: { message: 'auth_deactivated' } },
+      });
+      const { result } = renderHook(() => usePasskeySignIn({ enabled: true }));
+      await act(async () => {
+        await result.current.signIn();
+      });
+
+      expect(mockShowToast).toHaveBeenCalledWith({
+        message: 'com_auth_error_login_deactivated',
+        status: 'error',
+      });
+    });
+
     it('keeps a pending logout while the sign-in still needs a second factor', async () => {
       markLogoutPending();
 

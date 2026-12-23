@@ -10,7 +10,7 @@ import { createDiscordApplicationStorage } from './application';
 import { createBindingModel } from '~/models/discord/binding';
 import { createChannelIndexGate } from '../channelIndexes';
 import { createGuildModel } from '~/models/discord/guild';
-import { active, tenant } from './authority';
+import { active, present, tenant } from './authority';
 import { readServerTime } from './clock';
 
 const destination: z.ZodType<Destination> = z.object({
@@ -74,13 +74,13 @@ export function createDiscordBindingStorage(db: typeof import('mongoose')) {
       (applicationRevision !== undefined && applicationRevision !== app.revision)
     )
       return null;
-    return (await active(db, guild.createdBy, partition)) ? guild : null;
+    return (await present(db, guild.createdBy, partition)) ? guild : null;
   }
 
   async function liveInstallation(input: Destination, grant: Grant) {
     const [guild, owner] = await Promise.all([
       installation(input, grant.installationRevision),
-      active(db, grant.createdBy, tenant()),
+      present(db, grant.createdBy, tenant()),
     ]);
     if (!guild || !owner) return null;
     // Re-read the destination after checking its parents so a concurrent unbind
@@ -147,7 +147,7 @@ export function createDiscordBindingStorage(db: typeof import('mongoose')) {
           const parent = parents.get(key) ?? installation(row, grant.installationRevision);
           parents.set(key, parent);
           const author =
-            owners.get(grant.createdBy) ?? active(db, grant.createdBy, partition ?? undefined);
+            owners.get(grant.createdBy) ?? present(db, grant.createdBy, partition ?? undefined);
           owners.set(grant.createdBy, author);
           const [guild, owner] = await Promise.all([parent, author]);
           if (!guild || !owner) return null;

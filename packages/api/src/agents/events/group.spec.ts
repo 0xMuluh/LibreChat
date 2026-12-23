@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import {
   runAsSystem,
@@ -10,7 +11,7 @@ import {
   createSubscriptions,
 } from '@librechat/data-schemas';
 import type { Connections, EventLogs, Subscriptions, Watches } from '@librechat/data-schemas';
-import type { Connection, Subscription } from 'librechat-data-provider';
+import type { Connection, Subscription, Watch } from 'librechat-data-provider';
 import type { AgentTriggerEnvelope } from '~/agents/triggers/envelope';
 import type { Payload } from './fixtures.helper';
 import type { Occurrence } from './occurrence';
@@ -113,8 +114,9 @@ async function bind(): Promise<Connection> {
 function subscribe(
   connection: Pick<Connection, 'id'>,
   overrides: Partial<Subscription> = {},
+  owner = OWNER,
 ): Promise<Subscription> {
-  return subscriptions.create(OWNER, {
+  return subscriptions.create(owner, {
     connection: connection.id,
     agentId: AGENT,
     events: [REVIEW, SUITE, COMMENT],
@@ -533,6 +535,79 @@ describe('a subscription that starts no conversation of its own', () => {
     const [envelope] = await queued();
     expect(envelope).toMatchObject({ mode: 'continue' });
     expect(conversationOf(envelope)).toBe('convo_watching');
+  });
+});
+
+describe('a subscription whose owner is away', () => {
+  const account = async (dates: object) =>
+    String(
+      (await mongoose.models.User.create({ email: `${randomUUID()}@example.com`, ...dates }))._id,
+    );
+  const deactivatedOwners = jest.fn((users: readonly string[]) =>
+    methods.findDeactivatedUserIds(users),
+  );
+
+  beforeEach(() => deactivatedOwners.mockClear());
+
+  it('starts the other subscribers of the event when one owner is switched off', async () => {
+    const connection = await bind();
+    const away = await account({ deactivatedAt: new Date() });
+    const colleague = await account({});
+    await subscribe(connection, { group: { by: 'item' } }, away);
+    await subscribe(connection, { group: { by: 'item' } }, colleague);
+
+    const routed = await route({ deactivatedOwners })(
+      delivery(connection, [...review(), ...review(43)]),
+    );
+
+    expect(routed).toEqual({ enqueued: 2, duplicates: 0, skipped: { owner: 2 } });
+    expect((await queued()).map((envelope) => envelope.principal.userId)).toEqual([
+      colleague,
+      colleague,
+    ]);
+    // No claim is left waiting for a start that was never queued.
+    const claims = await mongoose.models.AgentEventWatch.find({}).lean<Watch[]>();
+    expect(claims.map((claim) => String(claim.user))).toEqual([colleague, colleague]);
+    expect(claims.some((claim) => claim.pending)).toBe(false);
+    expect(deactivatedOwners).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the event for an owner being deleted, so it starts if the deletion does not', async () => {
+    const connection = await bind();
+    const startedAt = new Date();
+    const leaving = await account({ agentTriggerDeletionStartedAt: startedAt });
+    await subscribe(connection, { group: { by: 'item' } }, leaving);
+    await subscribe(connection, { group: { by: 'item' } }, await account({}));
+    /** As the trigger service does, for an account that is not in use. */
+    const enqueue: RouteDeps['enqueue'] = async (envelope, options) => {
+      if (!(await methods.isAgentTriggerPrincipalActive(envelope.principal.userId))) {
+        throw new Error('no longer active');
+      }
+      return store(envelope, options);
+    };
+    const receive = route({ enqueue, deactivatedOwners });
+    await expect(receive(delivery(connection, review()))).rejects.toThrow('no longer active');
+
+    await methods.cancelAgentTriggerUserDeletion(leaving, startedAt);
+    const again = await receive(delivery(connection, review()));
+    expect(again).toEqual({ enqueued: 1, duplicates: 1, skipped: {} });
+  });
+
+  it('continues no conversation that follows the item, and does again on return', async () => {
+    const connection = await bind();
+    const owner = await account({});
+    await subscribe(connection, { group: { by: 'item' } }, owner);
+    const receive = route({ deactivatedOwners });
+    await receive(delivery(connection, review()));
+
+    await mongoose.models.User.updateOne({ _id: owner }, { deactivatedAt: new Date() });
+    const away = await receive(delivery(connection, review(), 'b'));
+    expect(away).toEqual({ enqueued: 0, duplicates: 0, skipped: { owner: 1 } });
+
+    await mongoose.models.User.updateOne({ _id: owner }, { $unset: { deactivatedAt: 1 } });
+    const back = await receive(delivery(connection, review(), 'c'));
+    expect(back).toEqual({ enqueued: 1, duplicates: 0, skipped: {} });
+    expect((await queued()).map((envelope) => envelope.mode)).toEqual(['fire', 'continue']);
   });
 });
 

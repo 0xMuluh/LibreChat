@@ -1121,6 +1121,23 @@ describe('requestPasswordReset', () => {
     expect(createToken).not.toHaveBeenCalled();
   });
 
+  it('sends nothing to a switched-off account', async () => {
+    findUser.mockResolvedValue({
+      _id: 'off',
+      email: 'user@example.com',
+      deactivatedAt: new Date(),
+    });
+
+    await requestPasswordReset({ body: { email: 'user@example.com' }, ip: '127.0.0.1' });
+
+    expect(findUser).toHaveBeenCalledWith(
+      { email: 'user@example.com' },
+      expect.stringMatching(/\bdeactivatedAt\b/),
+    );
+    expect(createToken).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
   it('should call resolveAppConfigForUser for tenant user', async () => {
     const user = {
       _id: 'user-tenant',
@@ -1933,6 +1950,22 @@ describe('CloudFront cookie integration', () => {
         tenantId: 'tenantA',
       });
     });
+
+    it.each([null, { _id: 'session-1', expiration: new Date(Date.now() + 3600000) }])(
+      'stores and rotates no session for a switched-off account (session: %p)',
+      async (session) => {
+        getUserById.mockResolvedValue({ _id: 'user-123', deactivatedAt: new Date() });
+        createSession.mockClear();
+        generateRefreshToken.mockClear();
+        setLocalSessionCookies.mockClear();
+
+        await expect(setAuthTokens('user-123', mockResponse(), session)).rejects.toThrow();
+
+        expect(createSession).not.toHaveBeenCalled();
+        expect(generateRefreshToken).not.toHaveBeenCalled();
+        expect(setLocalSessionCookies).not.toHaveBeenCalled();
+      },
+    );
 
     it('re-stamps the expiry of the session a refresh keeps', async () => {
       const expiration = new Date(Date.now() + 3600000);

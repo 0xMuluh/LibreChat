@@ -2335,7 +2335,7 @@ jest.mock('~/models', () => ({
   getRoleByName: jest.fn(),
   getUserMemories: jest.fn(),
   getFormattedMemories: jest.fn(),
-  isAgentTriggerPrincipalActive: jest.fn().mockResolvedValue(true),
+  getAccountState: jest.fn().mockResolvedValue('active'),
   spendStructuredTokens: jest.fn(),
   spendTokens: jest.fn(),
   updateBalance: jest.fn(),

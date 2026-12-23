@@ -198,7 +198,7 @@ const openIdJwtLogin = (openIdConfig) => {
               user.id = user._id.toString();
               if (isAuthUserDeletionFenced(user)) {
                 done(null, false, {
-                  message: 'Account deletion is in progress',
+                  message: 'This account is not available',
                   code: 'ACCOUNT_DELETION_IN_PROGRESS',
                 });
                 return;

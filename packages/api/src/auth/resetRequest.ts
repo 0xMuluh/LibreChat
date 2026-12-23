@@ -7,6 +7,8 @@ import { getSafeErrorMetadata } from '../utils/errors';
 export const PASSWORD_RESET_REQUEST_MESSAGE: string =
   'If an account with that email exists, a password reset link has been sent to it.';
 
+export const PASSWORD_RESET_REQUEST_FIELDS: string = 'email _id role tenantId deactivatedAt';
+
 export class PasswordResetBanLookupError extends Error {
   constructor(cause: unknown) {
     super('Password reset ban lookup failed', { cause });
@@ -40,6 +42,7 @@ interface PasswordResetRecipient {
   email: string;
   name?: string;
   username?: string;
+  deactivatedAt?: Date | null;
 }
 
 interface ResetTokenQuery {
@@ -82,7 +85,7 @@ export async function issuePasswordReset(
   deps: PasswordResetRequestDeps,
   { user, emailEnabled, clientUrl, appName }: PasswordResetRequestInput,
 ): Promise<{ message: string }> {
-  if (!emailEnabled || !user) {
+  if (!emailEnabled || !user || user.deactivatedAt != null) {
     return { message: PASSWORD_RESET_REQUEST_MESSAGE };
   }
 

@@ -5,7 +5,7 @@ import type { GenerationJobManagerClass } from '~/stream';
 import type { GenerationJob } from '~/types/stream';
 import { GenerationJobManager, GenerationAdmissionDeniedError } from '~/stream';
 
-const ACCOUNT_DELETION_ERROR = 'Account deletion is in progress';
+const ACCOUNT_UNAVAILABLE_ERROR = 'This account is not available';
 const REMOTE_EXECUTION_ERROR = 'Remote agent execution failed';
 
 export class AgentExecutionAdmissionError extends Error {
@@ -582,7 +582,7 @@ export async function enrollAgentExecution(
       await deps.manager.releaseGeneration(userId, params.clientRequestId, runId, claim.existing);
     if (error instanceof GenerationAdmissionDeniedError) {
       throw new AgentExecutionAdmissionError(
-        ACCOUNT_DELETION_ERROR,
+        ACCOUNT_UNAVAILABLE_ERROR,
         'ACCOUNT_DELETION_IN_PROGRESS',
       );
     }
@@ -605,7 +605,10 @@ export async function enrollResumedAgentExecution(
   deps: AgentExecutionEnrollmentDeps = { manager: GenerationJobManager },
 ): Promise<AgentExecutionEnrollment> {
   if (!(await params.isPrincipalActive(params.userId)))
-    throw new AgentExecutionAdmissionError(ACCOUNT_DELETION_ERROR, 'ACCOUNT_DELETION_IN_PROGRESS');
+    throw new AgentExecutionAdmissionError(
+      ACCOUNT_UNAVAILABLE_ERROR,
+      'ACCOUNT_DELETION_IN_PROGRESS',
+    );
   const job = await deps.manager.getJob(params.runId);
   if (
     deps.manager.getJobStore().providerStartOwnership !== true ||

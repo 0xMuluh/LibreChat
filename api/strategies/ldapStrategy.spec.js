@@ -138,6 +138,22 @@ describe('ldapStrategy', () => {
     expect(resolveAppConfigForUser).not.toHaveBeenCalled();
   });
 
+  it('refuses a switched-off account by name and writes nothing', async () => {
+    findUser.mockResolvedValue({
+      _id: 'u1',
+      provider: 'ldap',
+      ldapId: 'uid123',
+      deactivatedAt: new Date(),
+    });
+
+    const { user, info } = await callVerify({ uid: 'uid123', mail: 'first@example.com' });
+
+    expect(user).toBe(false);
+    expect(info).toEqual({ message: ErrorTypes.AUTH_DEACTIVATED });
+    expect(createUserIfAbsent).not.toHaveBeenCalled();
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
   it('updates an existing ldap user with current LDAP info', async () => {
     const existing = {
       _id: 'u2',

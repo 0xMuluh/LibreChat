@@ -101,6 +101,7 @@ function build(withDiscord = true, summaryScanLimit = 200, enabled = true, snaps
     storage: slackStorage,
     channelIsCurrent: async () => true,
     canUse: (identity) => slackAccess(identity.agentId),
+    isPrincipalActive: async () => true,
     ticketLifetimeMs: hour,
     linkLifetimeMs: hour,
   });

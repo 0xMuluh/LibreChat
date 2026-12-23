@@ -2,10 +2,10 @@ import { logger, runAsSystem } from '@librechat/data-schemas';
 import { projectScheduleMCPReceipt, readScheduleMCPReceipts } from 'librechat-data-provider';
 import type { IScheduleRun } from '@librechat/data-schemas';
 import type { ScheduleEngineDeps, JobState } from './types';
+import { DEACTIVATED_PRINCIPAL_CODE, publicReceiptStatus } from '~/agents/triggers/service';
 import { hasAbortInFlight, hasResumeHandoffInFlight, retainedOutcome } from './types';
 import { isShutdownInProgress, registerShutdownTask } from '~/app/shutdown';
 import { fireSchedule, BALANCE_SKIP_DISABLE_THRESHOLD } from './fire';
-import { publicReceiptStatus } from '~/agents/triggers/service';
 import { withDetachedTelemetry } from '~/protection/detached';
 import { cancelUnstartedFixedOccurrence } from './occurrence';
 import { computeNextRunAt } from './cadence';
@@ -299,6 +299,15 @@ export function startScheduleEngine(deps: ScheduleEngineDeps): ScheduleEngine {
                 run.fixedScheduleTarget != null &&
                 !(await cancelUnstartedFixedOccurrence(run, deps.methods.cancelFixedScheduleRun))
               ) {
+                continue;
+              }
+              if (
+                deliveryStatus === 'dead' &&
+                delivery?.lastError?.code === DEACTIVATED_PRINCIPAL_CODE
+              ) {
+                // The owner was switched off before the run began. That is no failure of the
+                // schedule, so it does not count towards its automatic disabling.
+                await finalize('interrupted');
                 continue;
               }
               if (deliveryStatus === 'dead') {

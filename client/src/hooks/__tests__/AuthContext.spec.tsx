@@ -456,6 +456,22 @@ describe('AuthContextProvider: login onError redirect handling', () => {
     },
   );
 
+  it('surfaces the refusal of a switched-off account instead of the HTTP status message', () => {
+    jest.useFakeTimers();
+    const { getByTestId } = renderProvider();
+
+    act(() => {
+      mockCapturedLoginOptions.onError({
+        message: 'Request failed with status code 403',
+        response: { data: { message: 'auth_deactivated' } },
+      });
+      jest.advanceTimersByTime(400);
+    });
+
+    expect(getByTestId('consumer')).toHaveAttribute('data-error', 'auth_deactivated');
+    jest.useRealTimers();
+  });
+
   it('keeps the HTTP status message for other rejections that carry a code', () => {
     jest.useFakeTimers();
     const { getByTestId } = renderProvider();

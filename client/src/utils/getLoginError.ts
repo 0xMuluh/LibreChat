@@ -11,6 +11,8 @@ const getLoginError = (errorText: string): TranslationKeys => {
   switch (true) {
     case errorText === ErrorTypes.AUTH_CROSS_ORIGIN:
       return 'com_auth_error_login_cross_origin';
+    case errorText === ErrorTypes.AUTH_DEACTIVATED:
+      return 'com_auth_error_login_deactivated';
     /** Must precede the status cases: this is also a 403, but it is not a ban. */
     case errorText.includes(TWO_FACTOR_FEDERATED_LOGIN_BLOCKED_CODE):
       return 'com_auth_error_login_federated_two_factor';

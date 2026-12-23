@@ -525,7 +525,7 @@ describe('Agents OpenAPI actual HTTP contract', () => {
 
     expect(response.status).toBe(409);
     expect(response.body).toEqual({
-      error: 'Account deletion is in progress',
+      error: 'This account is not available',
       code: 'ACCOUNT_DELETION_IN_PROGRESS',
     });
     expectResponseToMatchSpec(spec, 'createAgent', response);

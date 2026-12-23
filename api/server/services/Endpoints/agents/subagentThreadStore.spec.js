@@ -43,6 +43,7 @@ jest.mock('~/models', () => ({
   saveConvo: jest.fn(),
   saveMessage: jest.fn(),
   isSubagentOwnerAdmissible: jest.fn(),
+  isSubagentOwnerPresent: jest.fn(),
   fenceSubagentAdmission: jest.fn(),
   renewSubagentAdmission: jest.fn(),
   releaseSubagentAdmission: jest.fn(),
@@ -80,6 +81,11 @@ describe('subagent thread Redis lifecycle', () => {
       db.recordSubagentTaskControlReceipt,
     );
     expect(taskStoreMethods.getSubagentTaskControlReplay).toBe(db.getSubagentTaskControlReplay);
+  });
+
+  it('tells an owner who may start a child from one whose child may still write its end', () => {
+    expect(taskStoreOptions.isOwnerActive).toBe(db.isSubagentOwnerAdmissible);
+    expect(taskStoreOptions.isOwnerPresent).toBe(db.isSubagentOwnerPresent);
   });
 
   it('gives the host store a child stream backed by the generation job manager', () => {

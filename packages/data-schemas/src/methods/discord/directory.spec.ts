@@ -32,7 +32,11 @@ describe.each(['standalone', 'replica set'])('Discord operator directory on %s',
     const erased = new mongoose.Types.ObjectId();
     const revision = randomUUID();
     await scoped(tenantId, async () => {
-      await db.models.User.collection.insertMany([owner, erased].map((_id) => ({ _id, tenantId })));
+      await db.models.User.collection.insertMany([
+        // A switched-off owner's application keeps running for their colleagues.
+        { _id: owner, tenantId, deactivatedAt: new Date() },
+        { _id: erased, tenantId },
+      ]);
       const apps = createApplicationModel(db);
       const application = {
         tenantId,

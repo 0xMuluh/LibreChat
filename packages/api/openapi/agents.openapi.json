@@ -103,7 +103,7 @@
             }
           },
           "409": {
-            "description": "A referenced code environment is being removed, or the bound account is being deleted",
+            "description": "A referenced code environment is being removed, or the bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -248,7 +248,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -379,7 +379,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -518,7 +518,7 @@
             }
           },
           "409": {
-            "description": "The agent changed during the write, a referenced code environment is being removed, or the bound account is being deleted",
+            "description": "The agent changed during the write, a referenced code environment is being removed, or the bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -654,7 +654,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -814,7 +814,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -953,7 +953,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1094,7 +1094,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1234,7 +1234,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1361,7 +1361,7 @@
             }
           },
           "409": {
-            "description": "The Skill name already exists, or the bound account is being deleted",
+            "description": "The Skill name already exists, or the bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1499,7 +1499,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1638,7 +1638,7 @@
             }
           },
           "409": {
-            "description": "The skill changed since the provided expectedVersion, or the bound account is being deleted",
+            "description": "The skill changed since the provided expectedVersion, or the bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1774,7 +1774,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -1905,7 +1905,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -2046,7 +2046,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -2185,7 +2185,7 @@
             }
           },
           "409": {
-            "description": "The file changed while it was being deleted, or the bound account is being deleted",
+            "description": "The file changed while it was being deleted, or the bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -2341,7 +2341,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -2522,7 +2522,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {
@@ -2654,7 +2654,7 @@
             }
           },
           "409": {
-            "description": "The bound account is being deleted",
+            "description": "The bound account is being deleted or is switched off",
             "content": {
               "application/json": {
                 "schema": {

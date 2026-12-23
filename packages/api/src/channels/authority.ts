@@ -107,6 +107,7 @@ export function createChannelAuthority(deps: ChannelAuthorityDependencies): Chan
           (permissions & PermissionBits.VIEW) === PermissionBits.VIEW,
       );
     },
+    isPrincipalActive: deps.isPrincipalActive,
     publicBaseUrl: deps.publicBaseUrl,
     ticketLifetimeMs: defaults.ticketLifetimeMs,
     linkLifetimeMs: defaults.linkLifetimeMs,

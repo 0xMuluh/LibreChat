@@ -5,9 +5,9 @@ import type { ApplicationRecord } from '~/models/discord/application';
 import type { DiscordApplicationAuthority } from './admission';
 import type { DiscordApplicationRemoval } from './removal';
 import { consentCleared, createConsentModel } from '~/models/discord/consent';
+import { active, present, presentDiscordOwners, tenant } from './authority';
 import { createApplicationModel } from '~/models/discord/application';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
-import { activeDiscordOwners, active, tenant } from './authority';
 import { createBindingModel } from '~/models/discord/binding';
 import { createDiscordApplicationRemoval } from './removal';
 import { createChannelIndexGate } from '../channelIndexes';
@@ -169,7 +169,7 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
         })
         .read('primary')
         .lean();
-      return row && (await active(db, row.createdBy, row.tenantId)) ? metadata(row) : null;
+      return row && (await present(db, row.createdBy, row.tenantId)) ? metadata(row) : null;
     },
     /** Finishes a takeover still moving the application's servers and links. */
     async settle(applicationId: string): Promise<void> {
@@ -191,7 +191,7 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
         .select('+encryptedBotToken +encryptedClientSecret')
         .read('primary')
         .lean();
-      if (!row || !(await active(db, row.createdBy, row.tenantId))) return null;
+      if (!row || !(await present(db, row.createdBy, row.tenantId))) return null;
       if (!row.encryptedBotToken || !row.encryptedClientSecret)
         throw new Error('Published Discord credentials missing');
       return {
@@ -228,7 +228,7 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
         await finishRegistration(row);
         row = await load();
       }
-      return row && (await active(db, row.createdBy, row.tenantId))
+      return row && (await present(db, row.createdBy, row.tenantId))
         ? (row.registration ?? null)
         : null;
     },
@@ -265,11 +265,11 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
         row = await load();
         if (
           row?.registration?.token === value.token &&
-          (await active(db, row.createdBy, row.tenantId))
+          (await present(db, row.createdBy, row.tenantId))
         )
           return true;
       }
-      if (!row || !(await active(db, row.createdBy, row.tenantId))) return false;
+      if (!row || !(await present(db, row.createdBy, row.tenantId))) return false;
       const previous = row.registration;
       const change =
         previous?.status.state === 'registered' &&
@@ -393,11 +393,11 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
             .findOne({ ...partition, revision, pendingUntil: { $exists: false } })
             .read('primary')
             .lean();
-          return prior && (await active(db, prior.createdBy, tenantId))
+          return prior && (await present(db, prior.createdBy, tenantId))
             ? finishRotation(prior)
             : { ok: false, code: 'changed' };
         }
-        if (current.createdBy !== actorId && !(await active(db, current.createdBy, tenantId)))
+        if (current.createdBy !== actorId && !(await present(db, current.createdBy, tenantId)))
           return { ok: false, code: 'owner_unavailable' };
         if (current.confirmation)
           await finishDiscordConfirmation(db, partition, current.confirmation);
@@ -450,7 +450,7 @@ export function createDiscordApplicationStorage(db: typeof import('mongoose')) {
         if (
           accepted.createdBy === actorId &&
           current.createdBy !== actorId &&
-          !(await active(db, actorId, tenantId))
+          !(await present(db, actorId, tenantId))
         ) {
           await remove(applicationId, accepted.revision);
           return { ok: false, code: 'owner_unavailable' };
@@ -604,7 +604,7 @@ export function createDiscordApplicationLookup(db: typeof import('mongoose')) {
     );
     if (!row) return null;
     const owner = await tenantStorage.run({ tenantId: row.tenantId }, () =>
-      active(db, row.createdBy, row.tenantId),
+      present(db, row.createdBy, row.tenantId),
     );
     const app = owner ? metadata(row) : null;
     return app
@@ -649,7 +649,7 @@ export function createDiscordPublicKeys(db: typeof import('mongoose')) {
           resumeAfter = undefined;
           return { applications: result, complete: whole };
         }
-        const owners = await activeDiscordOwners(db, rows);
+        const owners = await presentDiscordOwners(db, rows);
         for (const row of rows) {
           if (
             row.publicKey &&

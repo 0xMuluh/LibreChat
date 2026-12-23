@@ -345,6 +345,10 @@ export interface SubagentThreadTaskStoreOptions extends InMemorySubagentTaskStor
   ownerDrainPollMs?: number;
   taskRoutingTtlMs?: number;
   isOwnerActive?: (userId: string) => Promise<boolean>;
+  /** Whether a child may still write how it ended to its owner's thread. Wider than
+   * `isOwnerActive`, which it defaults to: a switched-off owner starts no child and keeps the
+   * thread, so an ended child must not leave it without an answer. */
+  isOwnerPresent?: (userId: string) => Promise<boolean>;
   maxControlInvocations?: number;
   controlReceiptRetryMs?: number;
   shutdownControlReceiptBackoffMs?: number;
@@ -812,6 +816,7 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
   private readonly shutdownControlReceiptBackoffMs: number;
   private readonly ownerFenceGraceMs: number;
   private readonly isOwnerActive: (userId: string) => Promise<boolean>;
+  private readonly isOwnerPresent: (userId: string) => Promise<boolean>;
   private readonly fenceOwnerAdmission?: (
     userId: string,
     token: string,
@@ -874,6 +879,7 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
     );
     this.ownerFenceGraceMs = positiveInteger(options.ownerFenceGraceMs, OWNER_FENCE_GRACE_MS);
     this.isOwnerActive = options.isOwnerActive ?? (async () => true);
+    this.isOwnerPresent = options.isOwnerPresent ?? this.isOwnerActive;
     this.fenceOwnerAdmission = options.fenceOwnerAdmission;
     this.renewOwnerAdmission = options.renewOwnerAdmission;
     this.releaseOwnerAdmission = options.releaseOwnerAdmission;
@@ -2017,7 +2023,7 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
               if (runtime.signal.aborted) {
                 throw runtime.signal.reason ?? new Error('Subagent task was cancelled.');
               }
-              if (!(await this.renewSharedLease(scope, threadId, lease))) {
+              if (!(await this.renewSharedLease(scope, threadId, lease, this.isOwnerPresent))) {
                 throw new SubagentThreadPublicError(
                   'This child thread is already being continued by another run.',
                 );
@@ -2056,7 +2062,8 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
                 throw error;
               }
               const mayPersist =
-                lease.shared == null || (await this.renewSharedLease(scope, threadId, lease));
+                lease.shared == null ||
+                (await this.renewSharedLease(scope, threadId, lease, this.isOwnerPresent));
               await this.closeContent(lease);
               const terminalTask = this.get(request.scopeId, runtime.taskId);
               if (runtime.signal.aborted && terminalTask?.status === 'cancelled') {
@@ -3496,13 +3503,14 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
     scope: SubagentThreadScope,
     threadId: string,
     lease: TaskThreadLease,
+    isOwnerAllowed = this.isOwnerActive,
   ): Promise<boolean> {
     const shared = lease.shared;
     if (shared == null || shared.lost) {
       return false;
     }
     try {
-      if (!(await this.isOwnerActive(scope.userId))) {
+      if (!(await isOwnerAllowed(scope.userId))) {
         return false;
       }
       return this.renewSharedLeaseFence(scope, threadId, lease);
@@ -4219,15 +4227,15 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
     request: SubagentTaskStartRequest,
     threadId: string,
   ): Promise<IConversation | null> {
-    const [ownerActive, parent, conversation] = await Promise.all([
-      this.isOwnerActive(scope.userId),
+    const [ownerPresent, parent, conversation] = await Promise.all([
+      this.isOwnerPresent(scope.userId),
       this.methods.getConvo(scope.userId, scope.parentConversationId),
       this.methods.getConvo(scope.userId, threadId),
     ]);
     if (conversation == null || !this.isContinuationAllowed(scope, request, conversation)) {
       return null;
     }
-    if (!ownerActive) {
+    if (!ownerPresent) {
       return null;
     }
     if (parent != null && matchesTenant(parent.tenantId, scope.tenantId)) {

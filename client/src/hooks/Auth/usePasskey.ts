@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToastContext } from '@librechat/client';
 import {
+  ErrorTypes,
   dataService,
   clearTwoFactorSetupToken,
   persistTwoFactorSetupToken,
@@ -49,6 +50,10 @@ export const isPasswordRejection = (error: unknown): boolean =>
 /** Maps a WebAuthn ceremony failure onto a message the user can act on. */
 const ceremonyErrorKey = (error: unknown): TranslationKeys => {
   const name = (error as { name?: string } | null)?.name;
+  const refusal = (error as { response?: { data?: { message?: string } } } | null)?.response?.data;
+  if (refusal?.message === ErrorTypes.AUTH_DEACTIVATED) {
+    return 'com_auth_error_login_deactivated';
+  }
   if (name === 'InvalidStateError') {
     return 'com_auth_passkey_already_registered';
   }

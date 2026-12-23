@@ -139,7 +139,7 @@ const ldapLogin = new LdapStrategy(ldapOptions, async (userinfo, done) => {
 
     const found = await findLdapUser({ findUser, ldapId });
     if (found.error) {
-      return done(null, false, { message: ErrorTypes.AUTH_FAILED });
+      return done(null, false, { message: found.error });
     }
 
     if (found.user && (await accountIsBanned(found.user._id))) {

@@ -49,6 +49,7 @@ jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
 jest.mock('~/models', () => ({
   isAgentTriggerPrincipalActive: jest.fn(),
+  getAccountState: jest.fn(),
 }));
 jest.mock('../Responses', () => ({ backgroundResponseSourceDispatchers: new Map() }));
 jest.mock('../ChannelAuthority', () => {
@@ -106,6 +107,14 @@ describe('agent trigger service composition', () => {
       requeue: service.requeue,
     });
     expect(composition.agentTriggerDeadLetters).toBe(mockCreateDeadLetters.mock.results[0].value);
+  });
+
+  it('asks the stored account whether its deliveries may run, and why not', () => {
+    require('./triggers');
+    const methods = require('~/models');
+    const dependencies = mockCreateAgentTriggerService.mock.calls[0][0];
+    expect(dependencies.isPrincipalActive).toBe(methods.isAgentTriggerPrincipalActive);
+    expect(dependencies.getAccountState).toBe(methods.getAccountState);
   });
 
   it('uses complete owner job discovery for checkpoint evidence reclamation', async () => {

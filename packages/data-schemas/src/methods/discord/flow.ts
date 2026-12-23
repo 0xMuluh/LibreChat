@@ -3,7 +3,7 @@ import { createDiscordInstallModel } from '~/models/discord/flow';
 import { createDiscordApplicationStorage } from './application';
 import { createChannelIndexGate } from '../channelIndexes';
 import { createGuildModel } from '~/models/discord/guild';
-import { active, tenant } from './authority';
+import { active, present, tenant } from './authority';
 
 export type DiscordInstallError =
   | 'invalid_state'
@@ -86,7 +86,7 @@ export function createDiscordInstallStorage(db: typeof import('mongoose')): Disc
       })
       .read('primary')
       .lean();
-    if (!guild || !(await active(db, guild.createdBy, tenant())))
+    if (!guild || !(await present(db, guild.createdBy, tenant())))
       return failure('installation_changed');
     return { ok: true, value: guild.guildId };
   }

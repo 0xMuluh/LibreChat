@@ -1,11 +1,15 @@
 import mongoose from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { MongoMemoryServer, MongoMemoryReplSet } from 'mongodb-memory-server';
+import {
+  ownsDiscordApplication,
+  createDiscordApplicationLookup,
+  createDiscordApplicationStorage,
+} from './application';
 import { createApplicationModel } from '~/models/discord/application';
 import { eraseChannelPersistenceForUser } from '../channelErasure';
 import { createResponseScopeModel } from '~/models/responseScope';
 import { createDiscordInboxModel } from '~/models/discord/inbox';
-import { createDiscordApplicationStorage } from './application';
 import { createConsentModel } from '~/models/discord/consent';
 import { createBindingModel } from '~/models/discord/binding';
 import { createGuildModel } from '~/models/discord/guild';
@@ -273,11 +277,7 @@ describe.each(['standalone', 'replica set'])(
           expectedRevision: first.operationId,
         };
         // The manager's deletion starts after the takeover checked them, before its write.
-        jest
-          .spyOn(authority, 'active')
-          .mockResolvedValueOnce(true)
-          .mockResolvedValueOnce(true)
-          .mockResolvedValueOnce(false);
+        jest.spyOn(authority, 'present').mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         await expect(storage.configure(takeover)).resolves.toEqual({
           ok: false,
           code: 'owner_unavailable',
@@ -285,6 +285,47 @@ describe.each(['standalone', 'replica set'])(
         await expect(
           createApplicationModel(db).exists({ _id: first.applicationId }),
         ).resolves.toBeNull();
+      }));
+
+    it("keeps a switched-off owner's app until a manager takes it over", () =>
+      tenant(async () => {
+        const first = request();
+        await storage.configure(first);
+        const { applicationId } = first;
+        const people = db.models.User.collection;
+        const manager = new mongoose.Types.ObjectId();
+        await people.insertOne({ _id: manager, tenantId });
+        const away = { $set: { deactivatedAt: new Date() } };
+        await people.updateOne({ _id: new mongoose.Types.ObjectId(owner) }, away);
+
+        await expect(storage.read(applicationId)).resolves.toMatchObject({ createdBy: owner });
+        await expect(createDiscordApplicationLookup(db)(applicationId)).resolves.not.toBeNull();
+        // The owner's account cannot be deleted while it holds the app.
+        await expect(ownsDiscordApplication(db, owner, tenantId)).resolves.toBe(true);
+        await expect(
+          storage.configure({ ...request(), expectedRevision: first.operationId }),
+        ).resolves.toEqual({ ok: false, code: 'owner_unavailable' });
+
+        // The manager is switched off after the takeover checked them, before its write.
+        const takeover = {
+          ...request(),
+          actorId: String(manager),
+          expectedRevision: first.operationId,
+        };
+        const { active } = authority;
+        jest.spyOn(authority, 'active').mockImplementationOnce(async (...args) => {
+          const answer = await active(...args);
+          await people.updateOne({ _id: manager }, away);
+          return answer;
+        });
+        await expect(storage.configure(takeover)).resolves.toMatchObject({
+          ok: true,
+          application: { createdBy: String(manager) },
+        });
+        await expect(storage.read(applicationId)).resolves.toMatchObject({
+          createdBy: String(manager),
+        });
+        await expect(ownsDiscordApplication(db, owner, tenantId)).resolves.toBe(false);
       }));
 
     it('resumes an unpublished reservation without exposing it through reads', () =>

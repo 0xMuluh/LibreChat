@@ -281,6 +281,10 @@ export async function applyAdminRefresh(
     throw new AdminRefreshError('USER_NOT_FOUND', 401, 'No user found for the refreshed identity');
   }
 
+  if (user.deactivatedAt != null) {
+    throw new AdminRefreshError('ACCOUNT_DEACTIVATED', 403, 'This account is switched off');
+  }
+
   if (deps.isEmailAllowed && !(await deps.isEmailAllowed(user))) {
     throw new AdminRefreshError(
       'FORBIDDEN',

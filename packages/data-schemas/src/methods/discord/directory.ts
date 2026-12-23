@@ -3,8 +3,8 @@ import { channelSnowflakeSchema } from 'librechat-data-provider';
 import type { DiscordApplicationSummary, DiscordGuildSummary } from 'librechat-data-provider';
 import { createApplicationModel } from '~/models/discord/application';
 import { createChannelIndexGate } from '../channelIndexes';
+import { presentDiscordOwners, tenant } from './authority';
 import { createGuildModel } from '~/models/discord/guild';
-import { activeDiscordOwners, tenant } from './authority';
 
 interface Page<T> {
   items: T[];
@@ -16,8 +16,8 @@ export function createDiscordDirectoryStorage(db: typeof import('mongoose')) {
   const applications = createApplicationModel(db);
   const guilds = createGuildModel(db);
   const ready = createChannelIndexGate(() => [applications, guilds]);
-  async function activeOwners(ids: string[], tenantId?: string): Promise<Set<string>> {
-    const owners = await activeDiscordOwners(
+  async function presentOwners(ids: string[], tenantId?: string): Promise<Set<string>> {
+    const owners = await presentDiscordOwners(
       db,
       ids.map((createdBy) => ({ createdBy, tenantId })),
     );
@@ -40,7 +40,7 @@ export function createDiscordDirectoryStorage(db: typeof import('mongoose')) {
         .read('primary')
         .lean();
       const page = rows.slice(0, limit);
-      const owners = await activeOwners(
+      const owners = await presentOwners(
         page.map((row) => row.createdBy),
         tenantId,
       );
@@ -90,7 +90,7 @@ export function createDiscordDirectoryStorage(db: typeof import('mongoose')) {
         .read('primary')
         .lean();
       const live = new Map(parents.map((parent) => [parent._id, parent]));
-      const owners = await activeOwners(
+      const owners = await presentOwners(
         [...parents.map((parent) => parent.createdBy), ...page.map((row) => row.createdBy)],
         tenantId,
       );

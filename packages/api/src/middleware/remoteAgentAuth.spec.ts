@@ -497,7 +497,7 @@ describe('createRemoteAgentAuth', () => {
 
       expect(status).toHaveBeenCalledWith(409);
       expect(json).toHaveBeenCalledWith({
-        error: 'Account deletion is in progress',
+        error: 'This account is not available',
         code: 'ACCOUNT_DELETION_IN_PROGRESS',
       });
       expect(deps.updateUser).not.toHaveBeenCalled();

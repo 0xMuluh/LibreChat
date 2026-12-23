@@ -25,6 +25,7 @@ export interface PasswordResetUser {
   emailChangedAt?: Date | string | null;
   /** Set by every password reset; a link issued before it has already been spent. */
   credentialsChangedAt?: Date | string | null;
+  deactivatedAt?: Date | string | null;
 }
 
 export interface PasswordResetDeps {
@@ -64,7 +65,7 @@ export type PasswordResetOutcome =
   | { ok: false };
 
 export const PASSWORD_RESET_USER_FIELDS: string =
-  'email _id name username emailChangedAt credentialsChangedAt';
+  'email _id name username emailChangedAt credentialsChangedAt deactivatedAt';
 
 /** The password changed but a credential minted during the change may still be accepted. */
 export const CREDENTIAL_RETIREMENT_INCOMPLETE: typeof CREDENTIAL_RETIREMENT_INCOMPLETE_CODE =
@@ -324,7 +325,7 @@ export async function commitPasswordReset(
   if (!resetTokenBindsToAccount(resetToken, account) || !account) {
     return { ok: false };
   }
-  if (isResetTokenSpent(resetToken, account)) {
+  if (isResetTokenSpent(resetToken, account) || account.deactivatedAt != null) {
     return { ok: false };
   }
 

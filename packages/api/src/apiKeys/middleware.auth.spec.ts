@@ -171,7 +171,7 @@ describe('remote Agent API key authentication', () => {
     expect(status).toHaveBeenCalledWith(409);
     expect(json).toHaveBeenCalledWith({
       error: {
-        message: 'Account deletion is in progress',
+        message: 'This account is not available',
         type: 'invalid_request_error',
         code: 'account_deletion_in_progress',
       },

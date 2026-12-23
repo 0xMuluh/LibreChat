@@ -373,7 +373,7 @@ describe('createAgentManagementAuth', () => {
 
     expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({
-      error: 'Account deletion is in progress',
+      error: 'This account is not available',
       code: 'ACCOUNT_DELETION_IN_PROGRESS',
     });
   });

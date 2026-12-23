@@ -26,7 +26,7 @@ export type UsageMethods = Pick<
   | 'getCacheMultiplier'
   | 'bulkInsertTransactions'
   | 'updateBalance'
-  | 'isAgentTriggerPrincipalActive'
+  | 'getAccountState'
 >;
 
 type Balance = Partial<TCustomConfig['balance']> | null;
@@ -272,9 +272,16 @@ export function createSubagentUsageEmitter(
   };
 }
 
-/** What a detached child's recorder writes with: the turn's, and whether its owner may still pay. */
+/**
+ * What a detached child's recorder writes with: the turn's, and whether its owner may still pay.
+ * A switched-off owner pays for what the child spent; an account being deleted is not charged.
+ */
 export function detachedUsageDeps(methods: UsageMethods): RecordUsageDeps {
-  return { ...usageDeps(methods), isPrincipalActive: methods.isAgentTriggerPrincipalActive };
+  return {
+    ...usageDeps(methods),
+    isPrincipalActive: async (userId) =>
+      ['active', 'deactivated'].includes(await methods.getAccountState(userId)),
+  };
 }
 
 /**

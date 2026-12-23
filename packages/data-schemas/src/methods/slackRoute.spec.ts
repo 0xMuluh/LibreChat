@@ -569,6 +569,29 @@ describe('workspace routing and live channel authority', () => {
       expect(await change([managerId])).toEqual({ ok: false, code: 'workspace_changed' });
     }));
 
+  it('leaves a switched-off person out of the search and in the list they are already on', async () =>
+    scoped(async () => {
+      const workspaceId = await install();
+      const person = await db.models.User.create({ email: 'mara@example.com', name: 'Mara' });
+      const revision = await grantManagers(workspaceId, [person.id]);
+      const names = async () =>
+        (await installations.searchBotManagers(workspaceId, 'mara', 10))?.map(({ name }) => name);
+      expect(await names()).toEqual(['Mara']);
+
+      await db.models.User.updateOne({ _id: person._id }, { deactivatedAt: new Date() });
+      expect(await names()).toEqual([]);
+      const managers = [{ id: person.id }];
+      expect(await installations.botManagers(workspaceId)).toMatchObject({ managers });
+      const saved = await installations.setBotManagers({
+        workspaceId,
+        revision,
+        userIds: [person.id, otherId],
+        actorId: adminId,
+        maxManagers: 2,
+      });
+      expect(saved.ok).toBe(true);
+    }));
+
   it('filters member pages before pagination and never copies Slack credentials into manager metadata', async () =>
     scoped(async () => {
       const app = await installations.app('A123');

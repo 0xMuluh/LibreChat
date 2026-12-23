@@ -85,7 +85,7 @@ export interface SchedulesHandlersDeps {
    * runs, and erases once drained. See ScheduleDeleteResult for the honest states.
    */
   deleteSchedule: (id: string, userId: string) => Promise<ScheduleDeleteResult>;
-  /** Whether this user's account deletion has begun. Fail-closed (unknown == true). */
+  /** Whether the account is switched off or being deleted. Fail-closed (unknown == true). */
   isUserDeleting: (userId: string) => Promise<boolean>;
 }
 
@@ -125,9 +125,9 @@ async function compensateLateCreate(
 }
 
 /**
- * Refuses a scheduling WRITE once the owner's account deletion has begun. A one-shot
- * disable scan can never close this race (a create landing after the scan is simply not
- * in it), so admission consults the durable user-level barrier instead. Fail-closed.
+ * Refuses a scheduling WRITE while the owner's account is switched off or being deleted.
+ * A one-shot disable scan can never close this race (a create landing after the scan is simply
+ * not in it), so admission consults the durable user-level barrier instead. Fail-closed.
  */
 async function rejectIfUserDeleting(
   deps: SchedulesHandlersDeps,
@@ -137,7 +137,7 @@ async function rejectIfUserDeleting(
   if (!(await deps.isUserDeleting(userId))) {
     return false;
   }
-  res.status(410).json({ error: 'This account is being deleted' });
+  res.status(410).json({ error: 'This account is not available' });
   return true;
 }
 
@@ -766,7 +766,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         return;
       }
       if (await deps.isUserDeleting(user.id)) {
-        res.status(410).json({ error: 'This account is being deleted' });
+        res.status(410).json({ error: 'This account is not available' });
         return;
       }
       if (existing.enabled && existing.nextRunAt == null) {
@@ -995,7 +995,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         res.status(500).json({ error: 'Failed to roll back schedule creation' });
         return;
       }
-      res.status(410).json({ error: 'This account is being deleted' });
+      res.status(410).json({ error: 'This account is not available' });
       return;
     }
     // ARM last, through the SAME unarmed-guarded CAS the replay path and the

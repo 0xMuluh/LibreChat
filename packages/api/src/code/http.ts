@@ -648,7 +648,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
       return res.status(503).json({ error: 'Account status could not be confirmed' });
     }
     if (!activeBeforeRegistration) {
-      return res.status(409).json({ error: 'Account deletion is already in progress' });
+      return res.status(409).json({ error: 'This account is not available' });
     }
 
     try {
@@ -676,7 +676,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
         await deps.registry.remove({ actor: principal, environmentId: environment.id });
         return principalCheckUnavailable
           ? res.status(503).json({ error: 'Account status could not be confirmed' })
-          : res.status(409).json({ error: 'Account deletion is already in progress' });
+          : res.status(409).json({ error: 'This account is not available' });
       }
       return res.status(201).json({ environment });
     } catch (error) {
@@ -769,7 +769,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
       return res.status(503).json({ error: 'Account status could not be confirmed' });
     }
     if (!activeBeforePairing) {
-      return res.status(409).json({ error: 'Account deletion is already in progress' });
+      return res.status(409).json({ error: 'This account is not available' });
     }
     let pairing;
     try {
@@ -809,7 +809,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
       }
       return principalCheckUnavailable
         ? res.status(503).json({ error: 'Account status could not be confirmed' })
-        : res.status(409).json({ error: 'Account deletion is already in progress' });
+        : res.status(409).json({ error: 'This account is not available' });
     }
 
     let registrationCommitted = false;

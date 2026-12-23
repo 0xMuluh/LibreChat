@@ -29,6 +29,7 @@ import { itemKey } from './item';
  * - `off`, `event`: the subscription is turned off, or does not listen for the event.
  * - `connection`: it belongs to another connection or tenant than the delivery's.
  * - `target`: it targets something other than a new conversation, which nothing runs yet.
+ * - `owner`: its owner's account is switched off, so nothing runs as them.
  * - `unfollowed`: it starts no conversation of its own (`group.only`), and none follows the
  *   event's group key under it, nor watches the item.
  * - `repository`, `branch`, `label`, `team`, `state`, `type`: a filter it sets does not hold.
@@ -56,6 +57,7 @@ export type Skip =
   | 'event'
   | 'connection'
   | 'target'
+  | 'owner'
   | 'repository'
   | 'branch'
   | 'label'
@@ -171,6 +173,8 @@ export interface RouteDeps {
   ) =>
     | Pick<Described, 'title' | 'actorless' | 'itemless' | 'installs' | 'subject' | 'group'>
     | undefined;
+  /** The owners among these whose accounts are switched off. Absent, none is taken to be. */
+  deactivatedOwners?: (users: readonly string[]) => Promise<ReadonlySet<string>>;
   /**
    * The log of what each event did for each subscription. Absent, nothing is written and an
    * event is told apart from one already handled by its queue key alone.
@@ -794,6 +798,24 @@ export function createRoute(deps: RouteDeps): Route {
       if (claims(watch, subscription)) claimed.set(hash([watch.subscription, watch.item]), watch);
     }
     const owned = new Set(claimed.values());
+    const owners = new Set<string>();
+    for (const subscription of [...listening.values(), ...governing.values()].flat()) {
+      if (subscription != null) owners.add(subscription.user);
+    }
+    /** The switched-off ones among them, read once per delivery. */
+    const away = owners.size > 0 ? await deps.deactivatedOwners?.(Array.from(owners)) : undefined;
+    /**
+     * Why an event starts nothing for a subscription, or `null` when it may. A switched-off
+     * owner's is skipped before it is queued: a refused enqueue would fail the delivery for every
+     * subscription. An account being deleted is left to that refusal, so the event is delivered
+     * again if the deletion does not go through.
+     */
+    const refusal = async (
+      subscription: Subscription,
+      occurrence: Occurrence,
+      installation: number | string,
+    ): Promise<Skip | null> =>
+      away?.has(subscription.user) ? 'owner' : admits(subscription, occurrence, installation);
 
     const tasks: Promise<void>[] = [];
     for (const occurrence of occurrences) {
@@ -823,7 +845,7 @@ export function createRoute(deps: RouteDeps): Route {
         const about: About = { subscription, occurrence, watch: watch.id };
         tasks.push(
           (async () => {
-            const refused = await admits(subscription, occurrence, installation);
+            const refused = await refusal(subscription, occurrence, installation);
             if (refused != null) {
               skip(refused, about);
               return;
@@ -882,7 +904,7 @@ export function createRoute(deps: RouteDeps): Route {
         // still waiting on GitHub is recorded, never left as a rejection nothing handles yet.
         tasks.push(
           (async () => {
-            const refused = await admits(subscription, occurrence, installation);
+            const refused = await refusal(subscription, occurrence, installation);
             if (refused != null) {
               skip(refused, about);
               return;

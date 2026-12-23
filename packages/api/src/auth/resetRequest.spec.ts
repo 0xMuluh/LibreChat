@@ -51,10 +51,13 @@ describe('issuePasswordReset', () => {
     expect(loggedText()).not.toContain(hash);
   });
 
-  it('answers an unknown account identically without issuing credentials', async () => {
+  it.each([
+    ['an unknown', null],
+    ['a switched-off', { ...input.user!, deactivatedAt: new Date() }],
+  ])('answers %s account identically without issuing credentials', async (_name, user) => {
     const deps = createDeps();
 
-    await expect(issuePasswordReset(deps, { ...input, user: null })).resolves.toEqual(response);
+    await expect(issuePasswordReset(deps, { ...input, user })).resolves.toEqual(response);
 
     expect(deps.createTokenHash).not.toHaveBeenCalled();
     expect(deps.createToken).not.toHaveBeenCalled();

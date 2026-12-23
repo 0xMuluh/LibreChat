@@ -7,7 +7,7 @@ import { createApplicationModel } from '~/models/discord/application';
 import { createDiscordInboxModel } from '~/models/discord/inbox';
 import { createChannelIndexGate } from '../channelIndexes';
 import { finishDiscordConfirmation } from './confirmation';
-import { active, tenant } from './authority';
+import { active, present, tenant } from './authority';
 import { readServerTime } from './clock';
 
 const destination = z.strictObject({
@@ -302,10 +302,10 @@ export function createDiscordConsentStorage(db: typeof import('mongoose')) {
       if (!row || BigInt(row.issuedBy) > BigInt(eventId)) return null;
       if (row.issuedBy === eventId && !(row.expiresAt > readNow && deadline > readNow)) return null;
       const [applicationOwner, installationOwner, publishNow] = await Promise.all([
-        active(db, value.applicationOwner, tenant()),
+        present(db, value.applicationOwner, tenant()),
         value.applicationOwner === value.installationOwner
           ? true
-          : active(db, value.installationOwner, tenant()),
+          : present(db, value.installationOwner, tenant()),
         readServerTime(db),
       ]);
       if (!applicationOwner || !installationOwner) {

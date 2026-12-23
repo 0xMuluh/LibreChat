@@ -75,7 +75,7 @@ const errorResponses = [
   { status: 404, description: 'Not found', schema: agentManagementErrorSchema },
   {
     status: 409,
-    description: 'The bound account is being deleted',
+    description: 'The bound account is being deleted or is switched off',
     schema: accountDeletionResponseSchema,
   },
   {
@@ -114,7 +114,8 @@ export const skillContracts: EndpointContract[] = [
       ...errorResponses,
       {
         status: 409,
-        description: 'The Skill name already exists, or the bound account is being deleted',
+        description:
+          'The Skill name already exists, or the bound account is being deleted or is switched off',
         schema: z.union([agentManagementErrorSchema, accountDeletionResponseSchema]),
       },
     ],
@@ -147,7 +148,7 @@ export const skillContracts: EndpointContract[] = [
       {
         status: 409,
         description:
-          'The skill changed since the provided expectedVersion, or the bound account is being deleted',
+          'The skill changed since the provided expectedVersion, or the bound account is being deleted or is switched off',
         schema: z.union([agentManagementErrorSchema, accountDeletionResponseSchema]),
       },
     ],
@@ -211,7 +212,7 @@ export const skillContracts: EndpointContract[] = [
       {
         status: 409,
         description:
-          'The file changed while it was being deleted, or the bound account is being deleted',
+          'The file changed while it was being deleted, or the bound account is being deleted or is switched off',
         schema: z.union([agentManagementErrorSchema, accountDeletionResponseSchema]),
       },
     ],

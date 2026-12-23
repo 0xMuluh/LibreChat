@@ -10,8 +10,8 @@ import type {
   CreateUserIfAbsent,
   LoginUserResolution,
 } from './provision';
+import { createUserOnce, resolveLoginUser } from './provision';
 import { withBootstrapRole } from './bootstrap';
-import { createUserOnce } from './provision';
 
 /** Finds the account an LDAP login continues as; one owned by another provider fails the login. */
 export async function findLdapUser({
@@ -26,7 +26,7 @@ export async function findLdapUser({
     logger.info(`[ldapStrategy] User ${user._id} already exists with provider ${user.provider}`);
     return { user: null, error: ErrorTypes.AUTH_FAILED };
   }
-  return { user, error: null };
+  return resolveLoginUser(user);
 }
 
 /**

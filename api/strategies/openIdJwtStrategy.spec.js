@@ -704,7 +704,7 @@ describe('openIdJwtStrategy – auth user document cache', () => {
     expect(result).toEqual({
       user: false,
       info: {
-        message: 'Account deletion is in progress',
+        message: 'This account is not available',
         code: 'ACCOUNT_DELETION_IN_PROGRESS',
       },
     });

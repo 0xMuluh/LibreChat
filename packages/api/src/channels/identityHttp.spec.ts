@@ -88,6 +88,7 @@ beforeEach(async () => {
     },
     canUse: async (_actor, userId) =>
       ['user-a', 'user-b'].includes(userId) && (mode === 'per_user' || userId === 'user-a'),
+    isPrincipalActive: async () => true,
     publicBaseUrl: 'http://127.0.0.1:3088',
     ticketLifetimeMs: 60000,
     linkLifetimeMs: 600000,

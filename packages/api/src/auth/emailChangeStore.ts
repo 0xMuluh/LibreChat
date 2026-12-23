@@ -27,6 +27,7 @@ interface StoredUser {
   role?: string;
   tenantId?: Identifier;
   idOnTheSource?: string | null;
+  deactivatedAt?: Date | null;
 }
 
 interface StoredToken {
@@ -95,7 +96,8 @@ export interface EmailChangeRuntime {
   appName: string;
 }
 
-const USER_FIELDS = 'email _id name username provider role tenantId idOnTheSource +password';
+const USER_FIELDS =
+  'email _id name username provider role tenantId idOnTheSource deactivatedAt +password';
 const IDENTITY_FIELDS = 'email _id tenantId';
 
 function identifier(value?: Identifier): string | undefined {
@@ -116,6 +118,7 @@ function toUser(stored: StoredUser | null): EmailChangeUser | null {
     provider: stored.provider,
     role: stored.role,
     tenantId: identifier(stored.tenantId),
+    deactivatedAt: stored.deactivatedAt,
     /** Carried through so principal resolution does not re-read the user we just loaded;
      *  an explicit `null` is a resolved answer and must survive, unlike an absent field. */
     ...(Object.prototype.hasOwnProperty.call(stored, 'idOnTheSource')

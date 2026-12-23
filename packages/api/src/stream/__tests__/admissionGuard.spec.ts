@@ -31,7 +31,7 @@ describe('GenerationJobManager admission guard', () => {
     await expect(manager.createJob('denied', 'user-1', 'denied')).rejects.toMatchObject({
       code: 'ACCOUNT_DELETION_IN_PROGRESS',
       status: 409,
-      message: 'Account deletion is in progress',
+      message: 'This account is not available',
     });
     expect(await store.getJob('denied')).toBeNull();
   });

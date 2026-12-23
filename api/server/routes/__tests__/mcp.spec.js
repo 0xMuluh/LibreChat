@@ -197,6 +197,7 @@ jest.mock('~/models', () => ({
   findPluginAuthsByKeys: jest.fn(),
   getRoleByName: jest.fn(),
   recordAuditEntry: jest.fn(),
+  isAgentTriggerPrincipalActive: jest.fn().mockResolvedValue(true),
 }));
 
 jest.mock('~/server/services/Config', () => ({
@@ -1882,6 +1883,40 @@ describe('MCP Routes', () => {
       expect(response.headers.location).toContain('/oauth/error');
       expect(MCPOAuthHandler.completeOAuthFlow).not.toHaveBeenCalled();
       expect(MCPTokenStorage.storeTokens).not.toHaveBeenCalled();
+    });
+
+    it('stores nothing for an account that is not in use', async () => {
+      const flowId = 'test-user-id:test-server';
+      const mockFlowManager = {
+        getFlowState: jest.fn().mockResolvedValue({ status: 'PENDING', createdAt: Date.now() }),
+        failFlowIfCurrent: jest.fn().mockResolvedValue(true),
+        completeFlow: jest.fn(),
+      };
+      require('~/config').getFlowStateManager.mockReturnValue(mockFlowManager);
+      MCPOAuthHandler.getFlowState.mockResolvedValue({
+        state: flowId,
+        serverName: 'test-server',
+        userId: 'test-user-id',
+        serverUrl: 'https://mcp.example.com/mcp',
+      });
+      mockRegistryInstance.getServerConfig.mockResolvedValue({
+        url: 'https://mcp.example.com/mcp',
+      });
+      mockOAuthCompletion({ access_token: 'token' });
+      const { isAgentTriggerPrincipalActive } = require('~/models');
+      isAgentTriggerPrincipalActive.mockResolvedValueOnce(false);
+
+      const response = await request(app)
+        .get('/api/mcp/test-server/oauth/callback')
+        .set('Cookie', [`oauth_csrf=${generateTestCsrfToken(flowId)}`])
+        .query({ code: 'test-auth-code', state: flowId });
+
+      expect(isAgentTriggerPrincipalActive).toHaveBeenCalledWith('test-user-id');
+      expect(response.headers.location).toBe(`${getBasePath()}/oauth/error?error=callback_failed`);
+      expect(mockFlowManager.failFlowIfCurrent).toHaveBeenCalledTimes(1);
+      expect(MCPOAuthHandler.completeOAuthFlow).not.toHaveBeenCalled();
+      expect(MCPTokenStorage.storeTokens).not.toHaveBeenCalled();
+      expect(mockFlowManager.completeFlow).not.toHaveBeenCalled();
     });
 
     it('keeps a Config callback live when inspected config resolution omits the server', async () => {

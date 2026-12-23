@@ -21,6 +21,7 @@ import {
   runAsSystem,
 } from '@librechat/data-schemas';
 import type {
+  AccountState,
   AgentTriggerDeliveryMethods,
   AgentTriggerDeliveryStatusRecord,
 } from '@librechat/data-schemas';
@@ -42,6 +43,7 @@ import type { AgentTriggerEnvelope } from './envelope';
 import type { BoundAddress } from '../../app/origin';
 import { AgentTriggerDeliveryDeferredError, createAgentTriggerDeliveryEngine } from './engine';
 import { generateAgentTriggerToken, generateFixedScheduleToken } from '../../crypto/jwt';
+import { AgentTriggerExecutionError, createAgentTriggerExecutionHost } from './host';
 import { BACKGROUND_TOOL_COMPLETION_SOURCE } from '../backgroundCompletionWakeup';
 import { isShutdownInProgress, registerShutdownTask } from '../../app/shutdown';
 import { createIdleRecoveryLoop, resolveIdleCeilingMs } from '../recovery';
@@ -50,7 +52,6 @@ import { withDetachedTelemetry } from '~/protection/detached';
 import { AGENT_QUEUED_TURN_SOURCE } from '../chat/origin';
 import { prepareAgentTriggerDelivery } from './delivery';
 import { selfOriginFromAddress } from '../../app/origin';
-import { createAgentTriggerExecutionHost } from './host';
 import { parseAgentTriggerEnvelope } from './envelope';
 import { WAITING_RETRY_CAP_MS } from './backoff';
 
@@ -60,6 +61,8 @@ const COMPLETION_WAKEUP_SOURCES = [BACKGROUND_TOOL_COMPLETION_SOURCE, SUBAGENT_C
 const SETTLED_CONVERSATION_SOURCES = [...COMPLETION_WAKEUP_SOURCES, AGENT_QUEUED_TURN_SOURCE];
 
 export const AGENT_TRIGGER_TOKEN_TTL = '60s';
+/** The failure code of a delivery that ended because its principal's account is switched off. */
+export const DEACTIVATED_PRINCIPAL_CODE = 'ACCOUNT_DEACTIVATED';
 const DEFAULT_USER_DRAIN_TIMEOUT_MS = 35_000;
 const DEFAULT_USER_DRAIN_POLL_MS = 100;
 const DEFAULT_PURGE_RECOVERY_INTERVAL_MS = 30_000;
@@ -117,6 +120,8 @@ export interface AgentTriggerServiceDeps {
   methods?: AgentTriggerDeliveryPersistence;
   deliveryOptions?: AgentTriggerDeliveryEngineOptions;
   isPrincipalActive?: (userId: string) => boolean | Promise<boolean>;
+  /** Tells at dispatch whether an inactive principal is switched off or being deleted. */
+  getAccountState?: (userId: string) => Promise<AccountState>;
   userDrainTimeoutMs?: number;
   userDrainPollMs?: number;
   purgeRecoveryIntervalMs?: number;
@@ -522,6 +527,26 @@ export function createAgentTriggerService(deps: AgentTriggerServiceDeps = {}): A
     }
   };
 
+  /** A switched-off principal's delivery is given up, so it does not run when the account is
+   *  switched on again. An account being deleted defers its deliveries until they are purged. */
+  const requireDispatchPrincipal = async (envelope: AgentTriggerEnvelope): Promise<void> => {
+    const { userId } = envelope.principal;
+    try {
+      await requireActivePrincipal(userId);
+    } catch (error) {
+      if ((await runAsSystem(async () => deps.getAccountState?.(userId))) !== 'deactivated') {
+        throw error;
+      }
+      throw new AgentTriggerExecutionError('This account is not available', {
+        mode: envelope.mode,
+        certainty: 'definite',
+        retryable: false,
+        code: DEACTIVATED_PRINCIPAL_CODE,
+        status: 403,
+      });
+    }
+  };
+
   const dispatchForActivePrincipal = async (
     envelope: unknown,
     options?: {
@@ -535,7 +560,7 @@ export function createAgentTriggerService(deps: AgentTriggerServiceDeps = {}): A
     },
   ): Promise<AgentTriggerExecutionResult> => {
     const parsed = parseAgentTriggerEnvelope(envelope);
-    await requireActivePrincipal(parsed.principal.userId);
+    await requireDispatchPrincipal(parsed);
     await deps.authorizeSource?.(parsed);
     if (
       options?.requiredWorkerCapability === AGENT_TRIGGER_WORKER_CAPABILITY_SUBSCRIPTION_MANUAL_V2

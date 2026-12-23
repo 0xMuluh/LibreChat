@@ -2,7 +2,7 @@ import type { NextFunction, Response } from 'express';
 import type { OAuthFailureLog, OAuthFailureRequest } from './failure';
 import type { AuthFailureRedirectOptions } from './callback';
 import { buildOAuthFailureLog, getOAuthFailureMessage, hasOAuthErrorQuery } from './failure';
-import { redirectToAuthFailure } from './callback';
+import { redirectToAuthFailure, selectAuthFailedError } from './callback';
 
 export type OAuthErrorHandlerOptions = AuthFailureRedirectOptions & {
   logger: { warn: (message: string, details: OAuthFailureLog) => void };
@@ -39,6 +39,9 @@ export function createOAuthErrorHandler({
         defaultMessage: message,
       }),
     );
-    return redirectToAuthFailure(res, { clientDomain, authFailedError });
+    return redirectToAuthFailure(res, {
+      clientDomain,
+      authFailedError: selectAuthFailedError(message, authFailedError),
+    });
   };
 }

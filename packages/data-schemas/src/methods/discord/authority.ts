@@ -1,3 +1,4 @@
+import { activeAccountFilter, presentAccountFilter } from '~/utils/account';
 import { responseScopeKeys, isResponseScopeClosed } from '../responseScope';
 import { getTenantId, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { createResponseScopeModel } from '~/models/responseScope';
@@ -8,10 +9,12 @@ export function tenant(): string | undefined {
   if (id === SYSTEM_TENANT_ID) throw new TypeError('Discord application requires tenant scope');
   return id || undefined;
 }
-export async function active(
+
+async function matches(
   db: typeof import('mongoose'),
   userId: string,
-  tenantId?: string,
+  tenantId: string | undefined,
+  state: ReturnType<typeof presentAccountFilter>,
 ): Promise<boolean> {
   if (!db.isValidObjectId(userId)) return false;
   const [user, closed] = await Promise.all([
@@ -19,7 +22,7 @@ export async function active(
       .exists({
         _id: userId,
         tenantId: tenantId ?? { $in: [null, ''] },
-        agentTriggerDeletionStartedAt: { $exists: false },
+        ...state,
       })
       .read('primary'),
     isResponseScopeClosed(db, { userId, tenantId }, ''),
@@ -27,8 +30,26 @@ export async function active(
   return user != null && !closed;
 }
 
-/** Return each eligible owner's actual tenant. An application must match both values. */
-export async function activeDiscordOwners(
+/** Whether a person may act now, as a manager or a linked member. A switched-off one may not. */
+export const active = (
+  db: typeof import('mongoose'),
+  userId: string,
+  tenantId?: string,
+): Promise<boolean> => matches(db, userId, tenantId, activeAccountFilter());
+
+/**
+ * Whether what a person set up for others still stands: an application, a server or a channel
+ * binding. It does while the account is switched off, so the bot keeps answering their colleagues
+ * and another manager can take it over. Account deletion ends it.
+ */
+export const present = (
+  db: typeof import('mongoose'),
+  userId: string,
+  tenantId?: string,
+): Promise<boolean> => matches(db, userId, tenantId, presentAccountFilter());
+
+/** Return the actual tenant of each `present` owner. An application must match both values. */
+export async function presentDiscordOwners(
   db: typeof import('mongoose'),
   owners: { createdBy: string; tenantId?: string }[],
 ): Promise<Map<string, string | undefined>> {
@@ -47,7 +68,7 @@ export async function activeDiscordOwners(
     createUserModel(db)
       .find({
         _id: { $in: valid.map((row) => row.createdBy) },
-        agentTriggerDeletionStartedAt: { $exists: false },
+        ...presentAccountFilter(),
       })
       .select('_id tenantId')
       .read('primary')

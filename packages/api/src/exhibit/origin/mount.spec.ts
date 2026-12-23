@@ -283,6 +283,10 @@ describe('createArtifactMount', () => {
           ),
       ],
       [
+        'the account is switched off',
+        async (_id) => mongoose.models.User.updateOne({ _id }, { deactivatedAt: new Date() }),
+      ],
+      [
         'the password has changed',
         async (_id) =>
           mongoose.models.User.updateOne({ _id }, { credentialsChangedAt: new Date(5_000) }),

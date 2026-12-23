@@ -680,7 +680,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
   const error = result.error;
 
   if (error) {
-    throw new Error(ErrorTypes.AUTH_FAILED);
+    throw new Error(error);
   }
 
   let appConfig = user ? await resolveAppConfigForUser(getAppConfig, user) : baseConfig;
@@ -901,7 +901,7 @@ function createOpenIDCallback(existingUsersOnly) {
       if (err.message === 'Email domain not allowed') {
         return done(null, false, { message: err.message });
       }
-      if (err.message === ErrorTypes.AUTH_FAILED) {
+      if (err.message === ErrorTypes.AUTH_FAILED || err.message === ErrorTypes.AUTH_DEACTIVATED) {
         return done(null, false, { message: err.message });
       }
       if (err.message && err.message.includes('role to log in')) {

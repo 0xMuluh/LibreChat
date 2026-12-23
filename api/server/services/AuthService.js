@@ -32,6 +32,7 @@ const {
   hashSecret,
   compareSecret,
   issuePasswordReset,
+  PASSWORD_RESET_REQUEST_FIELDS,
   PASSWORD_RESET_REQUEST_MESSAGE,
   getOpenIDAppAccessToken,
   getOpenIDBearerAudiences,
@@ -405,7 +406,7 @@ const requestPasswordReset = async (req) => {
     return error;
   }
 
-  const user = await findUser({ email }, 'email _id role tenantId');
+  const user = await findUser({ email }, PASSWORD_RESET_REQUEST_FIELDS);
   let appConfig = baseConfig;
   if (user) {
     try {
@@ -560,6 +561,12 @@ const setCloudFrontAuthCookies = (req, res, user, options = {}) => {
  */
 const setAuthTokens = async (userId, res, _session = null, req = null, options = {}) => {
   try {
+    const user = await getUserById(userId);
+    /** No session is made for a switched-off account. */
+    if (user?.deactivatedAt != null) {
+      throw new Error(ErrorTypes.AUTH_DEACTIVATED);
+    }
+
     let session = _session;
     let refreshToken;
     let refreshTokenExpires;
@@ -575,7 +582,6 @@ const setAuthTokens = async (userId, res, _session = null, req = null, options =
       refreshTokenExpires = session.expiration.getTime();
     }
 
-    const user = await getUserById(userId);
     const sessionExpiry = math(process.env.SESSION_EXPIRY, DEFAULT_SESSION_EXPIRY);
     const token = await generateToken(user, sessionExpiry);
 

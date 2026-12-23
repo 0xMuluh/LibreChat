@@ -3,6 +3,7 @@ import { channelConfigSchema } from 'librechat-data-provider';
 import type {
   AppConfig,
   IUser,
+  AccountState,
   AgentChannelRecord,
   ChannelRunRecord,
 } from '@librechat/data-schemas';
@@ -21,7 +22,7 @@ import { channelWorkerSettings } from './settings';
 export interface ChannelApplicationPolicyDependencies {
   readAppConfig: (options?: GetAppConfigOptions) => Promise<AppConfig>;
   findUser: (query: { _id: string }) => Promise<IUser | null>;
-  isPrincipalActive: (userId: string) => Promise<boolean>;
+  getAccountState: (userId: string) => Promise<AccountState>;
 }
 export interface ChannelApplicationPolicy {
   config: (user?: IUser) => Promise<ChannelConfig>;
@@ -84,7 +85,10 @@ export function createChannelApplicationPolicy(
     feedbackPolicy: async (owner) => {
       if (applicationTenant(owner.tenantId) !== applicationTenant(getTenantId()))
         throw new Error('Channel policy tenant changed');
-      if (!(await deps.isPrincipalActive(owner.userId))) return null;
+      // Settings are only read here, so colleagues can still rate the answers in a channel that a
+      // switched-off person connected.
+      const state = await deps.getAccountState(owner.userId);
+      if (state !== 'active' && state !== 'deactivated') return null;
       const appConfig = await ownerConfig(owner.tenantId, owner.userId);
       const config = channelConfigSchema.parse(appConfig.endpoints?.agents?.channels ?? {});
       if (!config.enabled || appConfig.interfaceConfig?.feedback === false) return null;

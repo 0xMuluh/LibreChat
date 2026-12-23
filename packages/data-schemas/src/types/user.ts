@@ -73,6 +73,8 @@ export interface IUser extends Document {
   termsAcceptedSource?: 'migration';
   /** Internal fence that prevents agent-trigger admission during account deletion. */
   agentTriggerDeletionStartedAt?: Date;
+  /** Since when the account is switched off: nobody signs in to it and nothing runs as it. */
+  deactivatedAt?: Date | null;
   /** Durable identity shared by every offline recovery of this erasure attempt. */
   agentTriggerDeletionAttemptId?: string;
   /** Expiring fences closing subagent admission while bulk deletions drain. */

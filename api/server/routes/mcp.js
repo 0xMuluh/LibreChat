@@ -152,6 +152,11 @@ router.get(
       flowManager,
       completeOAuthFlow,
     }) => {
+      const { userId } = flowState;
+      /** The provider's redirect carries no sign-in, so the flow's account is checked here. */
+      if (userId && userId !== 'system' && !(await db.isAgentTriggerPrincipalActive(userId))) {
+        throw new Error('This account is not available');
+      }
       const resolveTarget = () =>
         resolveMCPOAuthTarget(
           { serverName, flow: flowState, principal: { userId: flowState.userId } },

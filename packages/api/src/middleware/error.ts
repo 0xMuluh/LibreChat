@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { MongoServerError, ValidationError, CustomError } from '~/types';
 import { MCPAuthenticationRefreshError, MCPAuthenticationRejectedError } from '~/mcp/errors';
 import { buildTenantIsolationErrorLogContext } from './auth';
+import { selectAuthFailedError } from '~/oauth/callback';
 import { OpenIDReauthRequiredError } from '~/utils/oidc';
 
 const handleDuplicateKeyError = (err: MongoServerError, res: Response) => {
@@ -77,7 +78,8 @@ export const ErrorController = (
       req.originalUrl.includes('/callback')
     ) {
       const domain = process.env.DOMAIN_CLIENT || 'http://localhost:3080';
-      return res.redirect(`${domain}/login?redirect=false&error=${ErrorTypes.AUTH_FAILED}`);
+      const code = selectAuthFailedError(error.message, ErrorTypes.AUTH_FAILED);
+      return res.redirect(`${domain}/login?redirect=false&error=${code}`);
     }
 
     if (isValidationError(error)) {

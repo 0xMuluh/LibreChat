@@ -185,6 +185,13 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: Date,
       select: false,
     },
+    /**
+     * Since when the account is switched off. An add-on sets and unsets it. A read that selects
+     * fields has to name it; every other read returns it.
+     */
+    deactivatedAt: {
+      type: Date,
+    },
     agentTriggerDeletionAttemptId: {
       type: String,
       select: false,

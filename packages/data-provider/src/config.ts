@@ -7689,6 +7689,10 @@ export enum ErrorTypes {
    */
   AUTH_BANNED = 'auth_banned',
   /**
+   * Authentication rejected because the account is switched off
+   */
+  AUTH_DEACTIVATED = 'auth_deactivated',
+  /**
    * Authentication request was not sent from this application's origin
    */
   AUTH_CROSS_ORIGIN = 'auth_cross_origin',

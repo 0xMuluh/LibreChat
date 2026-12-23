@@ -77,6 +77,7 @@ const subagentThreadTaskStore = createSubagentThreadTaskStore(
   },
   {
     isOwnerActive: db.isSubagentOwnerAdmissible,
+    isOwnerPresent: db.isSubagentOwnerPresent,
     fenceOwnerAdmission: db.fenceSubagentAdmission,
     renewOwnerAdmission: db.renewSubagentAdmission,
     releaseOwnerAdmission: db.releaseSubagentAdmission,

@@ -199,7 +199,7 @@ const IDEMPOTENCY_TTL_SECONDS = 25 * 60 * 60;
 const LEGACY_IDEMPOTENCY_TTL_SECONDS = 26 * 60 * 60;
 const OAUTH_TOOL_CALL_PREFIX = `oauth${Constants.mcp_delimiter}`;
 const SHUTDOWN_SUBSCRIBER_ERROR = 'Server is shutting down';
-const ACCOUNT_DELETION_JOB_ERROR = 'Generation stopped because the account is being deleted';
+const ACCOUNT_UNAVAILABLE_JOB_ERROR = 'Generation stopped because this account is not available';
 const SHUTTING_DOWN_ERROR = 'Generation job manager is shutting down';
 /** Internal transport signal: durable terminal state exists, but its DONE
  * publication failed. HTTP subscribers must reconnect rather than treating
@@ -3247,7 +3247,7 @@ class GenerationJobManagerClass {
       try {
         await this.completeJob(
           streamId,
-          postCommitRefusal != null ? ACCOUNT_DELETION_JOB_ERROR : SHUTDOWN_JOB_ERROR,
+          postCommitRefusal != null ? ACCOUNT_UNAVAILABLE_JOB_ERROR : SHUTDOWN_JOB_ERROR,
           jobData.createdAt,
         );
         if (jobData.providerExecutionId) {

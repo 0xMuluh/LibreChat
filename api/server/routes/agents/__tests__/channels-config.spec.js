@@ -52,7 +52,7 @@ it('resolves strict effective management configuration once through the actual v
   mockPolicy = createChannelApplicationPolicy({
     readAppConfig: mockReadConfig,
     findUser: jest.fn(),
-    isPrincipalActive: async () => true,
+    getAccountState: async () => 'active',
   });
   const app = express();
   app.use((req, _res, next) => {

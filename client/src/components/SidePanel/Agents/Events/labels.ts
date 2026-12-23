@@ -247,6 +247,7 @@ export const skipLabels: Record<string, TranslationKeys> = {
   event: 'com_ui_events_skip_event',
   connection: 'com_ui_events_skip_connection',
   target: 'com_ui_events_skip_target',
+  owner: 'com_ui_events_skip_owner',
   repository: 'com_ui_events_skip_repository',
   branch: 'com_ui_events_skip_branch',
   label: 'com_ui_events_skip_label',

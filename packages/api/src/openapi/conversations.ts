@@ -39,7 +39,7 @@ const errors: ResponseContract[] = [
   },
   {
     status: 409,
-    description: 'The bound account is being deleted',
+    description: 'The bound account is being deleted or is switched off',
     schema: accountDeletionResponseSchema,
   },
   {

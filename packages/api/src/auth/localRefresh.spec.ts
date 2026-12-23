@@ -215,6 +215,23 @@ describe('local refresh shared by several tabs', () => {
     }
   });
 
+  it('refuses a switched-off account without rotating its session, until it is switched on', async () => {
+    const userId = await createUser();
+    const { refreshToken } = await methods.createSession(userId);
+    const deps = createDeps();
+    const users = mongoose.models.User;
+
+    await users.updateOne({ _id: userId }, { $set: { deactivatedAt: new Date() } });
+    const refused = await refresh(deps, refreshToken);
+    expect(refused.status).toBe(401);
+    expect(accessToken(refused)).toBeUndefined();
+
+    await users.updateOne({ _id: userId }, { $unset: { deactivatedAt: 1 } });
+    const served = await refresh(deps, refreshToken);
+    expect(served.status).toBe(200);
+    expect(served.cookies.refreshToken).toEqual(expect.any(String));
+  });
+
   it('refuses the replaced token after the session was revoked', async () => {
     const userId = await createUser();
     const { refreshToken: initial } = await methods.createSession(userId);

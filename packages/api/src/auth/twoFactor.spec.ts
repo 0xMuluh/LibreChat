@@ -1285,7 +1285,7 @@ describe('createBlockRetiredSetupToken', () => {
 
     expect(getUserById).toHaveBeenCalledWith(
       'user-1',
-      'twoFactorEnrolledAt credentialsChangedAt +twoFactorSetupCancelledAt',
+      'twoFactorEnrolledAt credentialsChangedAt deactivatedAt +twoFactorSetupCancelledAt',
     );
   });
 

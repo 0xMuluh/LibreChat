@@ -246,6 +246,19 @@ describe('OpenID OAuth callback helpers', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('tells the login page that the account is switched off', () => {
+    const res = createResponse();
+    const { middleware } = createAuthenticator((callback) =>
+      callback(null, false, { message: 'auth_deactivated' }),
+    );
+
+    middleware(createRequest(), res, createNext());
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      'http://client.test/login?redirect=false&error=auth_deactivated',
+    );
+  });
+
   it('logs login errors and sends them to the error handler', () => {
     const user = { id: 'user-1' };
     const req = createRequest();

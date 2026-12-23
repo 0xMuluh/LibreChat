@@ -308,7 +308,7 @@ function createSamlCallback(existingUsersOnly = false) {
 
       const found = await findSamlUser({ findUser, nameID, email: userEmail });
       if (found.error) {
-        return done(null, false, { message: ErrorTypes.AUTH_FAILED });
+        return done(null, false, { message: found.error });
       }
       let user = found.user;
 

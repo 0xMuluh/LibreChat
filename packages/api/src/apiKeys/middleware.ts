@@ -145,7 +145,7 @@ export function createRequireApiKeyAuth(deps: ApiKeyAuthDependencies) {
       if (!principalActive) {
         return res.status(409).json({
           error: {
-            message: 'Account deletion is in progress',
+            message: 'This account is not available',
             type: 'invalid_request_error',
             code: 'account_deletion_in_progress',
           },

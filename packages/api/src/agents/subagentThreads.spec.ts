@@ -52,6 +52,7 @@ import {
   getMCPRequestSignal,
 } from '~/mcp/request';
 import { controlFingerprint, SubagentTaskOwnerUnavailableError } from './subagentTaskRouting';
+import { createDetachedSubagentUsageRecorder, createSubagentUsageSink } from './usage';
 import { createTriggerExecutionContext } from '~/agents/authority/context';
 import { snapshotActivity, snapshotActivitySummary } from './digest';
 import { resolveScheduledMCPBearerConfig } from '~/schedules/bearer';
@@ -59,11 +60,11 @@ import { SUBAGENT_COMPLETION_DELIVERY } from './subagentDelivery';
 import { createSubagentAttemptKey } from './subagentThreadIds';
 import { SubagentActivityStream } from './subagentActivity';
 import { executeWorkspaceTool } from '~/code/workspace';
+import { detachedUsageDeps } from '~/agents/chat/usage';
 import { runCheckBackgroundTask } from './background';
 import { SUBAGENT_ACTIVITY_LIMITS } from './activity';
 import { asTurn } from '~/agents/chat/turn.helper';
 import { InMemoryEventTransport } from '~/stream';
-import { createSubagentUsageSink } from './usage';
 
 let mongod: MongoMemoryServer;
 let methods: AllMethods;
@@ -3183,6 +3184,109 @@ describe('SubagentThreadTaskStore', () => {
       cacheRead: 0,
       cost: 0.25,
     });
+  });
+
+  it('ends the child of a switched-off owner with a note, charges it, and continues on return', async () => {
+    const account = mongoose.models.User;
+    const userId = String((await account.create({ email: `${randomUUID()}@example.com` }))._id);
+    const parentConversationId = randomUUID();
+    await saveParent(userId, parentConversationId);
+    const store = new SubagentThreadTaskStore(methods, {
+      isOwnerActive: methods.isSubagentOwnerAdmissible,
+      isOwnerPresent: methods.isSubagentOwnerPresent,
+      leaseHeartbeatMs: 10,
+    });
+    const config = buildSubagentThreadTaskConfig(store, { userId, parentConversationId });
+    const record = createDetachedSubagentUsageRecorder(detachedUsageDeps(methods), {
+      user: userId,
+      conversationId: parentConversationId,
+      balance: { enabled: false },
+      transactions: { enabled: true },
+    });
+    const sink = createSubagentUsageSink([], undefined, record);
+    const entered = Promise.withResolvers<void>();
+    const started = store.start(
+      taskRequest(config.scopeId, {
+        run: async ({ signal }) => {
+          entered.resolve();
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+          await sink({
+            usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+            model: 'gpt-5-mini',
+            provider: 'openAI',
+            subagentType: 'researcher-agent',
+            subagentRunId: 'child-run',
+            subagentAgentId: 'researcher-agent',
+            runId: 'parent-run',
+          });
+          throw signal.reason;
+        },
+      }),
+    );
+    const threadId = requireThreadId(started);
+    const thread = () =>
+      methods.getMessages({ user: userId, conversationId: threadId }, '+subagentTask');
+    await entered.promise;
+
+    await account.updateOne({ _id: userId }, { deactivatedAt: new Date() });
+    await waitForSettled(store, config.scopeId, started);
+    await waitUntil(async () => (await thread()).length === 2, 'the note that ends the child');
+    /** The thread takes its next child once the last one has let go of it. */
+    const free = () =>
+      waitUntil(() => !store.isThreadActiveForOwner(userId, threadId), 'the thread to be free');
+    await free();
+    expect((await thread())[1]).toMatchObject({
+      text: 'Subagent task was cancelled.',
+      unfinished: false,
+      subagentTask: { status: 'cancelled' },
+      metadata: { usage: { input: 100, output: 20 } },
+    });
+    expect(await mongoose.models.Transaction.countDocuments({ user: userId })).toBe(2);
+
+    const run = jest.fn(taskRequest(config.scopeId).run);
+    const refused = store.start(taskRequest(config.scopeId, { threadId, run }));
+    await waitForSettled(store, config.scopeId, refused);
+    await free();
+    expect(run).not.toHaveBeenCalled();
+    expect(await thread()).toHaveLength(2);
+
+    await account.updateOne({ _id: userId }, { $unset: { deactivatedAt: 1 } });
+    const continued = store.start(taskRequest(config.scopeId, { threadId, run }));
+    await waitForSettled(store, config.scopeId, continued);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await thread()).map((message) => message.subagentTask?.status)).toEqual([
+      'running',
+      'cancelled',
+      'running',
+      'completed',
+    ]);
+  });
+
+  it('stores the answer of a child that ends just after its owner was switched off', async () => {
+    const account = mongoose.models.User;
+    const userId = String((await account.create({ email: `${randomUUID()}@example.com` }))._id);
+    const parentConversationId = randomUUID();
+    await saveParent(userId, parentConversationId);
+    const store = new SubagentThreadTaskStore(methods, {
+      isOwnerActive: methods.isSubagentOwnerAdmissible,
+      isOwnerPresent: methods.isSubagentOwnerPresent,
+    });
+    const config = buildSubagentThreadTaskConfig(store, { userId, parentConversationId });
+    const text = 'Finished the investigation.';
+    const started = store.start(
+      taskRequest(config.scopeId, {
+        run: async () => {
+          await account.updateOne({ _id: userId }, { deactivatedAt: new Date() });
+          return { content: text, messages: [new AIMessage(text)] };
+        },
+      }),
+    );
+    await waitForSettled(store, config.scopeId, started);
+
+    const conversationId = requireThreadId(started);
+    const thread = await methods.getMessages({ user: userId, conversationId }, '+subagentTask');
+    expect(thread).toHaveLength(2);
+    expect(thread[1]).toMatchObject({ text, subagentTask: { status: 'completed' } });
   });
 
   it('persists graph children without assigning a saved-agent identity', async () => {

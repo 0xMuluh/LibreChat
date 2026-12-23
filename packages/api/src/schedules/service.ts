@@ -207,7 +207,7 @@ export interface SchedulesServiceDeps extends RunBalanceStore {
   confirmScheduleProviderOwnerLoss?: (
     owner: ScheduleProviderOwner,
   ) => Promise<ScheduleProviderOwner | null>;
-  /** Whether this user's account deletion has begun. Fail-closed (unknown == true). */
+  /** Whether the account is switched off or being deleted. Fail-closed (unknown == true). */
   isUserDeleting: (userId: string) => Promise<boolean>;
   /** Shared durable trigger admission from the merged agent-trigger service. */
   enqueueAgentTrigger: ScheduleEngineDeps['enqueueTrigger'];

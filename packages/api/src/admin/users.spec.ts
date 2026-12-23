@@ -1,6 +1,7 @@
-import { Types } from 'mongoose';
-import { buildUserSearchFilter } from '@librechat/data-schemas';
+import mongoose, { Types } from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PrincipalType, SystemRoles } from 'librechat-data-provider';
+import { buildUserSearchFilter, createMethods, createModels } from '@librechat/data-schemas';
 import type { IUser, UserDeleteResult } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
@@ -927,5 +928,60 @@ describe('createAdminUsersHandlers', () => {
       expect(deps.cancelAgentTriggerUserPurge).not.toHaveBeenCalled();
       expect(deps.cancelAgentTriggerUserDeletion).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a switched-off account', () => {
+  let mongoServer: MongoMemoryServer;
+  let methods: ReturnType<typeof createMethods>;
+  let id: string;
+  const deactivatedAt = new Date('2026-12-22T08:00:00.000Z');
+
+  beforeAll(async () => {
+    mongoServer = await MongoMemoryServer.create();
+    await mongoose.connect(mongoServer.getUri());
+    createModels(mongoose);
+    methods = createMethods(mongoose);
+  });
+
+  afterAll(async () => {
+    await mongoose.disconnect();
+    await mongoServer?.stop();
+  });
+
+  beforeEach(async () => {
+    await mongoose.models.User.deleteMany({});
+    const user = await mongoose.models.User.create({ email: 'away@example.com', deactivatedAt });
+    id = user._id.toString();
+  });
+
+  /** The handlers on the real account store, with nothing running that a deletion must stop. */
+  const handlers = (overrides: Partial<AdminUsersDeps> = {}) =>
+    createAdminUsersHandlers(createDeps({ ...methods, ...overrides } as Partial<AdminUsersDeps>));
+
+  it('is listed and found', async () => {
+    const list = createReqRes();
+    await handlers().listUsers(list.req, list.res);
+    expect(list.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1 }));
+    expect(list.json.mock.calls[0][0].users).toEqual([expect.objectContaining({ id })]);
+
+    const search = createReqRes({ query: { q: 'away' } });
+    await handlers().searchUsers(search.req, search.res);
+    expect(search.json.mock.calls[0][0].users).toEqual([expect.objectContaining({ id })]);
+  });
+
+  it('is deleted, and stays off when the deletion fails', async () => {
+    const failed = createReqRes({ params: { id } });
+    await handlers({
+      drainAgentTriggerDeliveriesForUser: jest.fn().mockRejectedValue(new Error('still running')),
+    }).deleteUser(failed.req, failed.res);
+    expect(failed.status).toHaveBeenCalledWith(500);
+    expect(await methods.getUserById(id)).toMatchObject({ deactivatedAt });
+    expect(await methods.getAccountState(id)).toBe('deactivated');
+
+    const { req, res, status } = createReqRes({ params: { id } });
+    await handlers().deleteUser(req, res);
+    expect(status).toHaveBeenCalledWith(200);
+    expect(await methods.getAccountState(id)).toBe('missing');
   });
 });

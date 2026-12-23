@@ -703,7 +703,7 @@ it('starts recovery and admits scoped feedback with a disabled deployment defaul
   const policy = createChannelApplicationPolicy({
     readAppConfig: readConfig,
     findUser: async ({ _id }) => ({ _id, tenantId, role: 'USER' }) as unknown as IUser,
-    isPrincipalActive: async () => true,
+    getAccountState: async () => 'active',
   });
   const guard = createChannelHandlers({
     db,
