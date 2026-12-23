@@ -49,6 +49,10 @@ async function passportLogin(req, email, password, done) {
       return done(null, false, { message: ErrorTypes.AUTH_BANNED });
     }
 
+    if (user.deactivatedAt != null) {
+      return done(null, false, { message: ErrorTypes.AUTH_DEACTIVATED });
+    }
+
     await grandfatherLegacyEmailVerification({ updateUser }, user);
 
     const unverifiedAllowed = isEnabled(process.env.ALLOW_UNVERIFIED_EMAIL_LOGIN);

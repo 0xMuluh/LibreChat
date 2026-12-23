@@ -1,3 +1,4 @@
+import { isAccountActive } from '@librechat/data-schemas';
 import {
   SystemRoles,
   Permissions,
@@ -15,7 +16,7 @@ import { checkAccess } from '~/middleware/access';
 
 /** The deletion mark is left out of a user unless it is asked for. */
 const FIELDS =
-  'role provider tenantId idOnTheSource twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt +agentTriggerDeletionStartedAt';
+  'role provider tenantId idOnTheSource twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt deactivatedAt +agentTriggerDeletionStartedAt';
 
 /**
  * When the password or the second factor of a person last changed, or 0. Both end the sessions
@@ -64,7 +65,7 @@ export function createViewerAccess({
       if (
         banned ||
         !viewer ||
-        viewer.agentTriggerDeletionStartedAt != null ||
+        !isAccountActive(viewer) ||
         credentialsOf(viewer) !== credentials ||
         isTwoFactorEnrollmentRequired(viewer)
       ) {

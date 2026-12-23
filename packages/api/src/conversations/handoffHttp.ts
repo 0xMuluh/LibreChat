@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { getTenantId, getUserId, SYSTEM_TENANT_ID } from '@librechat/data-schemas';
+import { getTenantId, getUserId, isAccountActive, SYSTEM_TENANT_ID } from '@librechat/data-schemas';
 import {
   EModelEndpoint,
   isEphemeralAgentId,
@@ -52,6 +52,7 @@ type Identity = {
   idOnTheSource?: string | null;
   tenantId?: string | null;
   agentTriggerDeletionStartedAt?: Date | null;
+  deactivatedAt?: Date | null;
 };
 type HandoffRequest = Request & { user?: Identity & { id?: string }; config?: AppConfig };
 
@@ -184,7 +185,10 @@ export function createHandoffHandlers(deps: Ports): Handlers {
   ) {
     if (isEphemeralAgentId(targetAgent)) return false;
     const [user, source, agent] = await Promise.all([
-      deps.getUserById(scope.userId, 'role tenantId idOnTheSource +agentTriggerDeletionStartedAt'),
+      deps.getUserById(
+        scope.userId,
+        'role tenantId idOnTheSource deactivatedAt +agentTriggerDeletionStartedAt',
+      ),
       deps.getConvo(scope.userId, conversationId, { omitMessages: true }),
       deps.getAgent({ id: targetAgent }),
     ]);
@@ -192,7 +196,7 @@ export function createHandoffHandlers(deps: Ports): Handlers {
       !user?.role ||
       user.role !== req.user?.role ||
       (user.idOnTheSource ?? null) !== (req.user?.idOnTheSource ?? null) ||
-      user.agentTriggerDeletionStartedAt != null ||
+      !isAccountActive(user) ||
       (user.tenantId ?? undefined) !== scope.tenantId ||
       source?.user !== scope.userId ||
       (source.tenantId ?? undefined) !== scope.tenantId ||

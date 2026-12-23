@@ -1,4 +1,9 @@
-import { persistViolationBan, checkStoredAccountBan, createRefreshUserLookup } from './ban';
+import {
+  persistViolationBan,
+  checkStoredAccountBan,
+  createRefreshUserLookup,
+  accountLoginFailureStatus,
+} from './ban';
 
 describe('persistViolationBan generation shutdown', () => {
   const violation = () => ({ user_id: 'owner', type: 'rate', violation_count: 20 });
@@ -65,6 +70,12 @@ describe('createRefreshUserLookup', () => {
     await expect(read('owner', 'email')).resolves.toBeNull();
   });
 
+  it('reads a switched-off account as missing', async () => {
+    const { read, getUserById } = lookup(undefined);
+    getUserById.mockResolvedValue({ ...user, deactivatedAt: new Date() });
+    await expect(read('owner', 'email')).resolves.toBeNull();
+  });
+
   it('returns an account without a ban', async () => {
     const { read, getUserById } = lookup(undefined);
     await expect(read('owner', 'email')).resolves.toBe(user);
@@ -102,5 +113,15 @@ describe('createRefreshUserLookup', () => {
     expect(order).toEqual(['user', 'ban']);
     release();
     await expect(pending).resolves.toBe(user);
+  });
+});
+
+describe('accountLoginFailureStatus', () => {
+  it.each([
+    ['auth_banned', 403],
+    ['auth_deactivated', 403],
+    ['Incorrect password.', 404],
+  ])('answers %s with %i', (message, status) => {
+    expect(accountLoginFailureStatus({ message })).toBe(status);
   });
 });

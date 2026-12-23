@@ -2,7 +2,7 @@ import type { DiscordCommandName } from 'librechat-data-provider';
 import { createApplicationModel } from '~/models/discord/application';
 import { createBindingModel } from '~/models/discord/binding';
 import { createGuildModel } from '~/models/discord/guild';
-import { active, tenant } from './authority';
+import { present, tenant } from './authority';
 
 export interface DiscordApplicationAuthority {
   tenantId?: string;
@@ -84,8 +84,8 @@ export function createDiscordAdmissionLookup(db: typeof import('mongoose')) {
     };
     const [grant, appOwner, guildOwner] = await Promise.all([
       bindings.findOne(key).select('current revision').read('primary').lean(),
-      active(db, guild.applicationOwner, tenantId),
-      guild.applicationOwner === guild.createdBy ? true : active(db, guild.createdBy, tenantId),
+      present(db, guild.applicationOwner, tenantId),
+      guild.applicationOwner === guild.createdBy ? true : present(db, guild.createdBy, tenantId),
     ]);
     if (!appOwner || !guildOwner) return null;
     const result = {
@@ -110,7 +110,7 @@ export function createDiscordAdmissionLookup(db: typeof import('mongoose')) {
     if (
       owner !== guild.createdBy &&
       owner !== guild.applicationOwner &&
-      !(await active(db, owner, tenantId))
+      !(await present(db, owner, tenantId))
     )
       return result;
     const [live, installation, application] = await Promise.all([

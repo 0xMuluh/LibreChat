@@ -4,6 +4,7 @@ import getLoginError from './getLoginError';
 describe('getLoginError', () => {
   it.each([
     [ErrorTypes.AUTH_CROSS_ORIGIN, 'com_auth_error_login_cross_origin'],
+    [ErrorTypes.AUTH_DEACTIVATED, 'com_auth_error_login_deactivated'],
     ['Request failed with status code 403', 'com_auth_error_login_ban'],
     ['Request failed with status code 429', 'com_auth_error_login_rl'],
     ['Request failed with status code 422', 'com_auth_error_login_unverified'],

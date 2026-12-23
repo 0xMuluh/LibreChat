@@ -11,7 +11,7 @@ import type {
 } from './provision';
 import { resolvePreAuthAppConfig, resolveAppConfigForUser } from '~/app/resolve';
 import { EMAIL_DOMAIN_NOT_ALLOWED, isEmailDomainAllowed } from './domain';
-import { createUserOnce } from './provision';
+import { createUserOnce, resolveLoginUser } from './provision';
 
 export type SocialUserLookup = {
   findUser: FindUserByFields;
@@ -47,7 +47,7 @@ export async function resolveSocialUser(
   }
   const bound = await findUser({ [key]: providerId });
   if (bound?.provider === provider) {
-    return { user: bound, error: null };
+    return resolveLoginUser(bound);
   }
 
   const address = email?.trim();
@@ -61,7 +61,7 @@ export async function resolveSocialUser(
   }
   const storedSubject = user[key as keyof UserRecord];
   if (storedSubject === providerId || (allowLegacyBinding && !storedSubject && !user.tenantId)) {
-    return { user, error: null };
+    return resolveLoginUser(user);
   }
   logger.warn(`[${provider}Login] Rejected email fallback for an incompatible provider binding`);
   return { user: null, error: ErrorTypes.AUTH_FAILED };

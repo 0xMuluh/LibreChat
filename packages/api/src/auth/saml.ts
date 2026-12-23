@@ -14,9 +14,9 @@ import type {
   CreateUserIfAbsent,
   LoginUserResolution,
 } from './provision';
+import { createUserOnce, resolveLoginUser } from './provision';
 import { createOAuthStateStore } from '~/oauth/state';
 import { consumeCacheEntry } from '~/cache/consume';
-import { createUserOnce } from './provision';
 
 const MAX_LOCAL_REQUESTS = 10_000;
 
@@ -422,7 +422,7 @@ export async function findSamlUser({
     return { user: null, error: ErrorTypes.AUTH_FAILED };
   }
 
-  return { user, error: null };
+  return resolveLoginUser(user);
 }
 
 /**

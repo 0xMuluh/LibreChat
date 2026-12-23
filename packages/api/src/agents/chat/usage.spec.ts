@@ -32,7 +32,7 @@ function methods(): jest.Mocked<UsageMethods> {
     getCacheMultiplier: jest.fn().mockReturnValue(null),
     bulkInsertTransactions: jest.fn().mockResolvedValue(undefined),
     updateBalance: jest.fn().mockResolvedValue({}),
-    isAgentTriggerPrincipalActive: jest.fn().mockResolvedValue(true),
+    getAccountState: jest.fn().mockResolvedValue('active'),
   };
 }
 
@@ -120,7 +120,6 @@ describe('collectedUsageParams', () => {
 
 describe('detached usage', () => {
   it('charges with what the turn held when the recorder was made', async () => {
-    const db = methods();
     const rates = new Map([['child', { 'child-model': { prompt: 3, completion: 4 } }]]);
     const params = detachedUsageParams(
       turn({ rates: { endpointTokenConfigByAgentId: rates } }),
@@ -137,7 +136,23 @@ describe('detached usage', () => {
       endpointTokenConfig: undefined,
       endpointTokenConfigByAgentId: rates,
     });
-    expect(detachedUsageDeps(db).isPrincipalActive).toBe(db.isAgentTriggerPrincipalActive);
+  });
+
+  it.each([
+    ['active', 1],
+    ['deactivated', 1],
+    ['deleting', 0],
+    ['missing', 0],
+  ] as const)('charges an owner whose account is %s %i times', async (state, charges) => {
+    const db = methods();
+    db.getAccountState.mockResolvedValue(state);
+    const record = createDetachedSubagentUsageRecorder(
+      detachedUsageDeps(db),
+      detachedUsageParams(turn(), { enabled: true }, { enabled: true }),
+    );
+    await record(usage);
+    expect(db.getAccountState).toHaveBeenCalledWith('turn-user');
+    expect(db.bulkInsertTransactions).toHaveBeenCalledTimes(charges);
   });
 
   it('writes after the request under its tenant and the key the run acted for', async () => {

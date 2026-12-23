@@ -92,7 +92,7 @@ export type PullRequestOAuthStore = {
   deleteTokens(
     query: { scope: string; token?: string } | { userId: string; type: string },
   ): Promise<unknown>;
-  /** Whether the user exists and no account deletion has started for it (its deletion fence). */
+  /** Whether the user exists and is neither switched off nor being deleted. */
   isAgentTriggerPrincipalActive(userId: string): Promise<boolean>;
   /** Every row of one type the user holds, whatever app or host made it. */
   findTokensOfUser(query: { userId: string; type: string }): Promise<PullRequestOAuthRow[]>;

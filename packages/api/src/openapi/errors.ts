@@ -21,8 +21,8 @@ export const errorMessageResponseSchema: z.ZodType<{ error: string }> = z
   .strict();
 
 /**
- * When the bound account is being deleted, the auth middleware sends 409 with a flat
- * `{ error, code: 'ACCOUNT_DELETION_IN_PROGRESS' }` body. The code is a fixed discriminator.
+ * When the bound account is being deleted or is switched off, the auth middleware sends 409 with
+ * a flat `{ error, code: 'ACCOUNT_DELETION_IN_PROGRESS' }` body. The code is a fixed discriminator.
  */
 export const accountDeletionResponseSchema: z.ZodType<{
   error: string;

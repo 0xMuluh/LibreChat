@@ -316,7 +316,8 @@ export async function fireSchedule(
     // Account-deletion barrier, re-checked at the DISPATCH boundary. Admission (the
     // create/update/run-now handlers) is the primary gate, but there is always a window
     // between admission and persistence, so the owner is re-checked immediately before a
-    // billed generation is dispatched. Skips silently: the deletion cascade owns the row.
+    // billed generation is dispatched. Skips silently: the deletion cascade owns the row, and a
+    // switched-off owner's schedule stays enabled for their return.
     if (await deps.isOwnerDeleting(user.id)) {
       await advance();
       return { fired: false, skipped: 'user_deleting' as const };

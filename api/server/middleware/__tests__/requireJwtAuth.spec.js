@@ -339,7 +339,7 @@ describe('requireJwtAuth tenant context chaining', () => {
 
     expect(mockGetUserById).toHaveBeenCalledWith(
       'user-123',
-      'twoFactorEnrolledAt credentialsChangedAt',
+      'twoFactorEnrolledAt credentialsChangedAt deactivatedAt',
     );
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json).toHaveBeenCalledWith({ message: 'Unauthorized' });

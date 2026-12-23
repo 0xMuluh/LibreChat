@@ -31,6 +31,24 @@ describe('ErrorController', () => {
     mockNext = jest.fn();
   });
 
+  describe('failed social sign-in', () => {
+    it.each([
+      ['auth_failed', 'auth_failed'],
+      ['Email domain not allowed', 'auth_failed'],
+      ['auth_deactivated', 'auth_deactivated'],
+    ])('sends %s to the login page as %s', (message, code) => {
+      const redirect = jest.fn();
+      const error = Object.assign(new Error(message), { code: 'auth_failed' });
+      const req = { originalUrl: '/oauth/google/callback?code=1' } as Request;
+
+      ErrorController(error, req, { redirect } as unknown as Response, mockNext);
+
+      expect(redirect).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(`/login\\?redirect=false&error=${code}$`)),
+      );
+    });
+  });
+
   describe('ValidationError handling', () => {
     it('should handle ValidationError with single error', () => {
       const validationError = {

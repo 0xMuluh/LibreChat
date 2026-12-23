@@ -17,9 +17,9 @@ function fixture(tenantId: string | undefined) {
   } as unknown as AppConfig;
   const readAppConfig = jest.fn().mockResolvedValue(config);
   const findUser = jest.fn().mockResolvedValue(user);
-  const isPrincipalActive = jest.fn().mockResolvedValue(true);
-  const policy = createChannelApplicationPolicy({ readAppConfig, findUser, isPrincipalActive });
-  return { policy, user, config, readAppConfig, findUser, isPrincipalActive };
+  const getAccountState = jest.fn().mockResolvedValue('active');
+  const policy = createChannelApplicationPolicy({ readAppConfig, findUser, getAccountState });
+  return { policy, user, config, readAppConfig, findUser, getAccountState };
 }
 
 it.each(['tenant-a', undefined])(
@@ -74,7 +74,7 @@ it('rechecks current trace policy and propagates configuration outages', async (
     const f = fixture('tenant-a');
     f.readAppConfig.mockResolvedValue({ ...f.config, interfaceConfig: { feedback: false } });
     expect(await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' })).toBeNull();
-    f.isPrincipalActive.mockResolvedValue(false);
+    f.getAccountState.mockResolvedValue('deleting');
     expect(await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' })).toBeNull();
     f.readAppConfig.mockRejectedValue(new Error('private configuration outage'));
     await expect(f.policy.config(f.user)).rejects.toThrow('configuration outage');
@@ -115,13 +115,23 @@ it('reads one active scoped feedback snapshot and denies a disabled source princ
     const result = await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' });
     expect(result?.appConfig).toBe(f.config);
     expect(f.readAppConfig).toHaveBeenCalledTimes(1);
-    expect(f.isPrincipalActive).toHaveBeenCalledTimes(1);
+    expect(f.getAccountState).toHaveBeenCalledTimes(1);
     f.readAppConfig.mockResolvedValue({ endpoints: { agents: { channels: { enabled: false } } } });
     expect(await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' })).toBeNull();
-    f.isPrincipalActive.mockResolvedValue(false);
     f.readAppConfig.mockClear();
-    expect(await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' })).toBeNull();
+    for (const state of ['deleting', 'missing']) {
+      f.getAccountState.mockResolvedValue(state);
+      expect(await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' })).toBeNull();
+    }
     expect(f.readAppConfig).not.toHaveBeenCalled();
+  }));
+
+it('takes feedback in a channel whose creator is switched off', async () =>
+  tenantStorage.run({ tenantId: 'tenant-a' }, async () => {
+    const f = fixture('tenant-a');
+    f.getAccountState.mockResolvedValue('deactivated');
+    const result = await f.policy.feedbackPolicy({ tenantId: 'tenant-a', userId: 'user-a' });
+    expect(result?.appConfig).toBe(f.config);
   }));
 
 it('keeps deployment scheduling independent of named/default tenant and principal overrides', async () => {
@@ -145,7 +155,7 @@ it('keeps deployment scheduling independent of named/default tenant and principa
     readAppConfig,
     findUser: async ({ _id }) =>
       ({ _id, tenantId: tenantStorage.getStore()?.tenantId, role: 'USER' }) as unknown as IUser,
-    isPrincipalActive: async () => true,
+    getAccountState: async () => 'active',
   });
   expect(await policy.workerSettings()).not.toHaveProperty('enabled');
   for (const tenantId of [undefined, 'enabled', 'disabled']) {

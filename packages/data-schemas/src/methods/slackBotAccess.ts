@@ -17,6 +17,7 @@ import { createChannelIndexGate } from './channelIndexes';
 import { CONTENTION_ATTEMPTS } from '~/utils/contention';
 import { createAclEntryModel } from '~/models/aclEntry';
 import { buildUserSearchFilter } from '~/utils/search';
+import { activeAccountFilter } from '~/utils/account';
 import { permissionBitSupersets } from './aclEntry';
 import { createUserModel } from '~/models/user';
 
@@ -253,7 +254,7 @@ export function createSlackBotAccess(mongoose: typeof import('mongoose')): Slack
         .find({
           ...filter,
           tenantId: tenantId ?? null,
-          agentTriggerDeletionStartedAt: { $exists: false },
+          ...activeAccountFilter(),
         })
         .select('_id name email avatar')
         .limit(limit)

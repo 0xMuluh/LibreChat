@@ -16,7 +16,7 @@ const {
   createIngressHandler,
   createProxyAwareFetch,
 } = require('@librechat/api');
-const { listAgentEventItemDeliveries } = require('~/models');
+const { listAgentEventItemDeliveries, findDeactivatedUserIds } = require('~/models');
 const stop = require('~/server/services/Agents/stop');
 const { enqueueAgentTrigger, joinAgentTriggerBatch } = require('~/server/services/Agents/triggers');
 const { getAppConfig } = require('~/server/services/Config/app');
@@ -45,6 +45,7 @@ const receive = createIngressHandler({
   },
   enqueue: enqueueAgentTrigger,
   join: joinAgentTriggerBatch,
+  deactivatedOwners: findDeactivatedUserIds,
   log: createEventLogs(mongoose),
   providers: createProviders({
     fetch: createProxyAwareFetch(),

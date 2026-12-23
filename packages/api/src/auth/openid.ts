@@ -350,7 +350,12 @@ export async function findOpenIDUser({
   strategyName?: string;
 }): Promise<OpenIdUserResolution> {
   const lookupStartedAt = isMetricsConfigured() ? process.hrtime.bigint() : null;
-  const finish = (resolution: OpenIdUserResolution): OpenIdUserResolution => {
+  const finish = (found: OpenIdUserResolution): OpenIdUserResolution => {
+    /** An error, as "no user" would have the strategy create an account. */
+    const resolution: OpenIdUserResolution =
+      found.user?.deactivatedAt != null
+        ? { user: null, error: ErrorTypes.AUTH_DEACTIVATED, migration: false }
+        : found;
     if (lookupStartedAt != null) {
       recordOpenIDUserLookup(
         getOpenIDUserLookupResult(resolution),

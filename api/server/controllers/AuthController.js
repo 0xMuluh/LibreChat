@@ -205,7 +205,7 @@ const resetPasswordController = createResetPasswordController({
   updateUser,
 });
 
-/** A banned account reads as missing on every refresh path. */
+/** A banned or switched-off account reads as missing on every refresh path. */
 const getRefreshUser = createRefreshUserLookup({ getUserById, isBanned: accountIsBanned });
 
 const refreshLocalSession = createLocalRefreshHandler({

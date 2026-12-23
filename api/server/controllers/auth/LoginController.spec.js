@@ -375,7 +375,7 @@ describe('loginController', () => {
       expect(order).toEqual(['mint', 'recheck']);
       expect(mockGetUserById).toHaveBeenCalledWith(
         'user-10',
-        'twoFactorEnrolledAt credentialsChangedAt',
+        'twoFactorEnrolledAt credentialsChangedAt deactivatedAt',
       );
     });
   });

@@ -22,6 +22,7 @@ jest.mock('~/models', () => ({
   findUser: jest.fn(),
   getRoleByName: jest.fn(),
   isAgentTriggerPrincipalActive: jest.fn(),
+  getAccountState: jest.fn(),
   createAgentApiKey: jest.fn(),
   getAgentApiKeyById: jest.fn(),
   deleteAgentApiKey: jest.fn(),
@@ -64,6 +65,19 @@ it('loads effective current-principal policy without bypassing database override
     idOnTheSource: undefined,
     failClosed: true,
   });
+});
+
+it('takes feedback for a switched-off creator and refuses one being deleted', async () => {
+  const leaf = require('./ChannelAuthority');
+  const db = require('~/models');
+  const appConfig = { endpoints: { agents: { channels: { enabled: true } } } };
+  mockGetConfig.mockResolvedValue(appConfig);
+  db.findUser.mockResolvedValue({ _id: 'creator', role: 'USER' });
+  const creator = { tenantId: '_', userId: 'creator' };
+  db.getAccountState.mockResolvedValue('deactivated');
+  expect(await leaf.policy.feedbackPolicy(creator)).toMatchObject({ appConfig });
+  db.getAccountState.mockResolvedValue('deleting');
+  expect(await leaf.policy.feedbackPolicy(creator)).toBeNull();
 });
 
 it('refuses an unsafe origin at actual ticket issuance before persisting a ticket', async () => {

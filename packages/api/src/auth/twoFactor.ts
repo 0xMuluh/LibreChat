@@ -75,6 +75,7 @@ interface TwoFactorSetupBody {
 export interface TokenRetirementSignals {
   twoFactorEnrolledAt?: Date | string | number | null;
   credentialsChangedAt?: Date | string | number | null;
+  deactivatedAt?: Date | string | number | null;
 }
 
 /** A stored backup code: only its hash is persisted, and redemption marks it used. */
@@ -111,7 +112,7 @@ export interface TwoFactorAccount extends TokenRetirementSignals {
 export type StoredTwoFactorAccount = TwoFactorAccount & { _id: UserDocumentId };
 
 /** The user fields `isTokenRetired` needs, for callers that read with an explicit projection. */
-export const TOKEN_RETIREMENT_FIELDS = 'twoFactorEnrolledAt credentialsChangedAt';
+export const TOKEN_RETIREMENT_FIELDS = 'twoFactorEnrolledAt credentialsChangedAt deactivatedAt';
 
 /** Identity plus the one-time nonce a required-enrollment credential carries. */
 export interface TwoFactorEnrollmentCredential {
@@ -283,12 +284,15 @@ function isTokenIssuedBefore(
  * cannot tell apart, and retiring one minted earlier in it that the fallback would have spared.
  * Tokens carrying no `issuedAtMs` surrender that whole second until they expire, and a token that
  * cannot be dated at all is refused once any cutoff is set.
+ *
+ * A switched-off account honours no token, whenever it was minted.
  */
 export function isTokenRetired(
   issuance: TokenIssuance,
   user: TokenRetirementSignals | null | undefined,
 ): boolean {
   return (
+    user?.deactivatedAt != null ||
     isTokenIssuedBefore(issuance, user?.twoFactorEnrolledAt, false) ||
     isTokenIssuedBefore(issuance, user?.credentialsChangedAt, true)
   );

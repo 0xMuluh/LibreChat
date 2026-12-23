@@ -135,6 +135,7 @@ service = createAgentTriggerService({
     GenerationJobManager.getAccountCleanupJobIdsForUser(userId, tenantId),
   ),
   isPrincipalActive: methods.isAgentTriggerPrincipalActive,
+  getAccountState: methods.getAccountState,
   supportsDetachedActionCompletion: () => GenerationJobManager.supportsDetachedAgentEventActions,
   subscribeGenerationSettled: (listener) => GenerationJobManager.onGenerationSettled(listener),
   settleSourceBeforeDeadLetter: queuedTurnLifecycle.settleBeforeDeadLetter,

@@ -204,7 +204,7 @@ export function createAgentManagementAuth(
       }
       if (principal.status === 'inactive') {
         res.status(409).json({
-          error: 'Account deletion is in progress',
+          error: 'This account is not available',
           code: 'ACCOUNT_DELETION_IN_PROGRESS',
         });
         return;

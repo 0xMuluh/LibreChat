@@ -3055,7 +3055,7 @@ describe('refreshController – LibreChat path', () => {
       expect(order).toEqual(['mint', 'recheck']);
       expect(getUserById).toHaveBeenLastCalledWith(
         'local-user-id',
-        'twoFactorEnrolledAt credentialsChangedAt',
+        'twoFactorEnrolledAt credentialsChangedAt deactivatedAt',
       );
       expect(res.status).toHaveBeenCalledWith(200);
     });

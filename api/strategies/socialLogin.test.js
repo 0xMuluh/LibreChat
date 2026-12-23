@@ -174,6 +174,34 @@ describe('socialLogin', () => {
       );
     });
 
+    it('refuses a switched-off account by name and writes nothing', async () => {
+      findUser.mockResolvedValueOnce({
+        _id: 'off',
+        provider: 'google',
+        googleId: 'subject',
+        deactivatedAt: new Date(),
+      });
+      const callback = jest.fn();
+
+      await socialLogin('google', mockGetProfileDetails)(
+        null,
+        null,
+        null,
+        { id: 'subject', emails: [{ value: 'user@example.com', verified: true }] },
+        callback,
+      );
+
+      expect(callback).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: ErrorTypes.AUTH_FAILED,
+          message: ErrorTypes.AUTH_DEACTIVATED,
+        }),
+      );
+      expect(createSocialUser).not.toHaveBeenCalled();
+      expect(handleExistingUser).not.toHaveBeenCalled();
+      expect(updateUser).not.toHaveBeenCalled();
+    });
+
     it.each([false, true])(
       'binds verified legacy accounts with existingUsersOnly=%s',
       async (existingUsersOnly) => {

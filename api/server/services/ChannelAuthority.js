@@ -20,7 +20,7 @@ module.exports = createChannelApplicationAuthority({
   policy: createChannelApplicationPolicy({
     readAppConfig: getAppConfig,
     findUser: db.findUser,
-    isPrincipalActive: db.isAgentTriggerPrincipalActive,
+    getAccountState: db.getAccountState,
   }),
   channels: db,
   identityStorage: createChannelIdentityStorage(mongoose),

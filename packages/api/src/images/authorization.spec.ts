@@ -515,7 +515,7 @@ describe('createImageAuthorizationMiddleware', () => {
     expect(deps.getUserById).toHaveBeenNthCalledWith(
       1,
       OWNER_ID,
-      'role tenantId idOnTheSource avatar provider twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt',
+      'role tenantId idOnTheSource avatar provider twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt deactivatedAt',
     );
     expect(deps.getUserById).toHaveBeenCalledTimes(2);
   });

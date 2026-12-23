@@ -34,6 +34,7 @@ const { getFlowStateManager } = require('~/config');
 const getLogStores = require('~/cache/getLogStores');
 const { getAppConfig } = require('~/server/services/Config');
 const { processDeleteRequest } = require('~/server/services/Files/process');
+const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
 const { invalidateCachedTools } = require('~/server/services/Config/getCachedTools');
 const { askQuestion, silentExit } = require('./helpers');
 const connect = require('./connect');
@@ -223,6 +224,9 @@ async function gracefulExit(code = 0) {
       user.tenantId
         ? tenantStorage.run({ tenantId: user.tenantId, userId: uid }, operation)
         : operation();
+    // Before the conversations go, which name the notes: an engine that cannot be reached
+    // stops the deletion here, and a second attempt finds them all again.
+    await runAsSystem(() => deleteAccountNoteData(uid));
     await runAsSystem(() =>
       eraseAccountData(
         {

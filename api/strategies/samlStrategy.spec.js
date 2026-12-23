@@ -552,6 +552,23 @@ u7wlOSk+oFzDIO/UILIA
     );
   });
 
+  it('refuses a switched-off account by name and writes nothing', async () => {
+    const { findUser, createUserIfAbsent, claimSamlIdentity } = require('~/models');
+    findUser.mockResolvedValueOnce({
+      _id: 'off',
+      provider: 'saml',
+      samlId: baseProfile.nameID,
+      deactivatedAt: new Date(),
+    });
+
+    const result = await validate(baseProfile);
+
+    expect(result.user).toBe(false);
+    expect(result.details.message).toBe('auth_deactivated');
+    expect(createUserIfAbsent).not.toHaveBeenCalled();
+    expect(claimSamlIdentity).not.toHaveBeenCalled();
+  });
+
   it('should reject a concurrent first-time binding that loses the atomic claim', async () => {
     const { findUser, updateProviderUser: updateUser, claimSamlIdentity } = require('~/models');
     const existingUser = {

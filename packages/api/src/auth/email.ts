@@ -87,6 +87,7 @@ export interface EmailChangeUser {
   tenantId?: string;
   /** Null is a resolved answer, absent is unknown; principal resolution distinguishes them. */
   idOnTheSource?: string | null;
+  deactivatedAt?: Date | null;
 }
 
 /** `lean()` yields a Map for a Mongoose map field, so reads tolerate either shape. */
@@ -624,6 +625,7 @@ export function createEmailChangeService(deps: EmailChangeDeps): {
       !user ||
       userIdOf(user) !== userId ||
       user.provider !== 'local' ||
+      user.deactivatedAt != null ||
       !user.password ||
       typeof passwordFingerprint !== 'string' ||
       !(await tokenMatches(user.password, passwordFingerprint)) ||

@@ -515,6 +515,24 @@ describe('email change service', () => {
       };
     }
 
+    it('refuses the link of an account that has been switched off since', async () => {
+      const { deps, service } = createDeps({
+        findToken: jest.fn().mockResolvedValue(await pendingToken()),
+        getUserById: jest.fn().mockResolvedValue({ ...user, deactivatedAt: new Date() }),
+      });
+
+      const response = await service.confirmEmailChange({
+        body: {
+          email: 'new@example.com',
+          token: 'raw-token',
+          userId: '507f1f77bcf86cd799439011',
+        },
+      });
+
+      expect(response.status).toBe(400);
+      expect(deps.updateUser).not.toHaveBeenCalled();
+    });
+
     it('rejects a pending confirmation the owner scope has since disabled', async () => {
       /** The deployment still allows changes; the tenant, role, group or user that owns the
        *  link does not, and that is the scope the link was issued under. */

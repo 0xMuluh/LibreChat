@@ -17,6 +17,7 @@ jest.mock('passport-jwt', () => ({
 jest.mock('@librechat/data-schemas', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
   runAsSystem: mockRunAsSystem,
+  isAccountActive: jest.requireActual('@librechat/data-schemas').isAccountActive,
 }));
 
 jest.mock('@librechat/api', () => ({
@@ -184,14 +185,14 @@ describe('jwtStrategy', () => {
     expect(ordinary).toEqual({
       user: false,
       info: {
-        message: 'Account deletion is in progress',
+        message: 'This account is not available',
         code: 'ACCOUNT_DELETION_IN_PROGRESS',
       },
     });
     expect(trigger).toEqual({
       user: false,
       info: {
-        message: 'Account deletion is in progress',
+        message: 'This account is not available',
         code: 'ACCOUNT_DELETION_IN_PROGRESS',
       },
     });
@@ -199,6 +200,30 @@ describe('jwtStrategy', () => {
       'user-3',
       '-password -__v -totpSecret -backupCodes +agentTriggerDeletionStartedAt',
     );
+  });
+
+  it('rejects ordinary and trigger-scoped tokens of a switched-off account', async () => {
+    getUserById.mockResolvedValue({
+      _id: { toString: () => 'user-3' },
+      role: SystemRoles.USER,
+      deactivatedAt: new Date('2026-12-22T08:00:00.000Z'),
+    });
+    const refused = {
+      user: false,
+      info: { message: 'This account is not available', code: 'ACCOUNT_DELETION_IN_PROGRESS' },
+    };
+
+    expect(await invokeVerify({ id: 'user-3' })).toEqual(refused);
+    expect(
+      await invokeVerify(
+        { id: 'user-3', scope: 'agent_trigger' },
+        request({
+          method: 'POST',
+          originalUrl: '/api/agents/chat/steer/deliver',
+          headers: { 'x-lc-agent-trigger': '1' },
+        }),
+      ),
+    ).toEqual(refused);
   });
 
   describe('credentialsChangedAt revocation', () => {

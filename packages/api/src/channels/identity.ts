@@ -26,6 +26,8 @@ export interface ChannelIdentityDependencies {
   /** Current principal existence, tenant membership, agent USE permission and deployment eligibility.
    * Shared owner-only mode additionally requires userId === channel.createdBy. */
   canUse: (identity: ChannelExternalIdentity, userId: string) => Promise<boolean>;
+  /** Whether the account is neither switched off nor being deleted. */
+  isPrincipalActive: (userId: string) => Promise<boolean>;
   /** Absence disables new browser tickets without affecting existing identity authority. */
   publicBaseUrl?: string;
   ticketLifetimeMs: number;
@@ -216,10 +218,12 @@ export function createChannelIdentityService(deps: ChannelIdentityDependencies) 
         ['active', 'accepted'].includes(existing.state) &&
         (existing.state === 'active' ? existing.expiresAtMs : existing.ticketExpiresAtMs) > now() &&
         sameChannelActor(identity, existing.identity) &&
-        existing.userId != null &&
-        (await permitted(existing, existing.userId))
-      )
-        return failure('already_linked');
+        existing.userId != null
+      ) {
+        if (await permitted(existing, existing.userId)) return failure('already_linked');
+        // A ticket replaces the link, which a switched-off person needs again on their return.
+        if (!(await deps.isPrincipalActive(existing.userId))) return failure('unavailable');
+      }
       // Validate only when issuing a link, before any ticket is persisted.
       const base = new URL(deps.publicBaseUrl);
       if (

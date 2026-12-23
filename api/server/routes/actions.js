@@ -12,7 +12,7 @@ const {
   validateOAuthSession,
   OAUTH_SESSION_COOKIE,
 } = require('@librechat/api');
-const { findToken, updateToken, createToken } = require('~/models');
+const { findToken, updateToken, createToken, isAgentTriggerPrincipalActive } = require('~/models');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getActionFlowStateManager } = require('~/config');
 const { getLogStores } = require('~/cache');
@@ -92,6 +92,11 @@ router.get('/:action_id/oauth/callback', async (req, res) => {
       });
       await flowManager.failFlow(identifier, 'oauth', 'CSRF validation failed');
       return res.redirect(`${basePath}/oauth/error?error=csrf_validation_failed`);
+    }
+
+    /** The provider's redirect carries no sign-in, so the flow's account is checked here. */
+    if (!(await isAgentTriggerPrincipalActive(decodedState.user))) {
+      throw new Error('This account is not available');
     }
 
     const flowState = await flowManager.getFlowState(identifier, 'oauth');

@@ -25,7 +25,7 @@ type Principal = {
 
 type ImageUser = Pick<
   TwoFactorAccount,
-  'provider' | 'twoFactorEnabled' | 'twoFactorEnrolledAt' | 'credentialsChangedAt'
+  'provider' | 'twoFactorEnabled' | 'twoFactorEnrolledAt' | 'credentialsChangedAt' | 'deactivatedAt'
 > & {
   role?: string | null;
   tenantId?: string;

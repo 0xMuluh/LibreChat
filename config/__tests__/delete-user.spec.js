@@ -38,6 +38,7 @@ const mockGetAppConfig = jest.fn();
 const mockLoadCustomConfig = jest.fn();
 const mockRevokeUserCodeEnvironmentWorkers = jest.fn();
 const mockEraseUserData = jest.fn();
+const mockDeleteAccountNoteData = jest.fn();
 const mockProcessDeleteRequest = jest.fn();
 const mockInvalidateCachedTools = jest.fn();
 const mockInitializeFileStorage = jest.fn();
@@ -89,6 +90,9 @@ jest.mock('~/server/services/Config', () => ({
 }));
 jest.mock('~/server/services/Files/process', () => ({
   processDeleteRequest: (...args) => mockProcessDeleteRequest(...args),
+}));
+jest.mock('~/server/services/NoteCells/deleteNotes', () => ({
+  deleteAccountNoteData: (...args) => mockDeleteAccountNoteData(...args),
 }));
 jest.mock('~/server/services/Config/getCachedTools', () => ({
   invalidateCachedTools: (...args) => mockInvalidateCachedTools(...args),
@@ -158,6 +162,7 @@ describe('Delete user CLI', () => {
     mockMongoFavorites.cancelUserToolFavoriteDeletion.mockReset().mockResolvedValue(undefined);
     mockRevokeUserCodeEnvironmentWorkers.mockReset().mockResolvedValue(0);
     mockEraseUserData.mockReset().mockResolvedValue(undefined);
+    mockDeleteAccountNoteData.mockReset().mockResolvedValue(undefined);
     mockProcessDeleteRequest.mockReset().mockResolvedValue({ deletedFileIds: [] });
     mockInvalidateCachedTools.mockReset().mockResolvedValue(undefined);
     mockInitializeFileStorage.mockReset();
@@ -239,6 +244,25 @@ describe('Delete user CLI', () => {
     expect(mockEraseUserData.mock.invocationCallOrder[0]).toBeLessThan(
       mockMethods.deleteUserById.mock.invocationCallOrder[0],
     );
+  });
+
+  it('deletes the notes and report folders before the records that name them', async () => {
+    expect(await runCli()).toBe(0);
+
+    expect(mockDeleteAccountNoteData).toHaveBeenCalledWith(USER_ID);
+    expect(mockDeleteAccountNoteData.mock.invocationCallOrder[0]).toBeLessThan(
+      mockEraseUserData.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('keeps the account and its records when the engine cannot be reached', async () => {
+    mockDeleteAccountNoteData.mockRejectedValueOnce(new Error('engine unreachable'));
+
+    expect(await runCli()).toBe(1);
+
+    expect(mockEraseUserData).not.toHaveBeenCalled();
+    expect(mockMethods.deleteUserById).not.toHaveBeenCalled();
+    expect(mockMethods.cancelAgentTriggerUserDeletion).toHaveBeenCalled();
   });
 
   it('deletes nothing and releases both fences when schedule quiescing fails', async () => {

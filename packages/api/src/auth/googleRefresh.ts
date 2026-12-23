@@ -271,6 +271,10 @@ export async function applyGoogleAdminRefresh(
   const googleId = await resolveGoogleSub(tokenset, configured.clientId);
   const user = await resolveAdminUser(googleId, deps, options);
 
+  if (user.deactivatedAt != null) {
+    throw new AdminRefreshError('ACCOUNT_DEACTIVATED', 403, 'This account is switched off');
+  }
+
   if (deps.isEmailAllowed && !(await deps.isEmailAllowed(user))) {
     throw new AdminRefreshError(
       'FORBIDDEN',

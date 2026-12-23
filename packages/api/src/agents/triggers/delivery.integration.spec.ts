@@ -15,10 +15,10 @@ import {
 import type { AgentTriggerDeliveryPersistence, AgentTriggerService } from './service';
 import type { AgentTriggerFetch } from './host';
 import { createBackgroundToolCompletionWakeupHandler } from '../backgroundCompletionWakeup';
+import { DEACTIVATED_PRINCIPAL_CODE, createAgentTriggerService } from './service';
 import { __resetShutdownStateForTests } from '../../app/shutdown';
 import { prepareAgentTriggerDelivery } from './delivery';
 import { createAgentTriggerEnvelope } from './envelope';
-import { createAgentTriggerService } from './service';
 
 const DB_SETUP_TIMEOUT_MS = 60_000;
 let mongoServer: MongoMemoryServer;
@@ -83,17 +83,19 @@ const boundEnvelope = (userId: string, index: number) =>
     input: `Comment on game ${index}.`,
   });
 
-async function eventuallySucceeded(deliveryKey: string) {
+async function eventually(deliveryKey: string, status: string) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const delivery = await service!.getDelivery(deliveryKey);
-    if (delivery?.status === 'succeeded') {
+    if (delivery?.status === status) {
       return delivery;
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  throw new Error('Timed out waiting for the queued trigger to succeed');
+  throw new Error(`Timed out waiting for the queued trigger to be ${status}`);
 }
+
+const eventuallySucceeded = (deliveryKey: string) => eventually(deliveryKey, 'succeeded');
 
 describe('durable trigger delivery integration', () => {
   it('withholds telemetry when a fresh worker recovers a different process’s expired claim', async () => {
@@ -368,6 +370,117 @@ describe('durable trigger delivery integration', () => {
         conversationId: 'conversation-1',
       },
       history: [{ attempt: 1, outcome: 'succeeded' }],
+    });
+  });
+
+  describe('for an account that is not in use', () => {
+    const fetcher = jest.fn<ReturnType<AgentTriggerFetch>, Parameters<AgentTriggerFetch>>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: 'started',
+            streamId: 'conversation-1',
+            conversationId: 'conversation-1',
+            generationCreatedAt: 25,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const settleSource = jest.fn(async () => undefined);
+    const getAccountState = jest.fn((userId: string) =>
+      createMethods(mongoose).getAccountState(userId),
+    );
+    const start = async () => {
+      const methods = createMethods(mongoose) as ReturnType<typeof createMethods> &
+        AgentTriggerDeliveryPersistence;
+      service = createAgentTriggerService({
+        methods,
+        fetch: fetcher,
+        mintToken: () => 'trigger-token',
+        isPrincipalActive: methods.isAgentTriggerPrincipalActive,
+        getAccountState,
+        settleSourceBeforeDeadLetter: settleSource,
+        deliveryOptions: { concurrency: 1, tickMs: 5, retryBaseMs: 5 },
+      });
+      await service.initialize({
+        address: { address: '127.0.0.1', family: 'IPv4', port: 3080 },
+      });
+      return service;
+    };
+    /** A delivery queued for the person's lane while their account was in use. */
+    const queue = async (userId: string, deliveryId: string) => {
+      const prepared = prepareAgentTriggerDelivery(
+        { ...envelope(), deliveryId, principal: { userId, tenantId: 'tenant-1' } },
+        { orderingKey: 'resource-1' },
+      );
+      await runAsSystem(() => createMethods(mongoose).enqueueAgentTriggerDelivery(prepared));
+      return prepared.deliveryKey;
+    };
+    const setAccount = (userId: string, update: object) =>
+      runAsSystem(async () => mongoose.models.User.updateOne({ _id: userId }, update));
+    const createAccount = async () => {
+      const user = await runAsSystem(async () =>
+        mongoose.models.User.create({ email: 'owner@example.com', tenantId: 'tenant-1' }),
+      );
+      return String(user._id);
+    };
+
+    beforeEach(() => jest.clearAllMocks());
+    afterEach(() => runAsSystem(async () => mongoose.models.User.deleteMany({})));
+
+    it('gives a switched-off person’s delivery up once, and does not run it on return', async () => {
+      const userId = await createAccount();
+      const waiting = await queue(userId, 'waiting');
+      await setAccount(userId, { deactivatedAt: new Date() });
+
+      const active = await start();
+      const dead = await eventually(waiting, 'dead');
+      expect(dead).toMatchObject({
+        attempts: 1,
+        lastError: {
+          code: DEACTIVATED_PRINCIPAL_CODE,
+          message: 'This account is not available',
+          certainty: 'definite',
+          retryable: false,
+        },
+      });
+      expect(settleSource).toHaveBeenCalledTimes(1);
+
+      await setAccount(userId, { $unset: { deactivatedAt: 1 } });
+      const next = await active.enqueue(
+        { ...envelope(), deliveryId: 'next', principal: { userId, tenantId: 'tenant-1' } },
+        { orderingKey: 'resource-1' },
+      );
+      await eventuallySucceeded(next.deliveryKey);
+
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(await active.getDelivery(waiting)).toMatchObject({ status: 'dead', attempts: 1 });
+      expect(settleSource).toHaveBeenCalledTimes(1);
+      // The state is only asked for once the account turns out not to be in use.
+      expect(getAccountState).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the delivery of an account being deleted for its purge', async () => {
+      const userId = await createAccount();
+      const waiting = await queue(userId, 'waiting');
+      await setAccount(userId, {
+        agentTriggerDeletionStartedAt: new Date(),
+        deactivatedAt: new Date(),
+      });
+
+      const claimed = new Promise<void>((resolve) => {
+        getAccountState.mockImplementationOnce(async (id) => {
+          resolve();
+          return createMethods(mongoose).getAccountState(id);
+        });
+      });
+      await start();
+      await claimed;
+      const held = await eventually(waiting, 'pending');
+      expect(held.attempts).toBe(0);
+      expect(held.lastError).toBeUndefined();
+      expect(settleSource).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
     });
   });
 

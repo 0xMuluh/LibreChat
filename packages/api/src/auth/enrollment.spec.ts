@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createMethods, createModels } from '@librechat/data-schemas';
 import type { ISession } from '@librechat/data-schemas';
@@ -624,6 +624,55 @@ describe('cancel2FASetup', () => {
       expect(res.clearCookie).not.toHaveBeenCalled();
       expect(await sessionIds()).toEqual([session.id]);
     });
+  });
+});
+
+describe('an account switched off during its sign-in', () => {
+  /** Only the date, so that the refusal cannot come from the password cutoff. */
+  const switchOff = (userId: string) =>
+    mongoose.models.User.updateOne({ _id: userId }, { $set: { deactivatedAt: new Date() } });
+
+  it('gets no session for a right two-factor code', async () => {
+    const { deps, controllers } = createHarness();
+    const userId = await seedUser({ twoFactorEnabled: true, totpSecret: 'secret' });
+    const tempToken = generateTwoFactorLoginChallengeToken(userId, JWT_SECRET);
+    await switchOff(userId);
+
+    const res = createResponse();
+    await controllers.verify2FAWithTempToken(
+      { body: { tempToken, token: '123456' } } as never,
+      res,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(deps.verifyTOTP).not.toHaveBeenCalled();
+    expect(deps.setAuthTokens).not.toHaveBeenCalled();
+  });
+
+  it('cannot finish a two-factor setup', async () => {
+    const { deps, controllers } = createHarness();
+    const nonce = 'finalization-nonce';
+    const twoFactorFinalizationNonceHash = createHash('sha256').update(nonce).digest('hex');
+    const userId = await seedUser({ twoFactorFinalizationNonceHash });
+    const finalize = async () => {
+      const res = createResponse();
+      await controllers.finalize2FASetup(
+        { user: { id: userId }, twoFactorEnrollmentNonce: nonce } as never,
+        res,
+      );
+      return res.status.mock.calls[0][0];
+    };
+    await switchOff(userId);
+
+    expect(await finalize()).toBe(400);
+    expect(deps.setAuthTokens).not.toHaveBeenCalled();
+    expect(await readUser(userId)).toMatchObject({
+      twoFactorEnabled: false,
+      pendingTotpSecret: STAGED.pendingTotpSecret,
+    });
+
+    await mongoose.models.User.updateOne({ _id: userId }, { $unset: { deactivatedAt: 1 } });
+    expect(await finalize()).toBe(200);
   });
 });
 

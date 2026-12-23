@@ -73,6 +73,17 @@ describe('commitPasswordReset', () => {
     expect(deps.updateUser).not.toHaveBeenCalled();
   });
 
+  it('refuses a switched-off account and leaves its link and password as they were', async () => {
+    const deps = createDeps({
+      findResetToken: jest.fn().mockResolvedValue(typedToken()),
+      getUserById: jest.fn().mockResolvedValue(account({ deactivatedAt: new Date() })),
+    });
+
+    await expect(commitPasswordReset(deps, input)).resolves.toEqual({ ok: false });
+    expect(deps.updateUser).not.toHaveBeenCalled();
+    expect(deps.deleteTokens).not.toHaveBeenCalled();
+  });
+
   it('commits against the address the account holds now', async () => {
     const deps = createDeps({
       findResetToken: jest.fn().mockResolvedValue(typedToken()),

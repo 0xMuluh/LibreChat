@@ -102,7 +102,11 @@ const isPrerendering = (): boolean =>
  * Only recognized codes override the HTTP status used by the login error translation.
  */
 const getLoginErrorText = (error: TResError): string | undefined => {
-  const code = error?.response?.data?.code;
+  const data = error?.response?.data;
+  if (data?.message === ErrorTypes.AUTH_DEACTIVATED) {
+    return data.message;
+  }
+  const code = data?.code;
   return code === ErrorTypes.AUTH_CROSS_ORIGIN || code === TWO_FACTOR_FEDERATED_LOGIN_BLOCKED_CODE
     ? code
     : error?.message;

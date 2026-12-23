@@ -1733,6 +1733,74 @@ describe('User Methods - Database Tests', () => {
     });
   });
 
+  describe('a switched-off account', () => {
+    const off = { deactivatedAt: new Date('2026-12-22T08:00:00.000Z') };
+
+    async function createAccount(fields: Partial<t.IUser> = {}): Promise<string> {
+      const user = await User.create({ email: 'off@example.com', provider: 'local', ...fields });
+      return user._id.toString();
+    }
+
+    test('stores no date for an account that was never switched off', async () => {
+      const userId = await createAccount();
+      expect(await User.collection.findOne({ email: 'off@example.com' })).not.toHaveProperty(
+        'deactivatedAt',
+      );
+      await expect(methods.getAccountState(userId)).resolves.toBe('active');
+    });
+
+    test.each([
+      ['removed', { $unset: { deactivatedAt: 1 } }],
+      ['set to null', { $set: { deactivatedAt: null } }],
+    ])('runs nothing until the date is %s', async (_name, switchOn) => {
+      const userId = await createAccount(off);
+      await expect(methods.isAgentTriggerPrincipalActive(userId)).resolves.toBe(false);
+      await expect(methods.isSubagentOwnerAdmissible(userId)).resolves.toBe(false);
+      await expect(methods.findDeactivatedUserIds([userId])).resolves.toEqual(new Set([userId]));
+      await expect(methods.getAccountState(userId)).resolves.toBe('deactivated');
+      /** A child that ends while its owner is away still writes its last message. */
+      await expect(methods.isSubagentOwnerPresent(userId)).resolves.toBe(true);
+
+      await User.updateOne({ _id: userId }, switchOn);
+      await expect(methods.isAgentTriggerPrincipalActive(userId)).resolves.toBe(true);
+      await expect(methods.isSubagentOwnerAdmissible(userId)).resolves.toBe(true);
+      await expect(methods.findDeactivatedUserIds([userId])).resolves.toEqual(new Set());
+      await expect(methods.getAccountState(userId)).resolves.toBe('active');
+    });
+
+    test('is told apart from one that is being deleted or is gone', async () => {
+      const userId = await createAccount(off);
+      await methods.beginAgentTriggerUserDeletion(userId, new Date());
+      await expect(methods.getAccountState(userId)).resolves.toBe('deleting');
+      await expect(methods.isSubagentOwnerPresent(userId)).resolves.toBe(false);
+      await methods.deleteUserById(userId);
+      await expect(methods.getAccountState(userId)).resolves.toBe('missing');
+      await expect(methods.isSubagentOwnerPresent(userId)).resolves.toBe(false);
+    });
+
+    test('is still off after its deletion was called off', async () => {
+      const userId = await createAccount(off);
+      const startedAt = new Date();
+      await methods.beginAgentTriggerUserDeletion(userId, startedAt);
+      await expect(methods.cancelAgentTriggerUserDeletion(userId, startedAt)).resolves.toBe(true);
+      await expect(methods.getAccountState(userId)).resolves.toBe('deactivated');
+      expect(await methods.getUserById(userId)).toMatchObject(off);
+    });
+
+    test('cannot finish a required two-factor setup', async () => {
+      const userId = await createAccount({ ...off, pendingTotpSecret: 'pending-secret' });
+      const enable = () =>
+        methods.updateTwoFactorEnrollment(
+          userId,
+          { pendingTotpSecret: 'pending-secret' },
+          { twoFactorEnabled: true },
+        );
+      await expect(enable()).resolves.toBeNull();
+      await User.updateOne({ _id: userId }, { $unset: { deactivatedAt: 1 } });
+      await expect(enable()).resolves.toMatchObject({ twoFactorEnabled: true });
+    });
+  });
+
   describe('agent trigger account-deletion fence', () => {
     test('blocks trigger admission until the owning deletion attempt releases it', async () => {
       const user = await User.create({

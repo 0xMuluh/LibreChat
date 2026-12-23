@@ -117,7 +117,7 @@ const errorResponses = [
   { status: 404, description: 'Not found', schema: agentManagementErrorSchema },
   {
     status: 409,
-    description: 'The bound account is being deleted',
+    description: 'The bound account is being deleted or is switched off',
     schema: accountDeletionResponseSchema,
   },
   {
@@ -144,7 +144,7 @@ export const agentContracts: EndpointContract[] = [
       {
         status: 409,
         description:
-          'A referenced code environment is being removed, or the bound account is being deleted',
+          'A referenced code environment is being removed, or the bound account is being deleted or is switched off',
         schema: z.union([agentManagementErrorSchema, accountDeletionResponseSchema]),
       },
     ],
@@ -190,7 +190,7 @@ export const agentContracts: EndpointContract[] = [
       {
         status: 409,
         description:
-          'The agent changed during the write, a referenced code environment is being removed, or the bound account is being deleted',
+          'The agent changed during the write, a referenced code environment is being removed, or the bound account is being deleted or is switched off',
         schema: z.union([agentManagementErrorSchema, accountDeletionResponseSchema]),
       },
     ],

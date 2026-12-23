@@ -1,5 +1,6 @@
 import type { ScheduleEngineDeps, ScheduleLimits, ScheduleUserContext } from './types';
 import type { FireableSchedule } from './types';
+import { DEACTIVATED_PRINCIPAL_CODE } from '~/agents/triggers/service';
 import { startScheduleEngine } from './engine';
 
 const LEASE_MS = 5 * 60_000;
@@ -357,6 +358,23 @@ describe('reconciliation consults the durable trigger delivery', () => {
     }));
     expect(methods.recordRunOutcome).toHaveBeenCalledWith(
       expect.objectContaining({ scheduleId: 's1', status: 'error', error: 'rate limited' }),
+    );
+  });
+
+  it('settles a run whose owner was switched off before it began without counting a failure', async () => {
+    const methods = await runReconcile(joblessRun(YOUNG()), async () => ({
+      status: 'dead',
+      lastError: {
+        code: DEACTIVATED_PRINCIPAL_CODE,
+        message: 'This account is not available',
+        certainty: 'definite' as const,
+        retryable: false,
+        attemptedAt: new Date(),
+      },
+    }));
+    expect(methods.recordRunOutcome).toHaveBeenCalledTimes(1);
+    expect(methods.recordRunOutcome).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduleId: 's1', status: 'interrupted' }),
     );
   });
 

@@ -176,6 +176,18 @@ describe('OpenID token reuse from sign-in through refresh', () => {
     expect(getCookie(refresh, 'refreshToken')).toBe(idp.issued[issued + 2].refresh_token);
   });
 
+  it('refuses a switched-off account without spending its grant, until it is switched on', async () => {
+    const { agent } = await signIn();
+    const users = mongoose.models.User;
+
+    await users.updateOne({ email: EMAIL }, { $set: { deactivatedAt: new Date() } });
+    expect((await agent.post('/api/auth/refresh')).status).toBe(403);
+    expect(idp.refreshTokenGrant).not.toHaveBeenCalled();
+
+    await users.updateOne({ email: EMAIL }, { $unset: { deactivatedAt: 1 } });
+    expect((await agent.post('/api/auth/refresh')).status).toBe(200);
+  });
+
   /**
    * Every grant of a kept refresh token publishes under one key. The answer to a refresh holds its
    * publication open for a delivery lease of 30 s, longer than the tokens below stay outside the

@@ -290,7 +290,7 @@ export interface ScheduleEngineDeps {
    * re-enable it. Checked once per engine tick, so the uncached read is negligible.
    */
   isGloballyDisabled: () => Promise<boolean>;
-  /** Whether the run owner's account deletion has begun. Fail-closed (unknown == true). */
+  /** Whether the run owner is switched off or being deleted. Fail-closed (unknown == true). */
   isOwnerDeleting: (userId: string) => Promise<boolean>;
   /**
    * Whether the owner must still accept the terms of service before anything is processed

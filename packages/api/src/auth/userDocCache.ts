@@ -1,5 +1,10 @@
 import { createHash } from 'crypto';
-import { logger, evictAuthUserDocs, isAuthUserDocEvictionFenced } from '@librechat/data-schemas';
+import {
+  logger,
+  isAccountActive,
+  evictAuthUserDocs,
+  isAuthUserDocEvictionFenced,
+} from '@librechat/data-schemas';
 import {
   CacheKeys,
   AUTH_USER_DOC_MAX_AGE_MS,
@@ -192,12 +197,14 @@ export const AUTH_USER_FRESHNESS_PROJECTION: string = [
   '_id',
   ...FRESHNESS_DATE_FIELDS,
   ...FRESHNESS_VALUE_FIELDS,
+  'deactivatedAt',
   AUTH_USER_DELETION_FENCE_FIELD,
 ].join(' ');
 
 type FreshnessFields = Pick<
   IUser,
   | 'agentTriggerDeletionStartedAt'
+  | 'deactivatedAt'
   | (typeof FRESHNESS_DATE_FIELDS)[number]
   | (typeof FRESHNESS_VALUE_FIELDS)[number]
 >;
@@ -211,7 +218,7 @@ function toTime(value: unknown): number | undefined {
 }
 
 /**
- * A cached document is current only while the stored user has no deletion fence and the same
+ * A cached document is current only while the stored user is active and has the same
  * `updatedAt` and authorization fields. Every user mutation bumps `updatedAt`, so a document
  * cached from a read that raced a mutation (even one written after that mutation's eviction)
  * is not served on the next hit; the token retirement stamps, role, tenant and two-factor
@@ -222,7 +229,7 @@ export function isCachedAuthUserDocCurrent(
   cached: CachedAuthUser,
   stored: Partial<FreshnessFields> | null | undefined,
 ): boolean {
-  if (!stored || stored.agentTriggerDeletionStartedAt != null) {
+  if (!stored || !isAccountActive(stored)) {
     return false;
   }
   return (
@@ -239,7 +246,7 @@ export interface CurrentAuthUserDocDeps {
 /**
  * Reads a cached auth user document and returns it only when it is still current, checked by
  * one small read of the stored user. Anything else, including a cached document without an
- * id, is a miss. A returned document has passed the deletion fence check.
+ * id, is a miss. A returned document belongs to an active account.
  */
 export async function getCurrentCachedAuthUserDoc(
   store: AuthUserDocCacheStore,

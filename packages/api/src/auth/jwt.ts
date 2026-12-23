@@ -1,4 +1,4 @@
-import { runAsSystem } from '@librechat/data-schemas';
+import { isAccountActive, runAsSystem } from '@librechat/data-schemas';
 import type { IUser } from '@librechat/data-schemas';
 import type { AuthUserDocCacheMode, AuthUserDocCacheStore, CachedAuthUser } from './userDocCache';
 import {
@@ -9,7 +9,10 @@ import {
   invalidateCachedAuthUserDoc,
 } from './userDocCache';
 
-/** Fields the JWT bearer path reads; the deletion fence is opt-in on the schema. */
+/**
+ * Fields the JWT bearer path reads; the deletion fence is opt-in on the schema. A list that leaves
+ * fields out returns `deactivatedAt` by itself, and MongoDB refuses one that also names it.
+ */
 export const JWT_USER_PROJECTION =
   '-password -__v -totpSecret -backupCodes +agentTriggerDeletionStartedAt';
 
@@ -22,8 +25,8 @@ export interface JwtUserLookupDeps {
 
 export interface JwtUserLookup {
   user: IUser | CachedAuthUser | null;
-  /** True when the account deletion fence is set. */
-  deleting: boolean;
+  /** True when the account is being deleted or is switched off. */
+  inactive: boolean;
   /**
    * Called once the request is accepted: evicts the cached document when the caller wrote to
    * the user, otherwise caches a document that was read from the database.
@@ -36,16 +39,16 @@ const noop = async (): Promise<void> => undefined;
 /**
  * Loads the user for a local JWT bearer, serving request bursts from the auth user document
  * cache when the caller's cache mode is on. A cache hit still makes one small read of the
- * stored `updatedAt` and deletion fence, replacing the full document read; when either
+ * stored `updatedAt` and account state, replacing the full document read; when either
  * differs from the cached document, the full read runs as without the cache, so missing and
- * fenced users are told apart exactly as before.
+ * inactive users are told apart exactly as before.
  */
 export async function loadJwtUser(
   userId: unknown,
   deps: JwtUserLookupDeps,
 ): Promise<JwtUserLookup> {
   if (typeof userId !== 'string' || userId.trim().length === 0) {
-    return { user: null, deleting: false, remember: noop };
+    return { user: null, inactive: false, remember: noop };
   }
   const cacheKey =
     deps.cacheMode === 'on'
@@ -60,7 +63,7 @@ export async function loadJwtUser(
     if (cached) {
       return {
         user: cached,
-        deleting: false,
+        inactive: false,
         remember: async (userChanged) => {
           if (userChanged) {
             await invalidateCachedAuthUserDoc(store, { userId, cacheKey });
@@ -74,13 +77,13 @@ export async function loadJwtUser(
   const { result: user, lookupStartedAt } = await timeAuthUserLookup(() =>
     runAsSystem(() => deps.getUserById(userId, JWT_USER_PROJECTION)),
   );
-  const deleting = user?.agentTriggerDeletionStartedAt != null;
-  if (!user || deleting || !store || !cacheKey) {
-    return { user, deleting, remember: noop };
+  const inactive = user != null && !isAccountActive(user);
+  if (!user || inactive || !store || !cacheKey) {
+    return { user, inactive, remember: noop };
   }
   return {
     user,
-    deleting,
+    inactive,
     remember: async (userChanged) => {
       if (userChanged) {
         await invalidateCachedAuthUserDoc(store, { userId, cacheKey });

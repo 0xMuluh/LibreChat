@@ -76,6 +76,16 @@ describe('createOAuthErrorHandler', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('tells the login page that the account is switched off', () => {
+    const res = createResponse();
+
+    handler(createRequest({ session: { messages: ['auth_deactivated'] } }), res, createNext());
+
+    expect(res.redirect).toHaveBeenCalledWith(
+      'http://client.test/login?redirect=false&error=auth_deactivated',
+    );
+  });
+
   it.each([[''], ['   ']])('treats a blank error value %j as a social login failure', (error) => {
     const res = createResponse();
     const next = createNext();

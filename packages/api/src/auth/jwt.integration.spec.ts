@@ -130,6 +130,24 @@ describe('loadJwtUser against MongoDB', () => {
     );
 
     const fenced = await lookup(userId, deps);
-    expect(fenced.deleting).toBe(true);
+    expect(fenced.inactive).toBe(true);
+  });
+
+  it.each([
+    ['through mongoose', () => mongoose.models.User],
+    ['past mongoose, which leaves `updatedAt` as it was', () => mongoose.models.User.collection],
+  ])('refuses the request after a switch-off written %s', async (_name, target) => {
+    const userId = await createUser();
+    const { deps } = makeDeps();
+    await (await lookup(userId, deps)).remember(false);
+    const _id = new mongoose.Types.ObjectId(userId);
+
+    await target().updateOne({ _id }, { $set: { deactivatedAt: new Date() } });
+    const off = await lookup(userId, deps);
+    expect(off.inactive).toBe(true);
+    await off.remember(false);
+
+    await target().updateOne({ _id }, { $unset: { deactivatedAt: 1 } });
+    expect(await lookup(userId, deps)).toMatchObject({ inactive: false, user: { role: 'USER' } });
   });
 });

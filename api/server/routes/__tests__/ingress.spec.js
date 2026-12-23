@@ -5,7 +5,7 @@
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
-const { createHmac, randomUUID } = require('node:crypto');
+const { createHmac, randomBytes, randomUUID } = require('node:crypto');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { Constants } = require('librechat-data-provider');
 const {
@@ -26,6 +26,7 @@ jest.mock('~/server/services/Agents/triggers', () => ({ enqueueAgentTrigger: jes
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
 const { getAppConfig } = require('~/server/services/Config/app');
+const { enqueueAgentTrigger } = require('~/server/services/Agents/triggers');
 const models = require('~/models');
 const router = require('../ingress');
 
@@ -270,7 +271,7 @@ async function seedTurn(tenantId, scenario, shared = {}) {
   };
 }
 
-describe('provider Stop persistence', () => {
+describe('signed deliveries', () => {
   let mongo;
   const strict = process.env.TENANT_ISOLATION_STRICT;
 
@@ -295,6 +296,64 @@ describe('provider Stop persistence', () => {
     await GenerationJobManager.destroy();
     await mongoose.disconnect();
     await mongo?.stop();
+  });
+
+  it('starts a run for each subscriber of an event but the one who is switched off', async () => {
+    const key = randomBytes(32);
+    const { connection, colleague } = await tenantStorage.run(
+      { tenantId: randomUUID() },
+      async () => {
+        const [away, colleague] = await mongoose.models.User.create([
+          { email: `${randomUUID()}@example.com`, deactivatedAt: new Date() },
+          { email: `${randomUUID()}@example.com` },
+        ]);
+        const connection = await createConnections(mongoose).source({
+          name: 'Alerts',
+          secret: `whsec_${key.toString('base64')}`,
+          createdBy: away.id,
+        });
+        const subscriptions = createSubscriptions(mongoose);
+        for (const { id } of [away, colleague]) {
+          await subscriptions.create(id, {
+            connection: connection.id,
+            agentId: 'agent-alerts',
+            events: ['webhook.received'],
+            target: 'new',
+            prompt: 'Read this alert.',
+            actors: 'any',
+            bots: false,
+            enabled: true,
+          });
+        }
+        return { connection, colleague };
+      },
+    );
+    getAppConfig.mockResolvedValue({ endpoints: { agents: { events: { enabled: true } } } });
+    enqueueAgentTrigger.mockResolvedValue({
+      id: 'delivery',
+      deliveryKey: 'delivery',
+      status: 'pending',
+      availableAt: new Date(),
+      replayed: false,
+    });
+
+    const body = '{"type":"disk.full"}';
+    const signed = `msg_1.${Math.floor(Date.now() / 1000)}`;
+    const mac = createHmac('sha256', key).update(`${signed}.${body}`).digest('base64');
+    const res = await request(app)
+      .post(`/api/agents/events/in/webhook/${connection.id}`)
+      .set('content-type', 'application/json')
+      .set('webhook-id', 'msg_1')
+      .set('webhook-timestamp', signed.split('.')[1])
+      .set('webhook-signature', `v1,${mac}`)
+      .send(body);
+
+    expect({ status: res.status, body: res.body }).toEqual({
+      status: 200,
+      body: { code: 'routed', enqueued: 1, duplicates: 0, skipped: { owner: 1 } },
+    });
+    expect(enqueueAgentTrigger).toHaveBeenCalledTimes(1);
+    expect(enqueueAgentTrigger.mock.calls[0][0].principal.userId).toBe(colleague.id);
   });
 
   it('withdraws only the matching queued delivery on a signed tenantless Stop in strict mode', async () => {

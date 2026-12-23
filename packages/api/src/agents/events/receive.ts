@@ -111,6 +111,8 @@ export interface ReceiveDeps {
    * it remembers, lives as long as its settings stay the same.
    */
   providers: Pick<Providers, 'describe' | 'get'>;
+  /** The subscription owners whose accounts are switched off. */
+  deactivatedOwners?: RouteDeps['deactivatedOwners'];
   /** The log of what each event did for each subscription. Absent, nothing is written. */
   log?: EventLog;
   now?: () => number;
@@ -153,7 +155,7 @@ function within<T>(connection: Connection, fn: () => Promise<T>): Promise<T> {
  */
 export function createReceive(deps: ReceiveDeps) {
   const now = deps.now ?? Date.now;
-  const followed = deps.watches;
+  const { watches: followed, deactivatedOwners } = deps;
   /**
    * A delivery carries no user or tenant, so the subscription a watch follows under is read in
    * system scope by id; the router then holds the watch to that subscription's owner and tenant.
@@ -177,6 +179,10 @@ export function createReceive(deps: ReceiveDeps) {
         access: source.actors ?? null,
         describe: deps.providers.describe,
         ...(source.own && { own: source.own }),
+        ...(deactivatedOwners && {
+          deactivatedOwners: (users: readonly string[]) =>
+            runAsSystem(() => deactivatedOwners(users)),
+        }),
         ...(watches && { watches }),
         ...(deps.log && { log: deps.log }),
         ...(deps.now && { now: deps.now }),

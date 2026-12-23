@@ -1064,6 +1064,23 @@ describe('passkey sign-in', () => {
     expect((await methods.findPasskeyByCredentialId('cred-1'))?.counter).toBe(0);
   });
 
+  it('refuses a switched-off account by name and writes nothing', async () => {
+    const updateUser = jest.fn();
+    const handlers = createPasskeyHandlers(buildDeps({ updateUser }));
+    const user = await createUser({ deactivatedAt: new Date(), emailVerified: false });
+    await createStoredPasskey(user);
+    const res = buildRes();
+    const next = jest.fn();
+
+    await handlers.authenticatePasskey(loginReq(), res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ message: 'auth_deactivated' });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect((await methods.findPasskeyByCredentialId('cred-1'))?.counter).toBe(0);
+  });
+
   it('rejects an unverified local account when ALLOW_UNVERIFIED_EMAIL_LOGIN is false', async () => {
     const handlers = createPasskeyHandlers(buildDeps());
     const user = await createUser({ emailVerified: false });

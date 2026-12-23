@@ -1,4 +1,5 @@
 import { logger } from '@librechat/data-schemas';
+import { ErrorTypes } from 'librechat-data-provider';
 import type {
   PasskeyCreateData,
   PasskeyRecord,
@@ -75,6 +76,7 @@ export interface PasskeyAccount extends AppConfigUserLike {
   password?: string;
   twoFactorEnabled?: boolean;
   createdAt?: Date | string;
+  deactivatedAt?: Date | null;
 }
 
 export type PasskeyRequest<TBody = StepUpBody> = Request<
@@ -658,6 +660,10 @@ export function createPasskeyHandlers(deps: PasskeyHandlersDeps): PasskeyHandler
           '[authenticatePasskey] Rejected a passkey belonging to a non-local account; the identity provider must be used',
         );
         return failure();
+      }
+
+      if (user.deactivatedAt != null) {
+        return res.status(403).json({ message: ErrorTypes.AUTH_DEACTIVATED });
       }
 
       /** Shared with the password strategy so both factors apply one account policy. */

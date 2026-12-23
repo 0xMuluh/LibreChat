@@ -344,6 +344,25 @@ describe('fireSchedule', () => {
     expect([...runs.values()][0].status).toBe('started');
   });
 
+  it('passes over the occurrences of an owner who is not in use, and fires on their return', async () => {
+    const { methods, runs, calls } = makeMethods();
+    const isOwnerDeleting = jest.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const deps = makeDeps(methods, { isOwnerDeleting });
+
+    await expect(fireSchedule(deps, makeSchedule(), LIMITS, dueAt())).resolves.toEqual({
+      fired: false,
+      skipped: 'user_deleting',
+    });
+    expect(calls).toMatchObject({ advance: 1, disable: [], recordOutcome: [] });
+    expect(runs.size).toBe(0);
+    expect(deps.enqueueTrigger).not.toHaveBeenCalled();
+
+    await expect(fireSchedule(deps, makeSchedule(), LIMITS, dueAt())).resolves.toMatchObject({
+      fired: true,
+    });
+    expect(deps.enqueueTrigger).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses to fire a cadence the engine cannot read at all', async () => {
     // A cron cadence reaches the fire path with a stored timezone croner cannot use,
     // so the next run is uncomputable: disable without dispatching.

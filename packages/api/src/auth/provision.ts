@@ -13,6 +13,15 @@ import { resolveAppConfigForUser } from '~/app/resolve';
 /** A login lookup's verdict: the account to continue as (or none yet), or the code the login fails with. */
 export type LoginUserResolution = { user: UserRecord | null; error: string | null };
 
+/**
+ * The verdict on the account a login lookup ended at. A switched-off one fails the login with its
+ * own code, as "no user" would have the strategy create an account.
+ */
+export const resolveLoginUser = (user: UserRecord | null): LoginUserResolution =>
+  user?.deactivatedAt != null
+    ? { user: null, error: ErrorTypes.AUTH_DEACTIVATED }
+    : { user, error: null };
+
 /** A provisioned login account with the config the login continues under, or the code it fails with. */
 export type ProvisionedUser =
   | { user: UserRecord; appConfig: AppConfig; error: null }

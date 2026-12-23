@@ -16,6 +16,7 @@ let db: ReturnType<typeof createMethods>;
 let clock: number;
 let allowed: boolean;
 let allowedUsers: Set<string>;
+let switchedOff: boolean;
 let currentRevision: string;
 let service: ReturnType<typeof createChannelIdentityService>;
 let dependencies: ChannelIdentityDependencies;
@@ -72,12 +73,14 @@ beforeEach(async () => {
   );
   clock = 1_000_000;
   allowed = true;
+  switchedOff = false;
   allowedUsers = new Set([principal.userId]);
   currentRevision = identity.channelRevision;
   dependencies = {
     storage: createChannelIdentityStorage(mongoose),
     channelIsCurrent: async (actor) => actor.channelRevision === currentRevision,
-    canUse: async (_actor, userId) => allowed && allowedUsers.has(userId),
+    canUse: async (_actor, userId) => !switchedOff && allowed && allowedUsers.has(userId),
+    isPrincipalActive: async () => !switchedOff,
     publicBaseUrl: 'http://127.0.0.1:3088',
     ticketLifetimeMs: 60_000,
     linkLifetimeMs: 600_000,
@@ -321,6 +324,19 @@ it(
       ok: false,
       error: { code: 'changed' },
     });
+  }),
+);
+
+it(
+  'keeps the link of a switched-off person, who asks the bot meanwhile, for their return',
+  scoped(async () => {
+    const { accepted } = await accept();
+    const link = value(await service.confirm(identity, accepted.linkId, accepted.revision));
+    switchedOff = true;
+    expect(await service.issue(identity)).toEqual({ ok: false, error: { code: 'unavailable' } });
+    expect(await service.resolve(identity)).toEqual({ ok: false, error: { code: 'forbidden' } });
+    switchedOff = false;
+    expect(value(await service.resolve(identity, link.revision))).toEqual(link);
   }),
 );
 

@@ -283,6 +283,7 @@ describe('OAuth rejection redirects', () => {
       'Too many login attempts in a short amount of time. Please try again later.',
     ],
     ['auth_banned', 'Your account has been temporarily banned due to violations of our service.'],
+    ['auth_deactivated', 'This account is switched off. Please contact your administrator.'],
     ['auth_failed', 'Authentication failed. Please check your login method and try again.'],
   ])('surfaces a localized toast for %s and clears the query', async (code, message) => {
     enterAt(`?redirect=false&error=${code}`);

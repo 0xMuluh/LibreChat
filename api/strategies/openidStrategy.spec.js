@@ -600,6 +600,23 @@ describe('setupOpenId', () => {
     expect(updateUser).not.toHaveBeenCalled();
   });
 
+  it('refuses a switched-off account by name and writes nothing', async () => {
+    findUser.mockResolvedValue({
+      _id: 'off',
+      provider: 'openid',
+      openidId: tokenset.claims().sub,
+      email: tokenset.claims().email,
+      deactivatedAt: new Date(),
+    });
+
+    const result = await validate(tokenset);
+
+    expect(result.user).toBe(false);
+    expect(result.details.message).toBe(ErrorTypes.AUTH_DEACTIVATED);
+    expect(createUserIfAbsent).not.toHaveBeenCalled();
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
   it('should block login when email fallback finds user with mismatched openidId', async () => {
     const existingUser = {
       _id: 'existingUserId',

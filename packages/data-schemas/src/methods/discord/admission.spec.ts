@@ -125,6 +125,12 @@ describe.each(['standalone', 'replica set'])('Discord admission lookup on %s', (
         bindingRevision: bound.revision,
       });
 
+      // The bot keeps answering colleagues while those who set it up are switched off.
+      await db.models.User.updateMany({}, { $set: { deactivatedAt: new Date() } });
+      await expect(
+        admission(authority, { applicationId, guildId: '33', channelId: '55' }),
+      ).resolves.toMatchObject({ bindingRevision: bound.revision });
+
       // Exact generation matching must still apply to guild records.
       await db.connection
         .collection<GuildRecord>(createGuildModel(db).collection.name)

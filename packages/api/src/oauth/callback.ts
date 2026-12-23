@@ -1,3 +1,4 @@
+import { ErrorTypes } from 'librechat-data-provider';
 import type { NextFunction, Response } from 'express';
 import {
   buildOAuthFailureLog,
@@ -61,6 +62,11 @@ export type OpenIDCallbackAuthenticatorOptions = AuthFailureRedirectOptions & {
   passport: PassportLike;
 };
 
+/** The login page says that an account is switched off; any other failure has the general code. */
+export function selectAuthFailedError(message: unknown, authFailedError: string): string {
+  return message === ErrorTypes.AUTH_DEACTIVATED ? message : authFailedError;
+}
+
 export function redirectToAuthFailure(
   res: Response,
   { clientDomain, authFailedError }: AuthFailureRedirectOptions,
@@ -119,7 +125,11 @@ export function createOpenIDCallbackAuthenticator({
 
         if (!user) {
           logOpenIDCallbackFailure({ logger, req, err, info });
-          return redirectToAuthFailure(res, { clientDomain, authFailedError });
+          const message = (info as { message?: unknown } | undefined)?.message;
+          return redirectToAuthFailure(res, {
+            clientDomain,
+            authFailedError: selectAuthFailedError(message, authFailedError),
+          });
         }
 
         if (typeof req.logIn !== 'function') {

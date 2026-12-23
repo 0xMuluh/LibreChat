@@ -125,6 +125,7 @@ realPostgres('delete-user CLI durable erasure recovery', () => {
         '~/server/services/Files/process': {
           processDeleteRequest: async () => ({ deletedFileIds: [], failedFileIds: [] }),
         },
+        '~/server/services/NoteCells/deleteNotes': { deleteAccountNoteData: async () => undefined },
         '~/server/services/Config/getCachedTools': { invalidateCachedTools: async () => undefined },
         './helpers': { askQuestion: async () => 'y', silentExit: resolve },
         './connect': async () => undefined,
