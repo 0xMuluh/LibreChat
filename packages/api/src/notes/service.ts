@@ -1,3 +1,4 @@
+import { isUUID } from 'librechat-data-provider';
 import type { Readable } from 'stream';
 import type { NoteDependencies } from './serviceTypes';
 import { createAgentCellRunner, createNoteAgentLifecycle, isInsideNote } from './agent';
@@ -12,6 +13,14 @@ import { createEventStore } from './events';
 import { createCellStore } from './cells';
 import { NoteError } from './errors';
 
+/**
+ * Whether a new note may have this id: a UUID as the app makes them. The id is also the name of
+ * the note's folder, and some disks take capital and small letters as the same.
+ */
+export function isNewNoteId(id: string): boolean {
+  return isUUID.safeParse(id).success && id === id.toLowerCase();
+}
+
 export type NoteService = ReturnType<typeof createCellStore> &
   ReturnType<typeof createExecutionStore> &
   ReturnType<typeof createEventStore> &
@@ -25,6 +34,8 @@ export type NoteService = ReturnType<typeof createCellStore> &
       options?: { readOnly?: boolean },
     ): Promise<{ conversationId: string; userId: string; isShared?: boolean }>;
     resolveUserForConversation(conversationId: string): Promise<string | null>;
+    /** Refuses another user's note, and a new one under an id the app does not make. */
+    assertOwnOrNewNote(conversationId: string, userId: string): Promise<void>;
     getShareScope(shareId: string): Promise<NoteShareScope | null>;
     readArtifact(file: { conversationId: string; path: string }): Promise<NoteArtifactFile>;
     serializeArtifact: typeof serializeArtifact;
@@ -106,13 +117,23 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     throw new NoteError('Conversation not found', 404);
   }
 
+  /** Whose note it is; one whose first reply is still being written is known by its cells. */
   async function resolveUserForConversation(conversationId: string) {
     const Conversation = deps.getConversationModel();
-    if (!Conversation) {
-      return null;
+    const note =
+      (await Conversation?.findOne({ conversationId }).select('user').lean()) ??
+      (await deps.models.NoteCell.findOne({ conversationId }).select('user').lean());
+    return note?.user ? String(note.user) : null;
+  }
+
+  async function assertOwnOrNewNote(conversationId: string, userId: string) {
+    const owner = await resolveUserForConversation(conversationId);
+    if (owner && owner !== userId) {
+      throw new NoteError('Conversation not found', 404);
     }
-    const convo = await Conversation.findOne({ conversationId }).select('user').lean();
-    return convo?.user ? String(convo.user) : null;
+    if (!owner && !isNewNoteId(conversationId)) {
+      throw new NoteError('Invalid conversation id', 400);
+    }
   }
 
   async function getArtifactContent(
@@ -212,6 +233,7 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     readAgentCell: createAgentCellReader(deps.models),
     assertConversationAccess,
     resolveUserForConversation,
+    assertOwnOrNewNote,
     getShareScope,
     readArtifact,
     serializeArtifact,

@@ -8,6 +8,7 @@ const {
   createTwoFactorManagementLimiter,
   clearCloudFrontCookies,
   createLogoutCookieClearing,
+  closeReportsOnLogout,
   forceRefreshCloudFrontAuthCookies,
   blockTwoFactorDisableWhenRequired,
   requireTwoFactorSetupAcknowledgementToken,
@@ -77,6 +78,7 @@ router.post(
   '/logout',
   middleware.requireSameOrigin,
   clearLogoutCookies,
+  closeReportsOnLogout,
   middleware.requireJwtAuth,
   logoutController,
 );

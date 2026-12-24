@@ -2,7 +2,7 @@ const express = require('express');
 const { pipeline } = require('stream');
 const { NOTE_FRAME_CSP } = require('librechat-data-provider');
 const { NoteError, guardConversationWrite, refuseConversationWrite } = require('@librechat/api');
-const { logger } = require('@librechat/data-schemas');
+const { logger, renameNote } = require('@librechat/data-schemas');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const canAccessSharedNote = require('~/server/middleware/canAccessSharedNote');
 const noteCells = require('~/server/services/NoteCells/service');
@@ -81,6 +81,14 @@ function forViewer(req, cell) {
   return visible;
 }
 
+/** Puts the shareId for the note's own id in every JSON answer, as in a figure's address. */
+function hideNoteId(req, res) {
+  const { noteConversationId } = req;
+  const shareId = req.params.conversationId;
+  const send = res.json.bind(res);
+  res.json = (body) => send(renameNote(body, noteConversationId, shareId));
+}
+
 /** True when the request comes through a share that does not show this cell. */
 function hiddenByShare(req, cellId) {
   return req.noteShare != null && !req.noteShare.cellIds.has(String(cellId));
@@ -121,6 +129,7 @@ authed.use(
         (req.path === '/cells' || req.path.endsWith('/cells')) &&
         userId
       ) {
+        await noteCells.assertOwnOrNewNote(conversationId, userId);
         req.noteUserId = userId;
         req.noteConversationId = conversationId;
         return next();
@@ -133,6 +142,7 @@ authed.use(
     if (!req.noteIsShared) {
       return next();
     }
+    hideNoteId(req, res);
     // A share opens to whom the share page opens (public, signed in, or named people).
     return canAccessSharedNote(req, res, () => loadShareScope(req, res, next).catch(next));
   }),
@@ -147,20 +157,50 @@ function replyText(message) {
   return [message.text ?? '', ...texts].join('\n');
 }
 
-/** Which papers a reply cites, and whether this note's literature searches returned them. */
+/**
+ * The cited papers no search returned. A copy of a shared note can lack the note's search log, and
+ * then the searches its messages show still count.
+ */
+async function notFoundPapers(conversationId, unmatched) {
+  const messages = await getMessages(
+    { conversationId, 'content.tool_call.name': /^search_literature/ },
+    'content',
+    { sort: false },
+  );
+  const shown = messages.flatMap(({ content }) =>
+    content.map((part) => part?.tool_call).filter((call) => /^search_literature/.test(call?.name)),
+  );
+  // The line of a found paper; the output also repeats the query, which may name any other.
+  const found = shown.flatMap(({ output }) => [
+    ...String(output ?? '').matchAll(/\b(?:DOI|PMID): (\S+) \|/g),
+  ]);
+  const ids = new Set(found.map(([, value]) => value.toLowerCase()));
+  return unmatched.filter(({ value }) => !ids.has(value.toLowerCase()));
+}
+
+/**
+ * Which papers a reply cites, and whether this note's literature searches returned them. For the
+ * note's owner only: a share gives its messages other ids, and may leave this one out.
+ */
 authed.get(
   '/messages/:messageId/citations',
   asyncHandler(async (req, res) => {
-    const [message] = await getMessages(
-      { conversationId: req.noteConversationId, messageId: req.params.messageId },
-      'text content isCreatedByUser',
-      { sort: false, limit: 1 },
-    );
+    const [message] = req.noteIsShared
+      ? []
+      : await getMessages(
+          { conversationId: req.noteConversationId, messageId: req.params.messageId },
+          'text content isCreatedByUser',
+          { sort: false, limit: 1 },
+        );
     if (!message || message.isCreatedByUser) {
       return res.status(404).json({ error: 'Message not found' });
     }
     try {
-      return res.json(await checkCitations(req.noteConversationId, replyText(message)));
+      const papers = await checkCitations(req.noteConversationId, replyText(message));
+      if (papers.unmatched?.length) {
+        papers.unmatched = await notFoundPapers(req.noteConversationId, papers.unmatched);
+      }
+      return res.json(papers);
     } catch (err) {
       logger.warn('[notes] Citation check failed:', err.message);
       return sendError(res, err);

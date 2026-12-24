@@ -9,15 +9,28 @@ import {
   dataService,
   QueryKeys,
 } from 'librechat-data-provider';
-import type { TConversation, TMessage, TPreset } from 'librechat-data-provider';
+import type {
+  TConversation,
+  TMessage,
+  TMessageContentParts,
+  TPreset,
+} from 'librechat-data-provider';
+import type { NoteCell } from '~/data-provider/Notes/notesCellsApi';
+import {
+  cellNow,
+  findCell,
+  NOT_WORKING,
+  parseRCellToolCall,
+  synthesizeThreadToQuarto,
+} from './formatQuarto';
 import {
   ScreenshotLimitError,
   ScreenshotTargetError,
   useScreenshot,
 } from '~/hooks/ScreenshotContext';
 import useBuildMessageTree from '~/hooks/Messages/useBuildMessageTree';
+import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 import { isUnacknowledgedUserMessage } from '~/utils/messages';
-import { synthesizeThreadToQuarto } from './formatQuarto';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import { NotificationSeverity } from '~/common';
 import { formatMessageText } from './format';
@@ -106,7 +119,7 @@ export default function useExportConversation({
     );
   }, [screenshotConversationId, queryClient]);
 
-  const getMessageTree = useCallback(async () => {
+  const getMessages = useCallback(async () => {
     const conversationId = conversation?.conversationId;
     if (
       !conversationId ||
@@ -116,10 +129,45 @@ export default function useExportConversation({
     ) {
       throw new Error('Conversation is unavailable for export');
     }
-    const messages = await dataService.getMessagesByConvoId(conversationId);
+    return dataService.getMessagesByConvoId(conversationId);
+  }, [conversation?.conversationId]);
+
+  const toTree = (messages: TMessage[]) => {
     const dataTree = buildTree({ messages });
     return dataTree?.length === 0 ? null : (dataTree ?? null);
-  }, [conversation?.conversationId]);
+  };
+
+  /** The messages' cells, which hold what the user edited; a chat that ran none asks for nothing. */
+  const getCells = async (messages: TMessage[]) => {
+    const calls = messages
+      .flatMap((message) => message.content ?? [])
+      .flatMap((part) => (part && parseRCellToolCall(part as TMessageContentParts)) || []);
+    if (calls.length === 0) {
+      return [];
+    }
+    const { cells } = await noteCellsApi.listCells(conversation?.conversationId ?? '');
+    // A fork also holds the cells of messages it left out.
+    const shown = new Set(calls.map((call) => findCell(call, cells)));
+    return cells.filter((cell) => shown.has(cell));
+  };
+
+  /** Code that once ran to its end works, also when a later run of it failed or was stopped. */
+  const withWorkingRuns = (cells: NoteCell[]) =>
+    Promise.all(
+      cells.map(async (cell) => {
+        if (!NOT_WORKING.has(cellNow(cell).status)) {
+          return cell;
+        }
+        const { executions } = await noteCellsApi.listExecutions(
+          conversation?.conversationId ?? '',
+          cell.id,
+        );
+        const worked = executions.find(
+          (run) => run.status === 'completed' && run.revisionId === cell.revision?.id,
+        );
+        return worked ? { ...cell, latestExecution: worked } : cell;
+      }),
+    );
 
   const screenshotWouldExposePrivateText = () =>
     getCachedMessages().some(
@@ -187,7 +235,7 @@ export default function useExportConversation({
     const messages = await buildMessageTree({
       messageId: conversation?.conversationId,
       message: null,
-      messages: await getMessageTree(),
+      messages: toTree(await getMessages()),
       branches: Boolean(exportBranches),
       recursive: false,
     });
@@ -263,10 +311,12 @@ export default function useExportConversation({
       }
     }
 
+    const saved = await getMessages();
+    const cells = await getCells(saved);
     const messages = await buildMessageTree({
       messageId: conversation?.conversationId,
       message: null,
-      messages: await getMessageTree(),
+      messages: toTree(saved),
       branches: false,
       recursive: false,
     });
@@ -274,7 +324,7 @@ export default function useExportConversation({
     data += '\n## History\n';
     if (Array.isArray(messages)) {
       for (const message of messages) {
-        data += `${formatMessageText({ message, format: 'md', localize })}\n`;
+        data += `${formatMessageText({ message, cells, format: 'md', localize })}\n`;
         if (message?.error) {
           data += '*(This is an error message)*\n';
         }
@@ -284,7 +334,7 @@ export default function useExportConversation({
         data += '\n\n';
       }
     } else {
-      data += `${formatMessageText({ message: messages, format: 'md', localize })}\n`;
+      data += `${formatMessageText({ message: messages, cells, format: 'md', localize })}\n`;
       if (messages.error) {
         data += '*(This is an error message)*\n';
       }
@@ -320,10 +370,12 @@ export default function useExportConversation({
       }
     }
 
+    const saved = await getMessages();
+    const cells = await getCells(saved);
     const messages = await buildMessageTree({
       messageId: conversation?.conversationId,
       message: null,
-      messages: await getMessageTree(),
+      messages: toTree(saved),
       branches: false,
       recursive: false,
     });
@@ -331,7 +383,7 @@ export default function useExportConversation({
     data += '\nHistory\n########################\n';
     if (Array.isArray(messages)) {
       for (const message of messages) {
-        data += `${formatMessageText({ message, localize })}\n`;
+        data += `${formatMessageText({ message, cells, localize })}\n`;
         if (message?.error) {
           data += '(This is an error message)\n';
         }
@@ -341,7 +393,7 @@ export default function useExportConversation({
         data += '\n\n';
       }
     } else {
-      data += `${formatMessageText({ message: messages, localize })}\n`;
+      data += `${formatMessageText({ message: messages, cells, localize })}\n`;
       if (messages.error) {
         data += '(This is an error message)\n';
       }
@@ -373,10 +425,12 @@ export default function useExportConversation({
       data['options'] = exportOptions(conversation);
     }
 
+    const saved = await getMessages();
+    const cells = await getCells(saved);
     const messages = await buildMessageTree({
       messageId: conversation?.conversationId,
       message: null,
-      messages: await getMessageTree(),
+      messages: toTree(saved),
       branches: Boolean(exportBranches),
       recursive: Boolean(recursive),
     });
@@ -385,6 +439,9 @@ export default function useExportConversation({
       data['messagesTree'] = messages.children;
     } else {
       data['messages'] = messages;
+    }
+    if (cells.length > 0) {
+      data['cells'] = cells.map(cellNow);
     }
 
     /** Use JSON.stringify without indentation to minimize file size for deeply nested recursive exports */
@@ -395,10 +452,12 @@ export default function useExportConversation({
   };
 
   const exportQuarto = async () => {
+    const saved = await getMessages();
+    const cells = await withWorkingRuns(await getCells(saved));
     const messages = await buildMessageTree({
       messageId: conversation?.conversationId,
       message: null,
-      messages: await getMessageTree(),
+      messages: toTree(saved),
       branches: false,
       recursive: false,
     });
@@ -407,6 +466,7 @@ export default function useExportConversation({
 
     const qmdData = synthesizeThreadToQuarto({
       messages: messagesList,
+      cells,
       title: conversation?.title ?? undefined,
       includeOptions: includeOptions === true,
       pruneSuperseded: true,

@@ -29,6 +29,8 @@ export interface RoihuConfig {
   scriptsDir: string;
   /** This OmicsBase's address, which an attached machine connects to. */
   appUrl: string;
+  /** The Reports address, where a browser reaches every session and machine. */
+  reportsUrl: string;
   /** OMICSBASE_ADDONS_DISABLED, passed on to each Reports job. */
   addonsDisabled: string;
   /**
@@ -57,6 +59,7 @@ export function roihuConfig(env: NodeJS.ProcessEnv = process.env): RoihuConfig |
     relayFingerprint: env.ROIHU_RELAY_FINGERPRINT || '',
     scriptsDir: env.ROIHU_SCRIPTS_DIR || '',
     appUrl: (env.DOMAIN_CLIENT || '').replace(/\/$/, ''),
+    reportsUrl: env.OMICSBASE_OPENHANDS_PUBLIC_URL || '',
     addonsDisabled: env.OMICSBASE_ADDONS_DISABLED || '',
     launcherUrl: containers
       ? (env.OMICSBASE_REPORTS_LAUNCHER_URL || 'http://reports-launcher:18097').replace(/\/$/, '')
@@ -860,6 +863,12 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return { report: m.report, state: 'ended', message: 'Your session was stopped.' };
   }
 
+  /** A machine's page server answers only to the names it is given, beside localhost. */
+  function allowedHosts({ appUrl, reportsUrl }: RoihuConfig): string[] {
+    const names = [appUrl, reportsUrl].filter(Boolean).map((url) => new URL(url).hostname);
+    return names.length ? [`-e OH_ALLOWED_HOSTS=${[...new Set(names)].join(',')}`] : [];
+  }
+
   async function pair(userId: string): Promise<PairingView> {
     if (await machineRoute(userId)) {
       throw new UserFacingError(
@@ -873,6 +882,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
         command: [
           'docker run -d --restart unless-stopped --name omicsbase-reports -p 8443:8443',
           '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',
+          ...allowedHosts(local),
           `${local.image}:${local.imageTag}`,
           'serve --address <name or IP of that computer>',
         ].join(' '),
@@ -893,6 +903,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     const command = [
       'docker run -d --restart unless-stopped --name omicsbase-reports',
       '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects',
+      ...allowedHosts(c),
       image,
       `${c.appUrl} --pair ${code} --name "$(hostname)"`,
     ].join(' ');

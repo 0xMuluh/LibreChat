@@ -1,7 +1,6 @@
 const { v4: uuidv4 } = require('uuid');
 const {
   cloneLineage,
-  collectCellRefs,
   saveCopiedMessage,
   createNativeCopyPreflight,
   createNativeFork,
@@ -13,7 +12,7 @@ const {
   getAllMessagesUpToParent,
   transferNativeCopyProvenance,
 } = require('@librechat/api');
-const { logger, tenantStorage } = require('@librechat/data-schemas');
+const { logger, renameNote, tenantStorage } = require('@librechat/data-schemas');
 const { EModelEndpoint, Constants } = require('librechat-data-provider');
 const {
   getConvo,
@@ -48,12 +47,13 @@ const getAllowedForkAgents = createSharedForkAgentAccess({
  * @param {object} [options] - Clone behavior for the source conversation.
  * @param {boolean} [options.detachSubagentRuntime=false] - Remove durable child execution metadata.
  * @param {boolean} [options.excludeFiles=false] - Drop uploads and code outputs from every clone.
+ * @param {string} [options.shareId] - The id by which shared messages name their note.
  * @returns {Map<string, string>} Map of original messageIds to new messageIds
  */
 function cloneMessagesWithTimestamps(
   messagesToClone,
   importBatchBuilder,
-  { detachSubagentRuntime = false, nativeCopy = false, excludeFiles = false } = {},
+  { detachSubagentRuntime = false, nativeCopy = false, excludeFiles = false, shareId } = {},
 ) {
   const { entries, idMapping } = cloneLineage(messagesToClone, uuidv4);
   const fileScope = forkFileScope(excludeFiles);
@@ -71,11 +71,51 @@ function cloneMessagesWithTimestamps(
       delete clonedMessage.subagentTask;
       delete clonedMessage.subagentTranscript;
     }
+    // The addresses of figures name the note; those of its files name the link, and stay.
+    for (const field of shareId ? ['text', 'content'] : []) {
+      if (clonedMessage[field]) {
+        clonedMessage[field] = renameNote(
+          clonedMessage[field],
+          `/projects/${shareId}/`,
+          `/projects/${importBatchBuilder.conversationId}/`,
+        );
+      }
+    }
 
     saveCopiedMessage(importBatchBuilder, source, clonedMessage, nativeCopy);
   }
 
   return idMapping;
+}
+
+/**
+ * Copies a note into a fork of it. A fork that leaves messages out gets what the others show; those
+ * include the messages before a copy that starts at a later one, as its cells use the data loaded
+ * there.
+ */
+async function cloneForkedNote({
+  sourceConversationId,
+  targetConversationId,
+  userId,
+  sourceMessages,
+  messageIdMap,
+}) {
+  const parents = new Map(sourceMessages.map((m) => [m.messageId, m.parentMessageId]));
+  const path = new Set();
+  for (let id of messageIdMap.keys()) {
+    for (; parents.has(id) && !path.has(id); id = parents.get(id)) {
+      path.add(id);
+    }
+  }
+  await cloneNoteConversation({
+    sourceConversationId,
+    targetConversationId,
+    targetUserId: userId,
+    messageIdMap,
+    ...(path.size < parents.size && {
+      messages: sourceMessages.filter(({ messageId }) => path.has(messageId)),
+    }),
+  });
 }
 
 const { forkConversation, forkConversationWithAnchor, readForkTranscript } = createNativeFork({
@@ -88,13 +128,7 @@ const { forkConversation, forkConversationWithAnchor, readForkTranscript } = cre
   splitAtLevel: splitAtTargetLevel,
   clone: cloneMessagesWithTimestamps,
   logger,
-  afterFork: ({ sourceConversationId, targetConversationId, userId, messageIdMap }) =>
-    cloneNoteConversation({
-      sourceConversationId,
-      targetConversationId,
-      targetUserId: userId,
-      messageIdMap,
-    }),
+  afterFork: cloneForkedNote,
 });
 
 /**
@@ -417,6 +451,7 @@ async function forkSharedConversation({
 
     const idMapping = cloneMessagesWithTimestamps(messagesToClone, importBatchBuilder, {
       nativeCopy: true,
+      shareId,
     });
 
     const result = importBatchBuilder.finishConversation(share.title, new Date(), preset, model);
@@ -431,18 +466,19 @@ async function forkSharedConversation({
       const SharedLink = mongoose.models.SharedLink;
       if (SharedLink) {
         const sharedLink = await SharedLink.findOne({ shareId })
-          .select('conversationId snapshotFiles')
+          .select('conversationId user snapshotFiles')
           .lean();
-        if (sharedLink?.conversationId) {
+        if (sharedLink?.conversationId && sharedLink.user) {
           await cloneNoteConversation({
             sourceConversationId: sharedLink.conversationId,
+            sourceUserId: sharedLink.user,
             targetConversationId: result.conversation.conversationId,
             targetUserId: requestUserId,
             messageIdMap: idMapping,
             // The share's "files and data" switch also decides whether a copy gets the data.
             includeData: snapshotFiles !== false && sharedLink.snapshotFiles !== false,
-            // Only the cells the copied messages show; later or unreferenced cells stay private.
-            cellRefs: collectCellRefs(sourceMessages),
+            // Only the cells and uploads the copied messages show; the rest stays private.
+            messages: sourceMessages,
           });
         }
       }

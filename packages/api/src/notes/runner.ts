@@ -5,10 +5,13 @@ import type { createEventStore } from './events';
 import { errorMessage } from './errors';
 
 export const POLL_INTERVAL_MS = 1500;
-/** The engine's own limits for starting R (with restore) and for queueing, plus a margin. */
-const START_LIMIT_SECONDS = 300;
-const QUEUE_LIMIT_SECONDS = 240;
-const SAFETY_MARGIN_SECONDS = 60;
+/** Time the engine gets, past a cell's limit, to stop R or to read the cell's results. */
+const SAFETY_MARGIN_SECONDS = 300;
+/**
+ * The longest a cell waits for R to begin it. The cells before it in the note may each take their
+ * full time, so this only closes a cell the engine never gets to.
+ */
+export const WAIT_LIMIT_SECONDS: number = 6 * 60 * 60;
 /** Console text kept on the record while the cell runs (the newest part). */
 const STDOUT_CAP = 1_000_000;
 /** Status requests that may fail in a row (about a minute, e.g. an engine rollout). */
@@ -16,19 +19,41 @@ const MAX_POLL_FAILURES = 40;
 /** Failed status requests in a row after which the cell says the engine is not answering. */
 const POLL_FAILURES_BEFORE_NOTICE = 3;
 
-const R_RESTARTED =
-  'R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.';
-export const CANCELLED_MESSAGE: string = `Cancelled. ${R_RESTARTED}`;
 export const INTERRUPTED_MESSAGE = 'Interrupted by a server restart. Run the cell again.';
 
-export function timedOutMessage(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  return `Stopped after ${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}. ${R_RESTARTED}`;
+/** A cell's language as a sentence names it: R, Python. */
+export function languageName(language: string): string {
+  return language.charAt(0).toUpperCase() + language.slice(1);
 }
 
-/** Seconds after which LibreChat stops waiting for the engine and cancels the run. */
+/** What a stopped cell says, on the page and to the agent. */
+export function endingMessage(
+  status: 'cancelled' | 'timed_out',
+  result: NoteEngineResult,
+  /** `started`: whether R, or the cell's own language, had begun the cell. */
+  run: { started: boolean; language: string; timeoutSeconds: number },
+): string {
+  const name = languageName(run.language);
+  const left = run.started
+    ? `${name} was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.`
+    : 'The cell did not run.';
+  if (status === 'timed_out') {
+    const seconds = Math.max(0, Math.round(result.stopped_after_seconds ?? run.timeoutSeconds));
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    return `${run.started ? `Stopped after ${clock}` : (result.error ?? 'Timed out')}. ${left}`;
+  }
+  if (result.success || result.done) {
+    return `Cancelled, but ${name} had already finished the cell, so nothing was lost.`;
+  }
+  if (result.cancelled || result.timed_out || result.interrupted) {
+    return `Cancelled. ${left}`;
+  }
+  return result.error ? `Cancelled. ${result.error}` : 'Cancelled.';
+}
+
+/** Seconds of running after which LibreChat stops waiting for the engine and cancels the run. */
 export function safetyStopSeconds(timeoutSeconds: number): number {
-  return timeoutSeconds + START_LIMIT_SECONDS + QUEUE_LIMIT_SECONDS + SAFETY_MARGIN_SECONDS;
+  return timeoutSeconds + SAFETY_MARGIN_SECONDS;
 }
 
 /** Engine times are ISO strings or seconds since the epoch. */
@@ -122,8 +147,8 @@ export function createEngineRunner(
     { executionId, conversationId, timeoutSeconds }: RunInput,
     startPhase: Phase | null,
   ): Promise<NoteEngineResult> {
-    const began = Date.now();
-    const deadline = began + safetyStopSeconds(timeoutSeconds) * 1000;
+    // Counts the wait, and from when R begins the cell the time it runs.
+    let since = Date.now();
     let phase = startPhase;
     let offset = 0;
     let stdout = '';
@@ -164,6 +189,7 @@ export function createEngineRunner(
         const patch: { rStartedAt?: Date; stdout?: string } = {};
         if (!rStartedAt && status.started_at != null) {
           rStartedAt = toDate(status.started_at);
+          since = Date.now();
           patch.rStartedAt = rStartedAt!;
         }
         if (status.output) {
@@ -186,16 +212,15 @@ export function createEngineRunner(
         }
       }
 
-      if (Date.now() >= deadline) {
+      const seconds = (Date.now() - since) / 1000;
+      if (seconds >= (rStartedAt ? safetyStopSeconds(timeoutSeconds) : WAIT_LIMIT_SECONDS)) {
         await cancelOnEngine(conversationId, executionId);
-        const seconds = (Date.now() - began) / 1000;
-        const message = timedOutMessage(seconds);
         return {
           success: false,
           timed_out: true,
-          stopped_after_seconds: seconds,
-          error: message,
-          markdown: message,
+          ...(rStartedAt
+            ? { stopped_after_seconds: seconds }
+            : { error: `Stopped after waiting ${WAIT_LIMIT_SECONDS / 3600} hours` }),
         };
       }
       await sleep(POLL_INTERVAL_MS);
@@ -205,7 +230,7 @@ export function createEngineRunner(
   async function run(input: StartInput): Promise<NoteEngineResult> {
     // Cancelled while its files were being copied: the engine has not seen the run yet.
     if (await cancelRequested(input.executionId)) {
-      return { success: false, cancelled: true, markdown: 'Cancelled before R ran.' };
+      return { success: false, cancelled: true };
     }
     const started = await deps.startExecution({
       code: input.code,

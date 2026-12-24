@@ -28,9 +28,38 @@ test('collects cell ids from tool output, arguments and text, and tool call keys
   expect(refs.blockKeys).toEqual(['tool-call_1', 'tool-call_2', 'tool-call_3']);
 });
 
+test('collects the cells a subagent ran, also one that another subagent started', () => {
+  const call = (id: string, more = {}) => ({ type: 'tool_call', tool_call: { id, ...more } });
+  const inner = call('call_3', { output: `[cell_id: "${cellB}"]` });
+  const refs = collectCellRefs([
+    {
+      content: [
+        call('call_1', {
+          subagent_content: [
+            { type: 'text', text: 'Running it.' },
+            call('call_2', { output: `<!-- noteCell cellId=${cellA} executionId=e -->` }),
+            call('call_4', { subagent_content: [inner] }),
+          ],
+        }),
+      ],
+    },
+  ]);
+
+  expect(refs.cellIds.sort()).toEqual([cellA, cellB].sort());
+  expect(refs.blockKeys.sort()).toEqual([
+    'tool-call_1',
+    'tool-call_2',
+    'tool-call_3',
+    'tool-call_4',
+  ]);
+});
+
 test('a query for no references is null, so nothing is matched', () => {
   expect(cellRefsFilter(collectCellRefs([{ text: 'plain' }]))).toBeNull();
   expect(cellRefsFilter({ cellIds: [cellA], blockKeys: [] })).toEqual({
     $or: [{ _id: { $in: [cellA] } }],
+  });
+  expect(cellRefsFilter({ cellIds: [], blockKeys: [], messageIds: ['m1'] })).toEqual({
+    $or: [{ messageId: { $in: ['m1'] } }],
   });
 });

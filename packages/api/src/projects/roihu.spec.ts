@@ -18,6 +18,7 @@ const config: RoihuConfig = {
   relayFingerprint: 'fp',
   scriptsDir: '/scripts',
   appUrl: 'https://omicsbase.example',
+  reportsUrl: 'https://reports.example',
   addonsDisabled: '',
   launcherUrl: '',
   launcherSecret: '',
@@ -568,6 +569,7 @@ describe('createRoihuClient', () => {
     expect(pairing.command).toBe(
       'docker run -d --restart unless-stopped --name omicsbase-reports ' +
         '-v omicsbase-reports:/home/openhands -v omicsbase-projects:/projects ' +
+        '-e OH_ALLOWED_HOSTS=omicsbase.example,reports.example ' +
         'ghcr.io/0xmuluh/omicsbase-reports:v1.41.0-roihu1 ' +
         `https://omicsbase.example --pair ${code} --name "$(hostname)"`,
     );
@@ -691,6 +693,23 @@ describe('createRoihuClient', () => {
         'ghcr.io/0xmuluh/omicsbase-reports:v1.41.0-roihu4 ' +
         'serve --address <name or IP of that computer>',
     });
+  });
+
+  it.each([
+    ['https://omicsbase.example.org:8443', 'omicsbase.example.org'],
+    ['https://reports.example.org', 'omicsbase.example.org,reports.example.org'],
+  ])('tells a machine the names browsers use, with Reports at %s', async (reportsUrl, names) => {
+    const local = roihuConfig({
+      ROIHU_ROUTER_URL: 'http://router',
+      ROIHU_ROUTER_SECRET: 'router-secret',
+      ROIHU_IMAGE_TAG: 'v1',
+      DOMAIN_CLIENT: 'https://omicsbase.example.org',
+      OMICSBASE_OPENHANDS_PUBLIC_URL: reportsUrl,
+    });
+    const { command } = await fakeWorld({ config: local! }).client.pair('u1');
+    expect(command).toContain(
+      ` -e OH_ALLOWED_HOSTS=${names} ghcr.io/0xmuluh/omicsbase-reports:v1 serve `,
+    );
   });
 
   it('pairs machines with the Reports image OMICSBASE_REPORTS_IMAGE names', async () => {

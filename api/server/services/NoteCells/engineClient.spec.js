@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const {
+  copyNoteFiles,
   startExecution,
   getExecutionStatus,
   signalCancel,
@@ -220,6 +221,41 @@ describe('NoteCells engine client', () => {
       global.fetch.mockResolvedValue(json(404, {}));
       expect(await checkEngineHealth()).toBe('HTTP 404 from /health');
     });
+  });
+
+  it('sends no other secret of the app when no engine secret is set', async () => {
+    const env = process.env;
+    process.env = { ...env, JWT_SECRET: 'signs-the-sessions' };
+    delete process.env.OMICSBASE_ENGINE_SECRET;
+    delete process.env.OMICSBASE_AUTH_SECRET;
+    global.fetch.mockResolvedValue(json(202, {}));
+    try {
+      await jest.isolateModulesAsync(() =>
+        require('./engineClient').startExecution({ code: '1', threadId: 'n', executionId: 'e' }),
+      );
+    } finally {
+      process.env = env;
+    }
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(global.fetch.mock.calls)).not.toContain('signs-the-sessions');
+  });
+
+  it('asks for a copy of only the named runs and files', async () => {
+    global.fetch.mockResolvedValue(json(200, { copied: true }));
+    const only = { runs: ['runs/cell_1'], files: ['data/counts.csv'], saved: [] };
+
+    await copyNoteFiles('note-1', 'note-2', { includeData: true, only, shared: true });
+    await copyNoteFiles('note-1', 'note-2');
+
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${BASE}/api/projects/note-2/copy-shared`,
+      `${BASE}/api/projects/note-2/copy`,
+    ]);
+    expect(global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body))).toEqual([
+      { source: 'note-1', include_data: true, only },
+      { source: 'note-1', include_data: true },
+    ]);
   });
 
   it('still signals a cancel by thread and execution', async () => {

@@ -77,6 +77,7 @@ export function isNoteBoundServerTool(
  * Bind these tools to the authenticated host conversation, never a model-selected thread, and
  * likewise the tools of `notes.boundServers` whose input schema has a `thread_id`. For those the
  * binding fails closed: a call whose schema cannot be read, or that has no note, is refused.
+ * Without a conversation the engine is sent an empty thread, which it takes for no note.
  */
 export function bindNoteThread<T extends object>(
   server: string,
@@ -86,7 +87,7 @@ export function bindNoteThread<T extends object>(
   inputSchema?: Record<string, unknown>,
 ): T | (T & { thread_id: string }) | { thread_id: string } | undefined {
   if (server === NOTES_MCP_SERVER && NOTE_BOUND_TOOLS.has(tool)) {
-    return conversationId ? { ...args, thread_id: conversationId } : args;
+    return { ...args, thread_id: conversationId || '' };
   }
   if (!isNoteBoundServerTool(server, inputSchema)) {
     return args;

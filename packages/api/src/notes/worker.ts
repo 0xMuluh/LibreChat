@@ -4,13 +4,13 @@ import type { NoteEngineResult, Status } from './contracts';
 import type { createNoteAgentLifecycle } from './agent';
 import type { createEventStore } from './events';
 import type { EngineRunner } from './runner';
-import { INTERRUPTED_MESSAGE } from './runner';
+import { INTERRUPTED_MESSAGE, WAIT_LIMIT_SECONDS } from './runner';
 import { errorMessage } from './errors';
 import { toId } from './serialization';
 import { TERMINAL } from './constants';
 
-/** Two hours: longer than the safety stop of any cell. */
-const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
+/** Two hours more than a cell may wait: longer than the safety stop of any cell. */
+const STALE_AFTER_MS = (WAIT_LIMIT_SECONDS + 2 * 60 * 60) * 1000;
 
 export interface ExecutionWorker {
   enqueueExecution(id: Identifier): Promise<void> | undefined;

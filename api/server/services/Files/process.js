@@ -404,6 +404,22 @@ const processFileURL = async ({
   }
 };
 
+/** Copies a new upload into the note it was made in: the user's own, or a new one. */
+async function bridgeUpload(req, metadata, file) {
+  const conversationId = metadata?.conversationId || req.body?.conversationId;
+  if (!conversationId || conversationId === 'new') {
+    return;
+  }
+  try {
+    const { assertOwnOrNewNote } = require('~/server/services/NoteCells/service');
+    const { bridgeFileToThread } = require('~/server/services/NoteCells/noteDataBridge');
+    await assertOwnOrNewNote(conversationId, req.user.id);
+    await bridgeFileToThread({ conversationId, userId: req.user.id, file });
+  } catch (err) {
+    logger.warn('[bridgeUpload] The upload was not copied into the note:', err.message);
+  }
+}
+
 /**
  * Applies the current strategy for image uploads.
  * Saves file metadata to the database with an expiry TTL.
@@ -496,15 +512,7 @@ const processImageFile = async ({ req, res, metadata, returnFile = false, sseStr
 
   const result = await withStoredUploadCleanup(storedCleanup, () => db.createFile(fileInfo, true));
 
-  const convoId = metadata?.conversationId || req.body?.conversationId;
-  if (convoId && convoId !== 'new') {
-    try {
-      const { bridgeFileToThread } = require('~/server/services/NoteCells/noteDataBridge');
-      await bridgeFileToThread({ conversationId: convoId, userId: req.user.id, file: result });
-    } catch (bridgeErr) {
-      logger.warn('[processFileUpload] Note data bridge warning:', bridgeErr.message);
-    }
-  }
+  await bridgeUpload(req, metadata, result);
 
   sendUploadSuccess(res, sseStream, 'File uploaded and processed successfully', result);
 };
@@ -881,6 +889,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
           filepath,
           source,
           filename: filename ?? sanitizeFilename(file.originalname),
+          conversationId: metadata?.conversationId || req.body?.conversationId,
           model: messageAttachment ? undefined : req.body.model,
           context: messageAttachment ? FileContext.message_attachment : FileContext.agents,
           tenantId: req.user.tenantId,
@@ -900,15 +909,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
         removeLinks: db.removeAgentResourceFiles,
         createRecord: () => db.createFile(fileInfo, true),
       });
-      const convoId = metadata?.conversationId || req.body?.conversationId;
-      if (convoId && convoId !== 'new') {
-        try {
-          const { bridgeFileToThread } = require('~/server/services/NoteCells/noteDataBridge');
-          await bridgeFileToThread({ conversationId: convoId, userId: req.user.id, file: result });
-        } catch (bridgeErr) {
-          logger.warn('[processAgentFileUpload] Note data bridge warning:', bridgeErr.message);
-        }
-      }
+      await bridgeUpload(req, metadata, result);
       sendUploadSuccess(res, sseStream, 'Agent file uploaded and processed successfully', result);
     };
 
@@ -1279,15 +1280,7 @@ const processAgentFileUpload = async ({ req, res, metadata, sseStream }) => {
     removeLinks: db.removeAgentResourceFiles,
     createRecord: () => db.createFile(fileInfo, true),
   });
-  const convoId = metadata?.conversationId || req.body?.conversationId;
-  if (convoId && convoId !== 'new') {
-    try {
-      const { bridgeFileToThread } = require('~/server/services/NoteCells/noteDataBridge');
-      await bridgeFileToThread({ conversationId: convoId, userId: req.user.id, file: result });
-    } catch (bridgeErr) {
-      logger.warn('[processAgentFileUpload] Note data bridge warning:', bridgeErr.message);
-    }
-  }
+  await bridgeUpload(req, metadata, result);
 
   sendUploadSuccess(res, sseStream, 'Agent file uploaded and processed successfully', result);
 };

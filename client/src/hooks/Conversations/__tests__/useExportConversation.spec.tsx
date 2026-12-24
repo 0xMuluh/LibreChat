@@ -4,9 +4,11 @@ import exportFromJSON from 'export-from-json';
 import { act, renderHook } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Constants, EModelEndpoint, QueryKeys } from 'librechat-data-provider';
+import { Constants, ContentTypes, EModelEndpoint, QueryKeys } from 'librechat-data-provider';
 import type { TConversation, TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
+import type { NoteCell } from '~/data-provider/Notes/notesCellsApi';
+import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 import useExportConversation from '../useExportConversation';
 
 const mockGetMessages = jest.fn();
@@ -36,6 +38,9 @@ jest.mock('~/hooks/ScreenshotContext', () => ({
   }),
   ScreenshotLimitError: class ScreenshotLimitError extends Error {},
   ScreenshotTargetError: class ScreenshotTargetError extends Error {},
+}));
+jest.mock('~/data-provider/Notes/notesCellsApi', () => ({
+  noteCellsApi: { listCells: jest.fn(), listExecutions: jest.fn() },
 }));
 jest.mock('downloadjs', () => jest.fn());
 jest.mock('export-from-json', () =>
@@ -195,6 +200,145 @@ it.each([
     expect(output).not.toContain('private-key');
   },
 );
+
+describe('a note whose cell the user edited after the agent ran it', () => {
+  const listCells = jest.mocked(noteCellsApi.listCells);
+  const reply = {
+    conversationId,
+    messageId: 'reply-1',
+    parentMessageId: canonical.messageId,
+    isCreatedByUser: false,
+    sender: 'OmicsBase',
+    content: [
+      {
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          id: 'call-1',
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code: 'group <- "wrong"' }),
+          output: '<!-- noteCell cellId=c1 executionId=e1 status=completed -->\nok',
+        },
+      },
+    ],
+  } as unknown as TMessage;
+  const edited: NoteCell = {
+    id: 'c1',
+    conversationId,
+    blockKey: 'tool-call-1',
+    latestRevisionId: 'r2',
+    revision: {
+      id: 'r2',
+      cellId: 'c1',
+      revision: 2,
+      language: 'r',
+      content: 'group <- "right"',
+    },
+    latestExecution: {
+      id: 'e2',
+      cellId: 'c1',
+      revisionId: 'r2',
+      attempt: 2,
+      status: 'completed',
+      timeoutSeconds: 600,
+    },
+  };
+
+  async function exported(type: string): Promise<string> {
+    mockGetMessages.mockResolvedValueOnce([canonical, reply]);
+    const { result } = setup(type);
+    await act(async () => {
+      await result.current.exportConversation();
+    });
+    return type === 'json'
+      ? readBlob(jest.mocked(download).mock.calls[0][0] as Blob)
+      : String(jest.mocked(exportFromJSON).mock.calls[0][0].data);
+  }
+
+  it('exports the edited code to Quarto', async () => {
+    listCells.mockResolvedValueOnce({ cells: [edited] });
+    const qmd = await exported('quarto');
+    expect(listCells).toHaveBeenCalledWith(conversationId);
+    expect(qmd).toContain('group <- "right"');
+    expect(qmd).not.toContain('"wrong"');
+  });
+
+  describe('and whose last run was stopped', () => {
+    const cancelled = { ...edited.latestExecution!, id: 'e3', attempt: 3, status: 'cancelled' };
+    const stopped = { ...edited, latestExecution: cancelled } as NoteCell;
+
+    it.each([
+      ['exports the code to Quarto when an earlier run of it worked', 'r2', true],
+      ['leaves the cell out when only the code before it worked', 'r1', false],
+    ])('%s', async (_, revisionId, kept) => {
+      listCells.mockResolvedValueOnce({ cells: [stopped] });
+      const worked = { ...edited.latestExecution!, revisionId };
+      jest
+        .mocked(noteCellsApi.listExecutions)
+        .mockResolvedValueOnce({ executions: [stopped.latestExecution!, worked] });
+      const qmd = await exported('quarto');
+      expect(noteCellsApi.listExecutions).toHaveBeenCalledWith(conversationId, 'c1');
+      expect(qmd.includes('group <- "right"')).toBe(kept);
+      expect(qmd).not.toContain('"wrong"');
+    });
+  });
+
+  it.each(['markdown', 'text'])(
+    'adds the edited code below the run it changed in %s',
+    async (type) => {
+      listCells.mockResolvedValueOnce({ cells: [edited] });
+      const text = await exported(type);
+      expect(text).toMatch(
+        /status=completed[^]*com_ui_export_edited_cell\n\n```r\ngroup <- "right"\n```\n/,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'still holds the code the agent ran',
+      { revision: { ...edited.revision!, content: 'group <- "wrong"\n' } },
+    ],
+    ['the agent ran again in a later call', { blockKey: 'tool-call-2' }],
+  ])('adds nothing to a cell that %s', async (_, change) => {
+    listCells.mockResolvedValueOnce({ cells: [{ ...edited, ...change }] });
+    expect(await exported('markdown')).not.toContain('com_ui_export_edited_cell');
+  });
+
+  it("lists the code of the messages' cells beside them in JSON", async () => {
+    const notShown = { ...edited, id: 'c2', blockKey: 'tool-call-2' };
+    listCells.mockResolvedValueOnce({ cells: [edited, notShown] });
+    expect(JSON.parse(await exported('json')).cells).toEqual([
+      { cellId: 'c1', language: 'r', code: 'group <- "right"', status: 'completed' },
+    ]);
+  });
+
+  it.each(['quarto', 'markdown', 'text', 'json'])(
+    'says a %s export is unavailable when the cells cannot be loaded',
+    async (type) => {
+      mockGetMessages.mockResolvedValueOnce([canonical, reply]);
+      listCells.mockRejectedValueOnce(new Error('Temporary outage'));
+      const { result } = setup(type);
+      await act(async () => {
+        await result.current.exportConversation();
+      });
+      expect(exportFromJSON).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'com_nav_export_unavailable' }),
+      );
+    },
+  );
+
+  it('asks for no cells when the chat ran none', async () => {
+    mockGetMessages.mockResolvedValueOnce([canonical]);
+    const { result } = setup('quarto');
+    await act(async () => {
+      await result.current.exportConversation();
+    });
+    expect(listCells).not.toHaveBeenCalled();
+    expect(exportFromJSON).toHaveBeenCalledTimes(1);
+  });
+});
 
 it('does not fall back to the unfiltered cache when the canonical read fails', async () => {
   mockGetMessages.mockRejectedValueOnce(new Error('Temporary outage'));

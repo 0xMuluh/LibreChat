@@ -7,10 +7,7 @@ const ENGINE_URL = (
   'http://engine:8001'
 ).replace(/\/$/, '');
 const INTERNAL_SECRET =
-  process.env.OMICSBASE_ENGINE_SECRET ||
-  process.env.OMICSBASE_AUTH_SECRET ||
-  process.env.JWT_SECRET ||
-  '';
+  process.env.OMICSBASE_ENGINE_SECRET || process.env.OMICSBASE_AUTH_SECRET || '';
 
 function engineHeaders() {
   const headers = { 'Content-Type': 'application/json' };
@@ -223,17 +220,23 @@ async function uploadNoteDataFile(threadId, filename, sourcePath, fileId, userId
 }
 
 /**
- * Copy one note's files into another (conversation fork). The engine leaves out the
- * source's live session processes.
+ * Copy one note's files into another (conversation fork). The engine leaves out the source's
+ * live session processes; without data, also the uploads and the saved R session. With `only`
+ * ({ runs, files, saved }, paths in the note's folder) it copies those and nothing else, and of
+ * `saved` only the files that still have the size and time given. `shared` is a copy for another
+ * person, which never has the note's searches.
  */
-/** Copy one note's files into another; without data, uploads and the saved R session stay behind. */
-async function copyNoteFiles(sourceThreadId, targetThreadId, { includeData = true } = {}) {
+async function copyNoteFiles(
+  sourceThreadId,
+  targetThreadId,
+  { includeData = true, only, shared = false } = {},
+) {
   const response = await fetch(
-    `${ENGINE_URL}/api/projects/${encodeURIComponent(targetThreadId)}/copy`,
+    `${ENGINE_URL}/api/projects/${encodeURIComponent(targetThreadId)}/${shared ? 'copy-shared' : 'copy'}`,
     {
       method: 'POST',
       headers: { 'X-Internal-Secret': INTERNAL_SECRET, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: sourceThreadId, include_data: includeData }),
+      body: JSON.stringify({ source: sourceThreadId, include_data: includeData, only }),
     },
   );
   if (!response.ok) {

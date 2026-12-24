@@ -110,6 +110,8 @@ type Deps = {
     sourceConversationId: string;
     targetConversationId: string;
     userId: string;
+    /** Every message of the source; those copied are in `messageIdMap`. */
+    sourceMessages: TMessage[];
     messageIdMap: Map<string, string>;
   }) => Promise<void>;
 };
@@ -333,6 +335,7 @@ export function createNativeFork(deps: Deps): NativeFork {
       const source = await deps.getConvo(user, originalConvoId);
       if (withAnchor && source == null) return { status: 'anchor_not_selected' };
       let selected: SourceMessage[];
+      let sourceMessages: SourceMessage[] = [];
       if (transcriptOnly) {
         if (
           expectedLineage == null ||
@@ -355,10 +358,11 @@ export function createNativeFork(deps: Deps): NativeFork {
         // Clone the very rows that passed the proof, never a second source read.
         selected = rows;
       } else {
-        let messages = await deps.getMessages(
+        sourceMessages = await deps.getMessages(
           { user, conversationId: originalConvoId },
           '+privateTextTokens',
         );
+        let messages = sourceMessages;
         if (splitAtTarget) {
           if (!latestMessageId) {
             throw new Error('Latest `messageId` is required for forking from target message.');
@@ -425,6 +429,7 @@ export function createNativeFork(deps: Deps): NativeFork {
             sourceConversationId: originalConvoId,
             targetConversationId: conversationId,
             userId: user,
+            sourceMessages,
             messageIdMap,
           });
         } catch (error) {

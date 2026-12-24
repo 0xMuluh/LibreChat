@@ -16,11 +16,13 @@ jest.mock('~/server/middleware/denyRequest', () => jest.fn(async () => undefined
 
 const denyRequest = require('~/server/middleware/denyRequest');
 const { Conversation } = require('~/db/models');
+const { NoteCell } = require('~/server/services/NoteCells/models');
 const validateConvoAccess = require('./convoAccess');
 
 const OWNER_ID = new mongoose.Types.ObjectId().toString();
 const OTHER_ID = new mongoose.Types.ObjectId().toString();
 const CONVERSATION_ID = 'conversation-under-test';
+const NEW_ID = '0b6f3c1e-7a52-4d0e-9a4b-2f1f5f0c8e11';
 
 function createRequest(userId, conversationId) {
   return {
@@ -79,7 +81,7 @@ describe('validateConvoAccess', () => {
   });
 
   it('stashes null when the conversation does not exist so later readers skip their own lookup', async () => {
-    const req = createRequest(OWNER_ID, 'never-created');
+    const req = createRequest(OWNER_ID, NEW_ID);
 
     await validateConvoAccess(req, res, next);
 
@@ -101,6 +103,77 @@ describe('validateConvoAccess', () => {
       false,
     );
     expect(Object.prototype.hasOwnProperty.call(req, 'resolvedConversation')).toBe(false);
+  });
+
+  it.each(['users', NEW_ID.toUpperCase()])('does not make a new conversation %s', async (id) => {
+    const req = createRequest(OWNER_ID, id);
+
+    await validateConvoAccess(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Invalid conversation id' });
+  });
+
+  it("does not make a new conversation of somebody else's expired note", async () => {
+    await NoteCell.create({ conversationId: NEW_ID, user: OWNER_ID });
+
+    const theirs = createRequest(OTHER_ID, NEW_ID);
+    await validateConvoAccess(theirs, res, next);
+    const override = { ...createRequest(OTHER_ID, 'new') };
+    override.body.overrideConvoId = `${NEW_ID}__0`;
+    await validateConvoAccess(override, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status.mock.calls).toEqual([[404], [404]]);
+
+    await validateConvoAccess(createRequest(OWNER_ID, NEW_ID), res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    await NoteCell.deleteMany({});
+  });
+
+  describe('the conversation an override names', () => {
+    const send = async (userId, conversationId, overrideConvoId) => {
+      const req = createRequest(userId, conversationId);
+      req.body.overrideConvoId = overrideConvoId;
+      await validateConvoAccess(req, res, next);
+      return req;
+    };
+
+    it.each([
+      ['a new conversation', () => 'new'],
+      ['no conversation', () => undefined],
+      ['a conversation whose access is cached', () => NEW_ID],
+    ])("is refused when it is another user's, sent with %s", async (_label, source) => {
+      mockCache.get.mockResolvedValue('authorized');
+
+      const req = await send(OTHER_ID, source(), `${CONVERSATION_ID}__0`);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(denyRequest).toHaveBeenCalledWith(
+        req,
+        res,
+        expect.objectContaining({ type: ViolationTypes.CONVO_ACCESS }),
+        false,
+      );
+    });
+
+    it("is accepted when it is the user's own or a new one", async () => {
+      await send(OWNER_ID, 'new', `${CONVERSATION_ID}__0`);
+      await send(OWNER_ID, 'new', NEW_ID);
+
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(denyRequest).not.toHaveBeenCalled();
+    });
+
+    it.each(['users', '__0', 'new__0', NEW_ID.toUpperCase()])(
+      'is refused as a new note named %s',
+      async (override) => {
+        await send(OWNER_ID, 'new', override);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(400);
+      },
+    );
   });
 
   it('does not wait for the access marker to be written before continuing', async () => {

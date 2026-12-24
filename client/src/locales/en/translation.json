@@ -2879,6 +2879,7 @@
   "com_ui_export_agent_update": "Agent Update",
   "com_ui_export_audio": "Audio",
   "com_ui_export_convo_modal": "Export Conversation Modal",
+  "com_ui_export_edited_cell": "This cell was edited after this run. Its code now:",
   "com_ui_export_file_search": "File Search",
   "com_ui_export_image": "Image",
   "com_ui_export_mermaid": "Export diagram",

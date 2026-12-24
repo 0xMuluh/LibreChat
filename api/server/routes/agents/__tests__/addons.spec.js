@@ -26,7 +26,12 @@ jest.mock('~/server/middleware', () => ({
   },
   canAccessAgentFromBody: () => mockPass,
 }));
-jest.mock('~/server/middleware/validate/subagentThreadTurn', () => mockPass);
+jest.mock('~/server/middleware/validate/subagentThreadTurn', () =>
+  jest.requireActual('@librechat/api').createSubagentThreadTurnGuard({
+    getConvo: async () => null,
+    store: { isThreadActiveForOwner: () => false },
+  }),
+);
 jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
   createOpenIDSessionTokenProvider: jest.fn(),
 }));
@@ -117,6 +122,18 @@ describe('agents chat: add-on write guard', () => {
       }),
     );
     expect(admission).not.toHaveBeenCalled();
+    expect(mockAgentController).not.toHaveBeenCalled();
+  });
+
+  it('asks about the conversation the turn is saved in, not the one it is sent with', async () => {
+    refusals.write = 'The note is signed off';
+
+    await request(app)
+      .post('/api/agents/chat')
+      .send({ conversationId: 'new', overrideConvoId: 'signed__0', text: 'Change the plot' })
+      .expect(423, { error: 'The note is signed off' });
+
+    expect(guard).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'signed' }));
     expect(mockAgentController).not.toHaveBeenCalled();
   });
 

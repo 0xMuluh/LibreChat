@@ -710,6 +710,40 @@ test('assertConversationAccess handles owner and read-only shared link resolutio
   });
 });
 
+test('a user may add to their own note or to a new one under an id the app makes', async () => {
+  const newId = '0b6f3c1e-7a52-4d0e-9a4b-2f1f5f0c8e11';
+  const inProgress = '5f0c8e11-7a52-4d0e-9a4b-2f1f0b6f3c1e';
+  const saved = {
+    findOne: ({ conversationId }: { conversationId: string }) => ({
+      select: () => ({
+        lean: async () => (conversationId === 'old-note' ? { user: 'alice' } : null),
+      }),
+    }),
+  } as unknown as ReturnType<NoteDependencies['getConversationModel']>;
+  const notes = createNoteService({
+    models,
+    getConversationModel: () => saved,
+    bridgeConversationFiles: bridge,
+    startExecution: start,
+    getExecutionStatus: status,
+    fetchArtifactFromEngine: artifact,
+    signalCancel: cancel,
+  });
+  // A note whose first reply is still being written has cells before its conversation is saved.
+  await notes.createCell({ conversationId: inProgress, userId: 'alice' });
+
+  await notes.assertOwnOrNewNote('old-note', 'alice');
+  await notes.assertOwnOrNewNote(inProgress, 'alice');
+  await notes.assertOwnOrNewNote(newId, 'bob');
+  for (const note of ['old-note', inProgress]) {
+    await expect(notes.assertOwnOrNewNote(note, 'bob')).rejects.toMatchObject({ status: 404 });
+  }
+  // On a disk that takes capital and small letters as the same, the last is alice's folder.
+  for (const id of ['users', inProgress.toUpperCase()]) {
+    await expect(notes.assertOwnOrNewNote(id, 'bob')).rejects.toMatchObject({ status: 400 });
+  }
+});
+
 test('a share scope holds only the cells its messages reference', async () => {
   const shown = await service.createCell({ conversationId: 'chat', userId: 'alice' });
   const byToolCall = await service.createCell({

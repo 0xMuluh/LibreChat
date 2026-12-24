@@ -1048,6 +1048,32 @@ describe('Share Methods', () => {
       expect(result).not.toHaveProperty('hasConfiguredSender');
     });
 
+    test("puts the shareId where a message quotes the note's own id", async () => {
+      const userId = new mongoose.Types.ObjectId().toString();
+      const conversationId = '0b6f3c1e-7a52-4d0e-9a4b-2f1f5f0c8e11';
+      const shareId = `share_${nanoid()}`;
+      const quote = (id: string) => `![](/projects/${id}/runs/cell_1/plot.png)`;
+      const call = { id: 'call_1', name: 'execute_r_cell', args: '{}', type: 'tool_call' };
+      const message = await Message.create({
+        messageId: `msg_${nanoid()}`,
+        conversationId,
+        user: userId,
+        text: quote(conversationId),
+        content: [{ type: 'tool_call', tool_call: { ...call, output: quote(conversationId) } }],
+        isCreatedByUser: false,
+        parentMessageId: NO_PARENT,
+      });
+      await SharedLink.create({ shareId, conversationId, user: userId, messages: [message._id] });
+
+      const result = await shareMethods.getSharedMessages(shareId);
+
+      expect(JSON.stringify(result)).not.toContain(conversationId);
+      expect(result?.messages[0]).toMatchObject({
+        text: quote(shareId),
+        content: [{ type: 'tool_call', tool_call: { ...call, output: quote(shareId) } }],
+      });
+    });
+
     test('should retrieve and anonymize shared messages', async () => {
       const userId = new mongoose.Types.ObjectId().toString();
       const conversationId = `conv_${nanoid()}`;

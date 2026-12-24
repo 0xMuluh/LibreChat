@@ -101,6 +101,8 @@ export interface NoteEngineResult {
   success?: boolean;
   cancelled?: boolean;
   timed_out?: boolean;
+  /** Present when the code ran to its end or to its first error. */
+  done?: unknown;
   stdout?: string;
   markdown?: string;
   error?: string;

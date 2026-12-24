@@ -7,8 +7,8 @@ import {
   createAgentCellRunner,
   createNoteAgentLifecycle,
 } from './agent';
-import { createEngineRunner, CANCELLED_MESSAGE, INTERRUPTED_MESSAGE } from './runner';
 import models from '../../../../api/server/services/NoteCells/models';
+import { createEngineRunner, INTERRUPTED_MESSAGE } from './runner';
 import { createEventStore } from './events';
 import { setNotesConfig } from './mcp';
 const lifecycle = createNoteAgentLifecycle(models);
@@ -28,6 +28,9 @@ afterAll(async () => {
 afterEach(async () => {
   await Promise.all(Object.values(mongoose.models).map((model) => model.deleteMany({})));
 });
+
+const R_RESTARTED =
+  'R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.';
 
 test('saves one revision and a complete result with bulk artifacts, without polling', async () => {
   const saved = await lifecycle.start('test-conversation', 'test-user', 'print(42)');
@@ -161,7 +164,7 @@ test.each([
   [{ success: false, cancelled: true }, 'cancelled'],
 ] as const)('persists terminal outcome %s', async (result, status) => {
   const saved = await lifecycle.start('test-conversation', 'test-user', 'code');
-  expect(await lifecycle.finish('test-conversation', saved.executionId, result)).toEqual({
+  expect(await lifecycle.finish('test-conversation', saved.executionId, result)).toMatchObject({
     status,
   });
   expect((await models.NoteCellExecution.findById(saved.executionId)).status).toBe(status);
@@ -249,7 +252,7 @@ test('a new cell is stored under the block key it is started with', async () => 
   expect(execution.timeoutSeconds).toBe(600);
 });
 
-test('stores the book references and the wording of each ending', async () => {
+test('stores the book references', async () => {
   const done = await lifecycle.start('test-conversation', 'test-user', 'code');
   const bookRefs = { sections: [{ book: 'OMA', title: 'Alpha diversity' }], missing: [] };
   await lifecycle.finish('test-conversation', done.executionId, {
@@ -257,48 +260,106 @@ test('stores the book references and the wording of each ending', async () => {
     book_refs: bookRefs,
   });
   expect((await models.NoteCellExecution.findById(done.executionId)).bookRefs).toEqual(bookRefs);
+});
 
-  const timedOut = await lifecycle.start('test-conversation', 'test-user', 'code', 600);
-  await lifecycle.finish('test-conversation', timedOut.executionId, {
-    success: false,
-    timed_out: true,
-    error: 'Cell execution timed out',
-  });
-  expect((await models.NoteCellExecution.findById(timedOut.executionId)).error).toBe(
-    'Stopped after 10:00. R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.',
-  );
+describe('what a stopped cell says', () => {
+  afterEach(() => setNotesConfig(undefined));
 
-  const safetyStop = await lifecycle.start('test-conversation', 'test-user', 'code', 600);
-  await lifecycle.finish('test-conversation', safetyStop.executionId, {
-    success: false,
-    timed_out: true,
-    stopped_after_seconds: 1200,
-  });
-  expect((await models.NoteCellExecution.findById(safetyStop.executionId)).error).toMatch(
-    /^Stopped after 20:00\. /,
-  );
+  /** Ends a cell with the engine's answer; `run` is what the record held by then. */
+  async function ending(
+    result: NoteEngineResult,
+    run: { rStartedAt?: Date; cancelRequested?: boolean } = {},
+    language = 'r',
+  ) {
+    setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+    const { executionId } = await lifecycle.start(
+      'test-conversation',
+      'test-user',
+      'code',
+      600,
+      undefined,
+      undefined,
+      undefined,
+      language,
+    );
+    await models.NoteCellExecution.updateOne({ _id: executionId }, { $set: run });
+    await lifecycle.finish('test-conversation', executionId, result);
+    const { status, error } = await models.NoteCellExecution.findById(executionId);
+    return [status, error];
+  }
+  const started = { rStartedAt: new Date() };
+  const cancelledAfterStart = { ...started, cancelRequested: true };
 
-  const cancelledWhileRunning = await lifecycle.start('test-conversation', 'test-user', 'code');
-  await models.NoteCellExecution.updateOne(
-    { _id: cancelledWhileRunning.executionId },
-    { $set: { rStartedAt: new Date() } },
-  );
-  await lifecycle.finish('test-conversation', cancelledWhileRunning.executionId, {
-    success: false,
-    cancelled: true,
+  test('its session was restarted when R was running it', async () => {
+    const cancelled = { success: false, cancelled: true, error: 'Cell execution cancelled' };
+    expect(await ending(cancelled, cancelledAfterStart)).toEqual([
+      'cancelled',
+      `Cancelled. ${R_RESTARTED}`,
+    ]);
+    const timedOut = {
+      success: false,
+      timed_out: true,
+      error: 'Cell execution exceeded its timeout',
+    };
+    expect(await ending(timedOut, started)).toEqual([
+      'timed_out',
+      `Stopped after 10:00. ${R_RESTARTED}`,
+    ]);
+    expect(await ending({ ...timedOut, stopped_after_seconds: 75 }, started)).toEqual([
+      'timed_out',
+      `Stopped after 1:15. ${R_RESTARTED}`,
+    ]);
   });
-  expect((await models.NoteCellExecution.findById(cancelledWhileRunning.executionId)).error).toBe(
-    CANCELLED_MESSAGE,
-  );
 
-  const cancelledWhileWaiting = await lifecycle.start('test-conversation', 'test-user', 'code');
-  await lifecycle.finish('test-conversation', cancelledWhileWaiting.executionId, {
-    success: false,
-    cancelled: true,
+  test('a Python cell names Python', async () => {
+    const restarted = R_RESTARTED.replace(/^R /, 'Python ');
+    expect(await ending({ success: false, cancelled: true }, started, 'python')).toEqual([
+      'cancelled',
+      `Cancelled. ${restarted}`,
+    ]);
+    expect(await ending({ success: false, timed_out: true }, started, 'python')).toEqual([
+      'timed_out',
+      `Stopped after 10:00. ${restarted}`,
+    ]);
+    expect(await ending({ success: true }, cancelledAfterStart, 'python')).toEqual([
+      'cancelled',
+      'Cancelled, but Python had already finished the cell, so nothing was lost.',
+    ]);
   });
-  expect((await models.NoteCellExecution.findById(cancelledWhileWaiting.executionId)).error).toBe(
-    'Cancelled.',
-  );
+
+  test('nothing was lost when R had finished the cell before the cancel reached it', async () => {
+    const finished = [
+      'cancelled',
+      'Cancelled, but R had already finished the cell, so nothing was lost.',
+    ];
+    expect(await ending({ success: true }, cancelledAfterStart)).toEqual(finished);
+    const stoppedAtAnError = { success: false, error: 'object not found', done: { status: 'ok' } };
+    expect(await ending(stoppedAtAnError, cancelledAfterStart)).toEqual(finished);
+  });
+
+  test('it did not run when R never got to it', async () => {
+    expect(await ending({ success: false, cancelled: true })).toEqual([
+      'cancelled',
+      'Cancelled. The cell did not run.',
+    ]);
+    const notStarted = {
+      success: false,
+      timed_out: true,
+      error: 'R did not start within 300 seconds',
+    };
+    expect(await ending(notStarted)).toEqual([
+      'timed_out',
+      'R did not start within 300 seconds. The cell did not run.',
+    ]);
+  });
+
+  test('a cancelled cell that ended some other way names that', async () => {
+    const lost = { success: false, error: 'Could not reach the notes engine at engine.test.' };
+    expect(await ending(lost, cancelledAfterStart)).toEqual([
+      'cancelled',
+      'Cancelled. Could not reach the notes engine at engine.test.',
+    ]);
+  });
 });
 
 test('a cancel the user asked for stands when the engine result arrives after it', async () => {
@@ -307,9 +368,9 @@ test('a cancel the user asked for stands when the engine result arrives after it
     { _id: saved.executionId },
     { $set: { cancelRequested: true } },
   );
-  expect(await lifecycle.finish('test-conversation', saved.executionId, { success: true })).toEqual(
-    { status: 'cancelled' },
-  );
+  expect(
+    await lifecycle.finish('test-conversation', saved.executionId, { success: true }),
+  ).toMatchObject({ status: 'cancelled' });
 });
 
 test('a cancelled run keeps the console text read while it ran', async () => {
@@ -476,7 +537,7 @@ describe('agent cells run through OmicsBase', () => {
     setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
     const text = await run({ conversationId: 'note', code: 'x', language: 'julia' });
     expect(text).toBe(
-      'Could not save the code cell; R was not executed: Unknown cell language: julia. ' +
+      'Could not save the code cell; it was not executed: Unknown cell language: julia. ' +
         'Notes run r, python.',
     );
     expect(await models.NoteCellRevision.countDocuments({})).toBe(0);
@@ -539,7 +600,7 @@ describe('agent cells run through OmicsBase', () => {
 
   test('a note that cannot be found is not run', async () => {
     const text = await run({ conversationId: 'missing', code: 'print(1)' });
-    expect(text).toBe('Could not save the code cell; R was not executed: the note was not found');
+    expect(text).toBe('Could not save the code cell; it was not executed: the note was not found');
     expect(start).not.toHaveBeenCalled();
     expect(await models.NoteCellExecution.countDocuments({})).toBe(0);
   });
@@ -553,11 +614,11 @@ describe('agent cells run through OmicsBase', () => {
     expect(execution.user).toBe('bob');
   });
 
-  test('a saved note keeps its owner whoever asks', async () => {
-    engineReturns({ success: true, markdown: 'ok' });
-    await run({ conversationId: 'note', code: 'print(1)', userId: 'bob' });
-    const execution = await models.NoteCellExecution.findOne({ conversationId: 'note' });
-    expect(execution.user).toBe('alice');
+  test("another user's run in a saved note is refused, and nothing is saved", async () => {
+    const text = await run({ conversationId: 'note', code: 'print(1)', userId: 'bob' });
+    expect(text).toBe('Could not save the code cell; it was not executed: the note was not found');
+    expect(start).not.toHaveBeenCalled();
+    expect(await models.NoteCell.countDocuments({})).toBe(0);
   });
 
   test('a cell write an add-on refuses saves no cell and runs nothing', async () => {
@@ -576,7 +637,7 @@ describe('agent cells run through OmicsBase', () => {
 
     const text = await guarded({ conversationId: 'note', code: 'print(1)' });
 
-    expect(text).toBe('Could not save the code cell; R was not executed: The note is signed off');
+    expect(text).toBe('Could not save the code cell; it was not executed: The note is signed off');
     expect(checkWrite.mock.calls.map(([write]) => write)).toEqual([
       { userId: 'alice', conversationId: 'note', kind: 'note.revise' },
       { userId: 'alice', conversationId: 'note', kind: 'note.execute' },
@@ -596,14 +657,38 @@ describe('agent cells run through OmicsBase', () => {
     expect(text).toContain('R was not executed: Attachment permission denied');
   });
 
-  test('a cell the engine timed out closes with that status and wording', async () => {
-    engineReturns({ success: false, timed_out: true, markdown: 'Cell execution timed out' });
+  test('a cell the engine timed out tells the agent that R was restarted, as the page does', async () => {
+    status.mockResolvedValue({
+      phase: 'done',
+      started_at: '2026-11-22T10:00:00Z',
+      done: true,
+      result: { success: false, timed_out: true, markdown: 'Cell execution timed out' },
+    });
     const text = await run({ conversationId: 'note', code: 'Sys.sleep(999)' });
     const execution = await models.NoteCellExecution.findOne({ conversationId: 'note' });
     expect(execution.status).toBe('timed_out');
-    expect(execution.error).toMatch(/^Stopped after 10:00\. R was restarted/);
+    expect(execution.error).toBe(`Stopped after 10:00. ${R_RESTARTED}`);
     expect(text).toContain('status=timed_out');
+    expect(text).toContain(`\nStopped after 10:00. ${R_RESTARTED}\n`);
     expect(text).toContain('Cell execution timed out');
+  });
+
+  test('a cell cancelled as R finished it gives the agent its output and says nothing was lost', async () => {
+    status.mockImplementation(async () => {
+      await models.NoteCellExecution.updateMany({}, { $set: { cancelRequested: true } });
+      return { phase: 'done', done: true, result: { success: true, markdown: '[1] 42' } };
+    });
+    const text = await run({ conversationId: 'note', code: 'print(42)' });
+    expect(text).toMatch(
+      /\nCancelled, but R had already finished the cell, so nothing was lost\.\n\n\[1\] 42$/,
+    );
+  });
+
+  test('files that cannot be copied for a Python cell name Python', async () => {
+    setNotesConfig({ languages: ['r', 'python'], boundServers: [] });
+    bridge.mockRejectedValueOnce(new Error('Attachment permission denied'));
+    const text = await run({ conversationId: 'note', code: 'print(1)', language: 'python' });
+    expect(text).toContain('Python was not executed: Attachment permission denied');
   });
 
   test('an engine that cannot be reached closes the cell as failed', async () => {
@@ -657,8 +742,9 @@ describe('agent cells run through OmicsBase', () => {
       String(execution._id),
     );
     expect(execution.status).toBe('cancelled');
-    expect(execution.error).toBe(CANCELLED_MESSAGE);
+    expect(execution.error).toBe(`Cancelled. ${R_RESTARTED}`);
     expect(text).toContain('status=cancelled');
+    expect(text).toContain(`Cancelled. ${R_RESTARTED}`);
   });
 
   test('a reply stopped before the engine call still cancels the cell', async () => {

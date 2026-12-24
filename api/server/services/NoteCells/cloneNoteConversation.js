@@ -1,15 +1,140 @@
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
-const { cellRefsFilter, emitNoteEvent } = require('@librechat/api');
+const { logger, sharedFileIds } = require('@librechat/data-schemas');
+const { cellRefsFilter, collectCellRefs, emitNoteEvent } = require('@librechat/api');
 const models = require('./models');
-const { copyNoteFiles } = require('./engineClient');
+const { copyNoteFiles, noteDataFileOwner } = require('./engineClient');
+const { getFiles } = require('~/models');
 
-async function cloneProjectDirectory(sourceConversationId, targetConversationId, includeData) {
+/** The note's searches of books and papers, which the citations in its replies are checked by. */
+const SEARCH_LOGS = ['.omicsbase/knowledge-lookups.jsonl', '.omicsbase/literature-lookups.jsonl'];
+
+/** Messages copied from a share name their uploads without the ids. */
+const uploadsWithoutId = (messages) =>
+  messages
+    .flatMap(({ files }) => files ?? [])
+    .filter(({ file_id, filename }) => !file_id && filename);
+
+/** The uploads that messages name, each by its id or else by its name. */
+const uploadRefs = (messages) => [
+  ...sharedFileIds(messages),
+  ...uploadsWithoutId(messages).map(({ filename }) => filename),
+];
+
+/** Every upload of the note, those in the trash too: the folder keeps its copy of them. */
+function noteUploads(conversationId, userId, refs) {
+  return getFiles(
+    {
+      user: userId,
+      $or: [
+        { conversationId },
+        { 'metadata.conversationId': conversationId },
+        { file_id: { $in: refs } },
+      ],
+    },
+    null,
+    'file_id filename',
+    null,
+    { includeTrashed: true },
+  );
+}
+
+/**
+ * What to copy of the folder with only these messages and cells of the note. Undefined, for the
+ * whole folder with the R session, when the note has no other run or upload. Otherwise the folders
+ * of the copied runs, the files those runs saved and the messages' uploads; without data, the run
+ * folders alone.
+ */
+async function pathsToCopy({ conversationId, userId, isOwn, includeData, messages, cells, runs }) {
+  const only = {
+    runs: [...new Set(runs.map((run) => run.engineRunDir).filter(Boolean))],
+    files: [],
+    saved: [],
+  };
+  if (!includeData) {
+    return only;
+  }
+
+  const noteMessages = await mongoose.models.Message.find({ conversationId, user: userId })
+    .select('messageId content files attachments')
+    .lean();
+  const noteRefs = uploadRefs(noteMessages);
+  const uploads = await noteUploads(conversationId, userId, noteRefs);
+  const copiedIds = new Set(messages.map(({ messageId }) => messageId));
+  const shown = new Set(
+    uploadRefs([
+      ...messages,
+      // One's own messages arrive without their uploads in the trash.
+      ...noteMessages.filter(({ messageId }) => copiedIds.has(messageId)),
+    ]),
+  );
+  const holdsMore =
+    [...noteRefs, ...uploads.map(({ file_id }) => file_id)].some((ref) => !shown.has(ref)) ||
+    // A cell that never ran left nothing in the folder.
+    (await models.NoteCell.exists({
+      conversationId,
+      _id: { $nin: cells.map((cell) => cell._id) },
+      latestExecutionId: { $ne: null },
+    }));
+  if (!holdsMore) {
+    return undefined;
+  }
+
+  const saved = await models.NoteExecutionArtifact.find({ conversationId, artifactType: 'file' })
+    .select('executionId relativePath byteSize modifiedAt')
+    .lean();
+  const savedPaths = new Set(saved.map(({ relativePath }) => relativePath));
+  const copiedRuns = new Set(runs.map((run) => String(run._id)));
+  // With size and time, by which the engine leaves out a file that another run wrote over since.
+  only.saved = saved
+    .filter(({ executionId }) => copiedRuns.has(String(executionId)))
+    .map(({ relativePath, byteSize, modifiedAt }) => ({
+      path: relativePath,
+      bytes: byteSize,
+      modified: modifiedAt ? Math.floor(modifiedAt.getTime() / 1000) : null,
+    }));
+
+  const shownUploads = uploads.filter(({ file_id }) => shown.has(file_id));
+  const hiddenNames = new Set(
+    uploads.filter(({ file_id }) => !shown.has(file_id)).map(({ filename }) => filename),
+  );
+  const uploadsByName = uploadsWithoutId(messages).filter(
+    ({ filename }) => !hiddenNames.has(filename),
+  );
+  for (const { file_id, filename } of [...shownUploads, ...uploadsByName]) {
+    const path = `data/${filename}`;
+    if (savedPaths.has(path)) {
+      continue;
+    }
+    // The name can hold another upload's file when this one was renamed for another note.
+    const holder = await noteDataFileOwner(conversationId, filename, file_id ?? '');
+    if (holder === 'self' || holder === 'none') {
+      only.files.push(path);
+    }
+  }
+  if (isOwn) {
+    only.files.push(...SEARCH_LOGS);
+  }
+  return only;
+}
+
+/**
+ * Copies the note's folder, or with `part` only what `pathsToCopy` finds for it. A copy that is
+ * `shared`, for another person, never has the note's searches.
+ */
+async function cloneProjectDirectory(
+  sourceConversationId,
+  targetConversationId,
+  { includeData, shared, part },
+) {
   try {
+    const only = part && (await pathsToCopy({ ...part, includeData }));
+    if (only && only.runs.length + only.files.length + only.saved.length === 0) {
+      return;
+    }
     const { copied } = await copyNoteFiles(
       String(sourceConversationId),
       String(targetConversationId),
-      { includeData },
+      { includeData, only, shared },
     );
     if (copied) {
       logger.info(
@@ -104,15 +229,17 @@ async function updateClonedMessageNoteReferences({ targetConversationId, cellIdM
  * Clones NoteCells, revisions, executions, artifacts, events, and project workspace directory
  * from a source conversation to a target conversation. With `includeData: false` the workspace
  * copy leaves out the uploaded files and the saved R session, and the runs keep no figures or
- * tables. With `cellRefs` (from `collectCellRefs`) only the cells those refs name are cloned.
+ * tables. With `messages`, the copied ones as read from the source, only the cells they show are
+ * cloned, and a note that holds more than they show is copied without the rest (`pathsToCopy`).
  */
 async function cloneNoteConversation({
   sourceConversationId,
   targetConversationId,
   targetUserId,
+  sourceUserId = targetUserId,
   messageIdMap = new Map(),
   includeData = true,
-  cellRefs,
+  messages,
 }) {
   if (!sourceConversationId || !targetConversationId || !targetUserId) {
     return;
@@ -129,13 +256,39 @@ async function cloneNoteConversation({
       userId: targetUserId,
     });
 
+  /** The figure addresses in a run's output name its note. */
+  const renamed = (text) => text?.replaceAll(sourceConversationId, targetConversationId) || null;
+  const runs = [];
+  const shared = sourceUserId !== targetUserId;
+
   try {
-    const scope = cellRefs ? cellRefsFilter(cellRefs) : {};
+    const scope = messages
+      ? cellRefsFilter({
+          ...collectCellRefs(messages),
+          messageIds: messages.map((message) => message.messageId),
+        })
+      : {};
     const cells = scope
-      ? await models.NoteCell.find({ conversationId: sourceConversationId, ...scope }).lean()
+      ? await models.NoteCell.find({
+          conversationId: sourceConversationId,
+          user: sourceUserId,
+          ...scope,
+        }).lean()
       : [];
+    const part = messages && {
+      conversationId: sourceConversationId,
+      userId: sourceUserId,
+      isOwn: !shared,
+      messages,
+      cells,
+      runs,
+    };
     if (!cells || cells.length === 0) {
-      await cloneProjectDirectory(sourceConversationId, targetConversationId, includeData);
+      await cloneProjectDirectory(sourceConversationId, targetConversationId, {
+        includeData,
+        shared,
+        part,
+      });
       forked();
       return;
     }
@@ -169,6 +322,7 @@ async function cloneNoteConversation({
 
       // 2. Clone executions for this cell
       const executions = await models.NoteCellExecution.find({ cellId: cell._id }).lean();
+      runs.push(...executions.map(({ _id, engineRunDir }) => ({ _id, engineRunDir })));
       for (const exec of executions) {
         const oldExecIdStr = String(exec._id);
         const newExecId = new mongoose.Types.ObjectId();
@@ -186,9 +340,9 @@ async function cloneNoteConversation({
           status: exec.status || 'completed',
           timeoutSeconds: exec.timeoutSeconds || 180,
           cancelRequested: false,
-          error: exec.error || null,
-          stdout: exec.stdout || null,
-          markdown: exec.markdown || null,
+          error: renamed(exec.error),
+          stdout: renamed(exec.stdout),
+          markdown: renamed(exec.markdown),
           engineRunDir: exec.engineRunDir || null,
           engineCellId: exec.engineCellId || null,
           startedAt: exec.startedAt || null,
@@ -227,7 +381,7 @@ async function cloneNoteConversation({
             sequence: ev.sequence,
             eventType: ev.eventType,
             status: ev.status || null,
-            payload: ev.payload || null,
+            payload: ev.payload ? { ...ev.payload, error: renamed(ev.payload.error) } : null,
           });
         }
       }
@@ -256,7 +410,11 @@ async function cloneNoteConversation({
     }
 
     // 6. Clone project directory on disk
-    await cloneProjectDirectory(sourceConversationId, targetConversationId, includeData);
+    await cloneProjectDirectory(sourceConversationId, targetConversationId, {
+      includeData,
+      shared,
+      part,
+    });
 
     // 7. Update cellId / executionId metadata in cloned messages
     await updateClonedMessageNoteReferences({
@@ -276,5 +434,4 @@ async function cloneNoteConversation({
 
 module.exports = {
   cloneNoteConversation,
-  cloneProjectDirectory,
 };
