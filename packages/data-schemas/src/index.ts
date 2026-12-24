@@ -13,6 +13,7 @@ export * from './utils';
 export * from './roles/changes';
 export { createModels } from './models';
 export { isArtifactCursor } from './methods/exhibit/read';
+export { renameNote, sharedFileIds } from './methods/share';
 export { ARTIFACT_TITLE_MAX_LENGTH } from './schema/exhibit';
 export {
   createSearchSourceStorage,

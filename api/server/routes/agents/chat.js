@@ -91,7 +91,12 @@ router.use(guardSubagentThreadTurn);
 // What started the run (a schedule, an event, a paused run's trigger on /resume), for the write
 // guards, admission and the note events of the run's cells.
 router.use(addonRunScope(GenerationJobManager));
-router.use(guardConversationWrite('message.create', (req) => req.body?.conversationId));
+router.use(
+  guardConversationWrite(
+    'message.create',
+    (req) => req.resolvedRunConversation?.id ?? req.body?.conversationId,
+  ),
+);
 router.use(buildEndpointOption);
 router.use(
   createOpenIDTokenRefresh({

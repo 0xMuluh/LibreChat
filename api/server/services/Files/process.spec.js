@@ -271,6 +271,18 @@ jest.mock('./VectorDB/crud', () => ({
   uploadVectors: jest.fn().mockResolvedValue({ embedded: true, filename: 'embedded-upload.bin' }),
 }));
 
+jest.mock('~/server/services/NoteCells/engineClient', () => ({
+  noteDataFileOwner: jest.fn().mockResolvedValue('free'),
+  uploadNoteDataFile: jest.fn().mockResolvedValue({ bytes: 1 }),
+}));
+jest.mock('~/server/services/NoteCells/service', () => ({
+  assertOwnOrNewNote: jest.fn(async (note) => {
+    if (note === 'their-note') {
+      throw new Error('Conversation not found');
+    }
+  }),
+}));
+
 const {
   getRetentionExpiry,
   getAgentFileRetentionExpiry,
@@ -4150,4 +4162,41 @@ describe('stored upload cleanup across storage-before-record paths', () => {
       metadata: { embeddedEntities: ['agent-abc'] },
     });
   });
+});
+
+describe('an upload made in a note', () => {
+  const { uploadNoteDataFile } = require('~/server/services/NoteCells/engineClient');
+
+  it.each([
+    ['image', processImageFile, 'handleImageUpload', {}],
+    ['file', processAgentFileUpload, 'handleFileUpload', { message_file: 'true' }],
+    ['text', processAgentFileUpload, 'handleFileUpload', { tool_resource: EToolResources.context }],
+  ])(
+    "is recorded with its note and copied into the user's own, never into another user's (%s)",
+    async (_label, upload, store, metadata) => {
+      jest.clearAllMocks();
+      mergeFileConfig.mockReturnValue(
+        makeFileConfig({ textSupportedMimeTypes: [/^application\/json$/] }),
+      );
+      getStrategyFunctions.mockReturnValue({
+        [store]: jest.fn().mockResolvedValue({
+          bytes: 1,
+          filename: 'counts.csv',
+          filepath: '/uploads/user-123/counts.csv',
+        }),
+      });
+      db.createFile.mockResolvedValue({ file_id: 'f1', filename: 'counts.csv', path: __filename });
+
+      for (const conversationId of ['my-note', 'their-note']) {
+        await upload({
+          req: makeReq({ mimetype: 'application/json', body: { endpoint: 'agents' } }),
+          res: mockRes,
+          metadata: { ...metadata, agent_id: 'agent-abc', file_id: 'f1', conversationId },
+        });
+      }
+
+      expect(uploadNoteDataFile.mock.calls.map(([note]) => note)).toEqual(['my-note']);
+      expect(db.createFile.mock.calls[0][0]).toMatchObject({ conversationId: 'my-note' });
+    },
+  );
 });

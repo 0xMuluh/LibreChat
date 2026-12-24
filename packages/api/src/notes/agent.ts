@@ -13,8 +13,8 @@ import type {
 } from './contracts';
 import type { NoteDependencies, NoteEventListener } from './serviceTypes';
 import type { EngineRunner } from './runner';
-import { CANCELLED_MESSAGE, timedOutMessage } from './runner';
 import { multipleTestingNote } from './multipleTesting';
+import { endingMessage, languageName } from './runner';
 import { createEventStore } from './events';
 import { cellLanguage } from './mcp';
 export type { NoteEngineResult } from './contracts';
@@ -178,11 +178,12 @@ interface AgentLifecycle {
     /** The code's language; the cell's current one, or R for a new cell, when not given. */
     language?: string,
   ): Promise<AgentCellIds>;
+  /** Saves the result; `ending` is what a cancelled or timed-out cell says. */
   finish(
     conversationId: string,
     executionId: string,
     result: NoteEngineResult,
-  ): Promise<{ status: Status }>;
+  ): Promise<{ status: Status; ending?: string }>;
 }
 
 export function createNoteAgentLifecycle(
@@ -304,7 +305,7 @@ export function createNoteAgentLifecycle(
       conversationId: string,
       executionId: string,
       result: NoteEngineResult,
-    ): Promise<{ status: Status }> {
+    ): Promise<{ status: Status; ending?: string }> {
       const execution = await models.NoteCellExecution.findOne({
         _id: executionId,
         conversationId,
@@ -318,16 +319,25 @@ export function createNoteAgentLifecycle(
       // A cancel the user asked for stands even when the engine's result arrives after it.
       let status: Status = 'completed';
       let error = result.error || null;
+      let ending: string | undefined;
       if (result.cancelled || execution.cancelRequested) {
         status = 'cancelled';
-        // R is only restarted when it was running this cell.
-        error = execution.rStartedAt ? CANCELLED_MESSAGE : 'Cancelled.';
       } else if (result.timed_out) {
         status = 'timed_out';
-        error = timedOutMessage(result.stopped_after_seconds ?? execution.timeoutSeconds);
       } else if (result.success === false) {
         status = 'failed';
         error = result.error || 'Execution failed';
+      }
+      if (status === 'cancelled' || status === 'timed_out') {
+        const revision = await models.NoteCellRevision.findById(execution.revisionId)
+          .select('language')
+          .lean();
+        ending = endingMessage(status, result, {
+          started: execution.rStartedAt != null,
+          language: revision?.language || 'r',
+          timeoutSeconds: execution.timeoutSeconds,
+        });
+        error = ending;
       }
       // Keep the execution non-terminal until its artifact rows exist. The page stops
       // polling as soon as it sees a terminal status, so saving that status first would
@@ -368,7 +378,7 @@ export function createNoteAgentLifecycle(
           .filter((artifact) => artifact.artifactType === 'file')
           .map((artifact) => artifact.relativePath),
       });
-      return { status };
+      return { status, ending };
     },
   };
 }
@@ -389,7 +399,7 @@ export type AgentCellRunner = (input: {
   /**
    * The user whose reply asks for the cell. A new note's conversation is saved while the model's
    * first answer is on its way, and a fast model can ask for a cell before that save. A cell asked
-   * for in a conversation not saved yet is kept under this user; a saved note keeps its owner.
+   * for in a conversation not saved yet is kept under this user; in another user's it is refused.
    */
   userId?: string;
 }) => Promise<string>;
@@ -423,6 +433,7 @@ export function createAgentCellRunner(deps: {
     code: string,
     signal?: AbortSignal,
   ): Promise<string> {
+    const language = languageName(ids.language);
     // Stop takes the same path as the cell's Cancel button; the engine then answers "cancelled".
     const cancel = () => {
       deps
@@ -442,7 +453,7 @@ export function createAgentCellRunner(deps: {
       await deps.engine.setPhase(ids.executionId, conversationId, 'preparing_files');
       await deps.bridgeConversationFiles(conversationId, user).catch((error) => {
         throw new Error(
-          `the note's files could not be copied, so R was not executed: ${(error as Error).message}`,
+          `the note's files could not be copied, so ${language} was not executed: ${(error as Error).message}`,
         );
       });
       result = await deps.engine.run({
@@ -461,18 +472,19 @@ export function createAgentCellRunner(deps: {
     }
 
     let status: Status;
+    let ending: string | undefined;
     let warning = '';
     try {
-      ({ status } = await deps.lifecycle.finish(conversationId, ids.executionId, result));
+      ({ status, ending } = await deps.lifecycle.finish(conversationId, ids.executionId, result));
     } catch (error) {
       const message = (error as Error).message;
-      warning = `\n\nResult could not be saved: ${message}. R has already run; do not rerun automatically.`;
+      warning = `\n\nResult could not be saved: ${message}. ${language} has already run; do not rerun automatically.`;
       // Close the cell with a small result so it is never left running.
       ({ status } = await deps.lifecycle
         .finish(conversationId, ids.executionId, {
           success: false,
           error: `The result could not be saved: ${message}`,
-          markdown: `R ran, but its result could not be saved: ${message}`,
+          markdown: `${language} ran, but its result could not be saved: ${message}`,
           cell_id: result.cell_id,
           engine_run_dir: result.engine_run_dir,
         })
@@ -483,10 +495,11 @@ export function createAgentCellRunner(deps: {
         ? multipleTestingNote(code, `${result.markdown ?? ''}\n${result.stdout ?? ''}`)
         : '';
     // The saved language, for the Quarto export; an R cell's text stays as before.
-    const language = ids.language === 'r' ? '' : ` language=${ids.language}`;
+    const languageTag = ids.language === 'r' ? '' : ` language=${ids.language}`;
+    const output = [ending, labelEngineFiles(result.markdown ?? '')].filter(Boolean).join('\n\n');
     return (
-      `<!-- noteCell cellId=${ids.cellId} executionId=${ids.executionId}${language} status=${status} -->\n` +
-      `[cell_id: "${ids.cellId}"]\n${labelEngineFiles(result.markdown ?? '')}` +
+      `<!-- noteCell cellId=${ids.cellId} executionId=${ids.executionId}${languageTag} status=${status} -->\n` +
+      `[cell_id: "${ids.cellId}"]\n${output}` +
       `${savedFilesLine(result)}${warning}${check}`
     );
   }
@@ -506,7 +519,7 @@ export function createAgentCellRunner(deps: {
     try {
       const requester = userId?.trim() || null;
       const found = conversationId ? ((await deps.resolveUser(conversationId)) ?? requester) : null;
-      if (!found) {
+      if (!found || (requester && requester !== found)) {
         throw new Error('the note was not found');
       }
       user = found;
@@ -528,7 +541,7 @@ export function createAgentCellRunner(deps: {
         language,
       );
     } catch (error) {
-      return `Could not save the code cell; R was not executed: ${(error as Error).message}`;
+      return `Could not save the code cell; it was not executed: ${(error as Error).message}`;
     }
     const job = runSavedCell(ids, user, conversationId, code, signal);
     deps.track?.(ids.executionId, job);

@@ -1,13 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { NoteEngineStatus } from './contracts';
-import {
-  createEngineRunner,
-  safetyStopSeconds,
-  timedOutMessage,
-  CANCELLED_MESSAGE,
-  INTERRUPTED_MESSAGE,
-} from './runner';
+import { createEngineRunner, safetyStopSeconds, INTERRUPTED_MESSAGE } from './runner';
 import models from '../../../../api/server/services/NoteCells/models';
 import { createEventStore } from './events';
 
@@ -158,16 +152,72 @@ test('a run the engine reports as interrupted ends with the same result', async 
 test('the safety stop cancels the run on the engine and reports a timeout', async () => {
   // A limit that puts the safety stop at zero seconds, so the first check fires it.
   const input = { ...(await makeExecution()), timeoutSeconds: -safetyStopSeconds(0) };
-  engineAnswers([{ phase: 'running' }]);
+  engineAnswers([{ phase: 'running', started_at: '2026-11-22T10:00:00Z' }]);
   const result = await runner.run({ ...input, code: 'Sys.sleep(Inf)' });
   expect(signalCancel).toHaveBeenCalledWith('note', input.executionId);
   expect(result).toMatchObject({ success: false, timed_out: true });
-  expect(result.error).toBe(timedOutMessage(result.stopped_after_seconds!));
   expect(status).toHaveBeenCalledTimes(1);
 });
 
-test('the safety stop leaves room for the limit, R start, queueing and a margin', () => {
-  expect(safetyStopSeconds(600)).toBe(600 + 300 + 240 + 60);
+describe('a cell that waits behind the other cells of its note', () => {
+  const MINUTE = 60_000;
+  const realNow = Date.now;
+  let passed = 0;
+  /** Each status request comes a minute after the one before it. */
+  const minutely = createEngineRunner(
+    {
+      models,
+      startExecution: start,
+      getExecutionStatus: status,
+      signalCancel,
+      pollSleep: async () => {
+        passed += MINUTE;
+      },
+    },
+    createEventStore(models).appendEvent,
+  );
+  const times = (count: number, answer: NoteEngineStatus) => Array(count).fill(answer);
+  const waiting: NoteEngineStatus = { phase: 'waiting_for_cell' };
+  const running: NoteEngineStatus = { phase: 'running', started_at: '2026-11-22T10:00:00Z' };
+
+  beforeEach(() => {
+    passed = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + passed);
+  });
+  afterEach(() => {
+    jest.mocked(Date.now).mockRestore();
+  });
+
+  test('runs when its turn comes, however long the cells before it took', async () => {
+    const input = await makeExecution();
+    engineAnswers([
+      ...times(45, waiting),
+      ...times(9, running),
+      { phase: 'done', done: true, result: { success: true } },
+    ]);
+    expect(await minutely.run({ ...input, code: '1' })).toEqual({ success: true });
+    expect(signalCancel).not.toHaveBeenCalled();
+  });
+
+  test('is stopped by the time R has run it, not by the time it waited', async () => {
+    const input = await makeExecution();
+    engineAnswers([...times(45, waiting), running]);
+    const result = await minutely.run({ ...input, code: 'Sys.sleep(Inf)' });
+    expect(result).toMatchObject({ success: false, timed_out: true });
+    expect(Math.round(result.stopped_after_seconds! / 60)).toBe(15);
+    expect(signalCancel).toHaveBeenCalledWith('note', input.executionId);
+  });
+
+  test('is closed after six hours when R never gets to it', async () => {
+    const input = await makeExecution();
+    engineAnswers([waiting]);
+    expect(await minutely.run({ ...input, code: '1' })).toEqual({
+      success: false,
+      timed_out: true,
+      error: 'Stopped after waiting 6 hours',
+    });
+    expect(signalCancel).toHaveBeenCalledWith('note', input.executionId);
+  });
 });
 
 test('a cell cancelled before the engine got it is not started', async () => {
@@ -277,13 +327,4 @@ test('resuming reads the console from the start and repeats no phase event', asy
   expect(status.mock.calls[0][0].offset).toBe(0);
   expect((await models.NoteCellExecution.findById(input.executionId)).stdout).toBe('old and new');
   expect(await phaseEvents(input.executionId)).toEqual([[1, 'phase', 'done']]);
-});
-
-test('wording of the endings', () => {
-  const restarted =
-    'R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.';
-  expect(timedOutMessage(600)).toBe(`Stopped after 10:00. ${restarted}`);
-  expect(timedOutMessage(75)).toBe(`Stopped after 1:15. ${restarted}`);
-  expect(CANCELLED_MESSAGE).toBe(`Cancelled. ${restarted}`);
-  expect(INTERRUPTED_MESSAGE).toBe('Interrupted by a server restart. Run the cell again.');
 });

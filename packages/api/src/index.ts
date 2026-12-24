@@ -182,7 +182,7 @@ export type * from './flow/types';
 export type * from './types';
 export { createNoteAgentLifecycle, buildNoteArtifacts } from './notes/agent';
 
-export { createNoteService } from './notes/service';
+export { createNoteService, isNewNoteId } from './notes/service';
 export { NoteError } from './notes/errors';
 export { setNotesConfig } from './notes/mcp';
 export type { NoteShareScope } from './notes/service';

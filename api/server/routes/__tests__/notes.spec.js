@@ -23,6 +23,12 @@ jest.mock('~/server/middleware/optionalJwtAuth', () => (req, _res, next) => {
 });
 jest.mock('~/server/middleware/canAccessSharedNote', () => (_req, _res, next) => next());
 jest.mock('~/server/services/NoteCells/service', () => mockNoteCells);
+const mockCheckCitations = jest.fn();
+jest.mock('~/server/services/NoteCells/engineClient', () => ({
+  checkCitations: (...args) => mockCheckCitations(...args),
+}));
+const mockGetMessages = jest.fn();
+jest.mock('~/models', () => ({ getMessages: (...args) => mockGetMessages(...args) }));
 
 const storedCell = () => ({
   id: 'c1',
@@ -338,5 +344,58 @@ describe('note routes: serving an artifact', () => {
 
     expect(res.headers['content-disposition']).toMatch(/^inline;/);
     expect(res.headers['content-security-policy']).toBeUndefined();
+  });
+});
+
+describe('note routes: papers a reply cites', () => {
+  let app;
+
+  beforeAll(() => {
+    app = express();
+    app.use('/api/notes', require('../notes'));
+  });
+
+  it('counts the searches its messages show, as a copied note can lack the search log', async () => {
+    mockViewer.current = { id: 'owner' };
+    mockNoteCells.assertConversationAccess.mockResolvedValue({
+      conversationId: 'copy',
+      userId: 'owner',
+    });
+    const paper = (output, name = 'search_literature_mcp_notethreads') => ({
+      content: [
+        { type: 'text', text: 'Next.' },
+        { type: 'tool_call', tool_call: { name, output } },
+      ],
+    });
+    mockGetMessages.mockImplementation(async (filter) =>
+      filter.messageId
+        ? [{ text: 'As in 10.1000/Shown, PMID 12345678, 10.1000/ran and PMID 1234567.' }]
+        : [
+            paper('   Roe. Gut, 2024. DOI: 10.1000/Shown | PMID: 12345678 | https://example.org'),
+            paper('DOI: 10.1000/ran | https://example.org', 'execute_r_cell_mcp_notethreads'),
+            paper('No papers found in Europe PMC for "Roe 10.1000/asked gut".'),
+          ],
+    );
+    mockCheckCitations.mockResolvedValue({
+      matched: [],
+      unmatched: [
+        { kind: 'doi', value: '10.1000/shown' },
+        { kind: 'pmid', value: '12345678' },
+        { kind: 'doi', value: '10.1000/ran' },
+        { kind: 'doi', value: '10.1000/asked' },
+        { kind: 'pmid', value: '1234567' },
+      ],
+    });
+
+    const res = await request(app).get('/api/notes/copy/messages/m1/citations').expect(200);
+
+    expect(res.body).toEqual({
+      matched: [],
+      unmatched: [
+        { kind: 'doi', value: '10.1000/ran' },
+        { kind: 'doi', value: '10.1000/asked' },
+        { kind: 'pmid', value: '1234567' },
+      ],
+    });
   });
 });

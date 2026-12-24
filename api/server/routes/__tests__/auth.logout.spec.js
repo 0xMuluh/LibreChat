@@ -274,6 +274,95 @@ describe('POST /api/auth/logout', () => {
     expect(remaining).toBeNull();
   });
 
+  describe('the open Reports sessions', () => {
+    const roihu = {
+      ROIHU_ROUTER_URL: 'http://router.test:18096',
+      ROIHU_ROUTER_SECRET: 'admin-secret',
+      ROIHU_IMAGE_TAG: 'v1',
+      ROIHU_RELAY_URL: 'https://relay.test',
+      ROIHU_RELAY_FINGERPRINT: 'fp',
+      ROIHU_SCRIPTS_DIR: '/app/roihu',
+    };
+    let router;
+
+    beforeEach(() => {
+      Object.assign(process.env, roihu);
+      router = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    });
+
+    afterEach(() => {
+      router.mockRestore();
+      for (const name of Object.keys(roihu)) {
+        delete process.env[name];
+      }
+    });
+
+    const signOutOf = (user) => `http://router.test:18096/users/${user._id}/sign-out`;
+    const closed = () => router.mock.calls.map(([url]) => url);
+    const refreshCookie = async (user) => {
+      const { refreshToken } = await schemas.runAsSystem(() =>
+        models.createSession(user._id.toString()),
+      );
+      return `refreshToken=${refreshToken}`;
+    };
+    const send = (cookie) => request(app).post('/api/auth/logout').set('Cookie', cookie);
+
+    it('close when the sign-in token has run out', async () => {
+      const expired = jwt.sign({ id: localUser._id.toString() }, process.env.JWT_SECRET, {
+        expiresIn: -60,
+      });
+
+      const response = await send(await refreshCookie(localUser)).set(
+        'Authorization',
+        `Bearer ${expired}`,
+      );
+
+      expect(response.status).toBe(401);
+      expect(closed()).toEqual([signOutOf(localUser)]);
+    });
+
+    it('close for an OpenID user, named by the signed cookie', async () => {
+      const signed = jwt.sign({ id: openidUser._id.toString() }, process.env.JWT_REFRESH_SECRET);
+
+      const response = await send(`refreshToken=from-the-provider; openid_user_id=${signed}`);
+
+      expect(response.status).toBe(401);
+      expect(closed()).toEqual([signOutOf(openidUser)]);
+    });
+
+    it('close when the sign-in token is still good', async () => {
+      const response = await send(await refreshCookie(localUser)).set(
+        'Authorization',
+        bearer(localUser),
+      );
+
+      expect(response.status).toBe(200);
+      expect(new Set(closed())).toEqual(new Set([signOutOf(localUser)]));
+    });
+
+    it('stay open for a cookie the app did not sign and for a cross-site POST', async () => {
+      const forged = jwt.sign({ id: localUser._id.toString() }, 'another-secret');
+      await send(`refreshToken=${forged}`).expect(401);
+      await send(await refreshCookie(localUser))
+        .set('Origin', 'https://attacker.example')
+        .set('Sec-Fetch-Site', 'cross-site')
+        .expect(403);
+
+      expect(closed()).toEqual([]);
+    });
+
+    it('do not stop the logout when the router cannot be reached', async () => {
+      router.mockRejectedValue(new Error('no route to the router'));
+
+      const response = await send(await refreshCookie(localUser)).set(
+        'Authorization',
+        bearer(localUser),
+      );
+
+      expect(response.status).toBe(200);
+    });
+  });
+
   it('keeps an OpenID logout with signed CDN cookies within a 4 KiB proxy buffer', async () => {
     const seeded = await request(app).post('/test/openid-session');
     const sessionCookie = finalCookie(seeded, 'connect.sid').split(';')[0];

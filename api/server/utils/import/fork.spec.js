@@ -2412,11 +2412,11 @@ describe('forkSharedConversation: the note data', () => {
   });
 
   test.each([
-    ['the switch is on', { conversationId: 'src', snapshotFiles: true }, true],
-    ['the link predates the switch', { conversationId: 'src' }, true],
-    ['the switch is off', { conversationId: 'src', snapshotFiles: false }, false],
+    ['the switch is on', { snapshotFiles: true }, true],
+    ['the link predates the switch', {}, true],
+    ['the switch is off', { snapshotFiles: false }, false],
   ])('copies the data only when it is shared (%s)', async (_label, link, includeData) => {
-    withLink(link);
+    withLink({ conversationId: 'src', user: 'owner', ...link });
     await forkSharedConversation({
       shareId: 'share123',
       shareResourceId: 'r1',
@@ -2427,8 +2427,8 @@ describe('forkSharedConversation: the note data', () => {
     );
   });
 
-  test('copies only the cells the copied messages reference', async () => {
-    withLink({ conversationId: 'src', snapshotFiles: true });
+  test('names the copied messages, whose cells and uploads are copied', async () => {
+    withLink({ conversationId: 'src', user: 'owner', snapshotFiles: true });
     mockShareRead({
       shareId: 'share123',
       conversationId: 'convo_anon',
@@ -2459,7 +2459,10 @@ describe('forkSharedConversation: the note data', () => {
 
     expect(cloneNoteConversation).toHaveBeenCalledWith(
       expect.objectContaining({
-        cellRefs: { cellIds: ['6560a1b2c3d4e5f6a7b8c9d0'], blockKeys: ['tool-call_1'] },
+        messages: [
+          expect.objectContaining({ messageId: 'm1' }),
+          expect.objectContaining({ messageId: 'm2' }),
+        ],
       }),
     );
   });

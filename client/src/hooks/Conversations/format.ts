@@ -1,7 +1,9 @@
 import { getActivityLabelPart, getActivityLabelText } from '@librechat/chat';
 import { ContentTypes, ToolCallTypes, stripOpaqueReasoning } from 'librechat-data-provider';
 import type { StoredContentPart, TMessage, TMessageContentParts } from 'librechat-data-provider';
+import type { NoteCell } from '~/data-provider/Notes/notesCellsApi';
 import type { LocalizeFunction } from '~/common';
+import { cellNow, findCell, parseRCellToolCall } from './formatQuarto';
 
 export type ExportFormat = 'text' | 'md';
 export type MessageContentExport = [] | [sender: string, text: string];
@@ -107,14 +109,35 @@ const getSummaryText = (content: ExportSummaryContentPart): string | undefined =
   return undefined;
 };
 
+/** The code of a cell the user edited after this call ran it; the call holds the older code. */
+const getEditedCode = (
+  content: ExportableContentPart,
+  cells: NoteCell[],
+  localize: LocalizeFunction,
+): string => {
+  const call = parseRCellToolCall(content as TMessageContentParts);
+  const cell = call && findCell(call, cells);
+  // A cell the agent reran later is reported at that call.
+  if (!cell || (cell.blockKey && cell.blockKey !== call.blockKey)) {
+    return '';
+  }
+  const { code, language } = cellNow(cell);
+  return code === call.code
+    ? ''
+    : `\n\n${localize('com_ui_export_edited_cell')}\n\n\`\`\`${language || 'r'}\n${code}\n\`\`\``;
+};
+
 export function formatMessageContent({
   sender,
   content,
+  cells = [],
   format = 'text',
   localize,
 }: {
   sender: string;
   content?: ExportableContentPart;
+  /** The note's saved cells. */
+  cells?: NoteCell[];
   format?: ExportFormat;
   localize: LocalizeFunction;
 }): MessageContentExport {
@@ -165,7 +188,10 @@ export function formatMessageContent({
     if (toolCall.type === ToolCallTypes.FILE_SEARCH) {
       return [localize(exportLabelKeys.fileSearch), stringify(toolCall)];
     }
-    return [localize(exportLabelKeys.tool), stringify(toolCall)];
+    return [
+      localize(exportLabelKeys.tool),
+      stringify(toolCall) + getEditedCode(content, cells, localize),
+    ];
   }
 
   if (content.type === ContentTypes.IMAGE_FILE) {
@@ -214,10 +240,12 @@ export function formatMessageContent({
 
 export function formatMessageText({
   message,
+  cells,
   format = 'text',
   localize,
 }: {
   message: Partial<TMessage> | undefined;
+  cells?: NoteCell[];
   format?: ExportFormat;
   localize: LocalizeFunction;
 }): string {
@@ -242,6 +270,7 @@ export function formatMessageText({
       formatMessageContent({
         sender: message.sender || '',
         content,
+        cells,
         format,
         localize,
       }),

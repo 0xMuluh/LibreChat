@@ -1,14 +1,20 @@
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
+import type { NoteCell, NoteCellExecutionStatus } from '~/data-provider/Notes/notesCellsApi';
+import { parseCellMeta } from '~/components/Notes/parsing';
 
 export type TextValue = string | { value?: string | null } | null | undefined;
 
 export interface RCellToolPayload {
   code: string;
   cellId?: string;
+  /** The key a cell is saved under for the call that made or last reran it. */
+  blockKey?: string;
   title?: string;
   /** The cell's saved language, from the tool's output; R when it names none. */
   language?: string;
+  /** How the cell's last run ended. */
+  status?: NoteCellExecutionStatus;
 }
 
 export interface QuartoExportOptions {
@@ -25,6 +31,32 @@ export const getTextValue = (value: TextValue): string => {
   }
   return value?.value ?? '';
 };
+
+/** Runs that did not work: a render would stop at such a cell, or run into its time limit again. */
+export const NOT_WORKING = new Set<NoteCellExecutionStatus | undefined>([
+  'failed',
+  'timed_out',
+  'cancelled',
+]);
+
+/** The saved cell of a call, by its id or, when a stopped reply left no output, by its key. */
+export function findCell(call: RCellToolPayload, cells: NoteCell[]): NoteCell | undefined {
+  return (
+    cells.find((cell) => cell.id === call.cellId) ??
+    cells.filter((cell) => call.blockKey != null && cell.blockKey === call.blockKey).pop()
+  );
+}
+
+/** A cell as the note holds it now; the user may have edited it since the agent wrote it. */
+export function cellNow({ id, revision, latestExecution }: NoteCell): RCellToolPayload {
+  return {
+    cellId: id,
+    code: (revision?.content ?? '').trim(),
+    language: revision?.language,
+    // A run of older code says nothing about the code saved after it.
+    status: latestExecution?.revisionId === revision?.id ? latestExecution?.status : undefined,
+  };
+}
 
 /**
  * Build standard Quarto document YAML frontmatter.
@@ -55,7 +87,7 @@ execute:
 }
 
 /**
- * Extract the code, cellId, title and language from a tool_call content part.
+ * Extract the code, cellId, title, language and status from a tool_call content part.
  */
 export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload | null {
   if (part.type !== ContentTypes.TOOL_CALL) {
@@ -105,11 +137,12 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
   const argsObj =
     typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
   const code = String(argsObj.code || '').trim();
-  let cellId = argsObj.cell_id ? String(argsObj.cell_id).trim() : undefined;
   const title = argsObj.title ? String(argsObj.title).trim() : undefined;
 
-  // If cellId wasn't in arguments, inspect output for metadata tags
   const output = typeof toolCall.output === 'string' ? toolCall.output : '';
+  const meta = parseCellMeta(output);
+  // The output's id comes first: in a copied note the arguments still name the first note's cell.
+  let cellId = meta.cellId ?? (argsObj.cell_id ? String(argsObj.cell_id).trim() : undefined);
   // The language OmicsBase saved the cell in, after checking it against notes.languages. Only the
   // header OmicsBase writes on the first line counts, so the cell's own output never names it,
   // and only a bare engine name, so it adds no chunk option.
@@ -126,11 +159,13 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
     }
   }
 
-  if (!code) {
+  // A refused call saved no cell and ran nothing.
+  if (!code || output.startsWith('Could not save the code cell')) {
     return null;
   }
 
-  return { code, cellId, title, language };
+  const blockKey = toolCall.id ? `tool-${toolCall.id}` : undefined;
+  return { code, cellId, blockKey, title, language, status: meta.status };
 }
 
 /**
@@ -149,10 +184,12 @@ export function formatQuartoChunk(cell: RCellToolPayload, index: number): string
 }
 
 /**
- * Synthesize conversation messages and NoteCells into a single .qmd document.
+ * Synthesize conversation messages and NoteCells into a single .qmd document. A cell is exported
+ * where the messages last ran it, with the code it holds now, unless that code did not work.
  */
 export function synthesizeThreadToQuarto({
   messages,
+  cells = [],
   title,
   includeOptions = true,
   pruneSuperseded = true,
@@ -160,12 +197,19 @@ export function synthesizeThreadToQuarto({
   toc,
 }: {
   messages: (Partial<TMessage> | undefined | null)[];
+  /** The note's saved cells; a call whose cell is not among them is exported as it was made. */
+  cells?: NoteCell[];
   title?: string;
   includeOptions?: boolean;
   pruneSuperseded?: boolean;
   theme?: string;
   toc?: boolean;
 }): string {
+  const readCell = (part: TMessageContentParts): RCellToolPayload | null => {
+    const call = parseRCellToolCall(part);
+    const saved = call && findCell(call, cells);
+    return saved ? { ...call, ...cellNow(saved) } : call;
+  };
   const validMessages = messages.filter(
     (m): m is Partial<TMessage> => m != null && typeof m === 'object',
   );
@@ -177,7 +221,7 @@ export function synthesizeThreadToQuarto({
       if (!Array.isArray(msg.content)) return;
       msg.content.forEach((part, pIdx) => {
         if (!part) return;
-        const cell = parseRCellToolCall(part as TMessageContentParts);
+        const cell = readCell(part as TMessageContentParts);
         if (cell && cell.cellId) {
           latestCellOccurrences.set(cell.cellId, { msgIndex: mIdx, partIndex: pIdx });
         }
@@ -240,8 +284,8 @@ export function synthesizeThreadToQuarto({
 
         // 2. NoteCell R execution
         if (part.type === ContentTypes.TOOL_CALL) {
-          const cell = parseRCellToolCall(part as TMessageContentParts);
-          if (cell) {
+          const cell = readCell(part as TMessageContentParts);
+          if (cell && !NOT_WORKING.has(cell.status)) {
             // Check if superseded
             if (pruneSuperseded && cell.cellId) {
               const latest = latestCellOccurrences.get(cell.cellId);

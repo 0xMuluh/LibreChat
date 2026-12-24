@@ -26,6 +26,7 @@ jest.mock('~/server/services/NoteCells/engineClient', () => ({
   engineUnreachableError: jest.fn(),
   noteDataFileOwner: jest.fn(),
   uploadNoteDataFile: jest.fn(),
+  checkCitations: jest.fn(async () => ({ matched: [], unmatched: [] })),
   fetchArtifactFromEngine: jest.fn(async () => ({
     buffer: Buffer.from('png-bytes'),
     contentType: 'image/png',
@@ -152,6 +153,7 @@ describe('note routes: what a share exposes', () => {
     mongoServer = await MongoMemoryServer.create();
     await mongoose.connect(mongoServer.getUri());
     app = express();
+    app.use(express.json());
     app.use('/api/notes', require('../notes'));
   });
 
@@ -175,6 +177,15 @@ describe('note routes: what a share exposes', () => {
     expect(res.body.cells.every((cell) => cell.conversationId === undefined)).toBe(true);
   });
 
+  it('does not tell what a reply cites, as the share may leave the reply out', async () => {
+    const cited = (note) => request(app).get(`/api/notes/${note}/messages/a2/citations`);
+    expect((await cited('share-files')).status).toBe(404);
+
+    mockViewer.current = { id: owner };
+    await mongoose.models.Conversation.create({ conversationId, user: owner, endpoint: 'openAI' });
+    expect((await cited(conversationId)).status).toBe(200);
+  });
+
   it('serves a referenced cell, its run and its figure', async () => {
     const cell = await request(app).get(cellUrl('share-files', ids.shown)).expect(200);
     expect(cell.body.latestExecution.artifacts).toHaveLength(1);
@@ -189,6 +200,41 @@ describe('note routes: what a share exposes', () => {
     expect(figure.headers['content-disposition']).toBe(
       `inline; filename="plot.png"; filename*=UTF-8''plot.png`,
     );
+  });
+
+  it("never names the note's own id, and keeps the address of a figure usable", async () => {
+    const { executionId } = runs.shown;
+    const figure = (note) => `http://engine:8001/projects/${note}/runs/cell_1/plots/1.png`;
+    await models.NoteCellExecution.updateOne(
+      { _id: executionId },
+      { markdown: `![](${figure(conversationId)})`, stdout: `/work/${conversationId}/data` },
+    );
+    await models.NoteExecutionEvent.create({
+      executionId,
+      conversationId,
+      sequence: 1,
+      eventType: 'failed',
+      status: 'failed',
+      payload: { error: `cannot open /work/${conversationId}/data` },
+    });
+
+    const cell = cellUrl('share-files', ids.shown);
+    const answers = await Promise.all(
+      [
+        '/api/notes/share-files/cells',
+        cell,
+        `${cell}/executions`,
+        `${cell}/executions/${executionId}`,
+        `${cell}/executions/${executionId}/events`,
+      ].map((url) => request(app).get(url).expect(200)),
+    );
+
+    for (const res of answers) {
+      expect(res.text).not.toContain(conversationId);
+    }
+    expect(answers[1].body.latestExecution.markdown).toBe(`![](${figure('share-files')})`);
+    expect(answers[3].body.artifacts[0].contentUrl).toContain('/api/notes/share-files/');
+    expect(answers[4].body.events).toHaveLength(1);
   });
 
   it('streams a file the run wrote as a download, and not through a share without files', async () => {
@@ -277,6 +323,67 @@ describe('note routes: what a share exposes', () => {
   it('stops when the share page would turn the viewer away', async () => {
     mockGate.current = (_req, res) => res.status(401).json({ message: 'Authentication required' });
     expect((await request(app).get(cellUrl('share-files', ids.shown))).status).toBe(401);
+  });
+
+  describe("another user's note", () => {
+    const newId = '0b6f3c1e-7a52-4d0e-9a4b-2f1f5f0c8e11';
+
+    beforeEach(async () => {
+      mockViewer.current = { id: 'someone-else' };
+      await mongoose.models.Conversation.create({
+        conversationId,
+        user: owner,
+        title: 'Not theirs',
+        endpoint: 'openAI',
+      });
+    });
+
+    it.each([conversationId, 'share-files'])(
+      'takes no edit, run or cancel, by the id %s',
+      async (note) => {
+        const { executionId } = runs.shown;
+        await models.NoteCellExecution.updateOne({ _id: executionId }, { status: 'running' });
+
+        const answers = [
+          await request(app)
+            .post(`${cellUrl(note, ids.shown)}/revisions`)
+            .send({ content: 'changed' }),
+          await request(app)
+            .post(`${cellUrl(note, ids.shown)}/execute`)
+            .send({}),
+          await request(app)
+            .post(`${cellUrl(note, ids.shown)}/executions/${executionId}/cancel`)
+            .send({}),
+        ];
+
+        expect(answers.map((res) => res.status)).toEqual([404, 404, 404]);
+        expect(await models.NoteCellRevision.countDocuments({ cellId: ids.shown })).toBe(1);
+        expect(await models.NoteCellExecution.countDocuments({ cellId: ids.shown })).toBe(1);
+        const run = await models.NoteCellExecution.findById(executionId).lean();
+        expect(run.status).toBe('running');
+        expect(run.cancelRequested).toBeFalsy();
+      },
+    );
+
+    it('takes no new cell', async () => {
+      await request(app)
+        .post(`/api/notes/${conversationId}/cells`)
+        .send({ content: 'x' })
+        .expect(404);
+
+      expect(await models.NoteCell.countDocuments({ user: 'someone-else' })).toBe(0);
+    });
+
+    it('is told apart from a new note, which takes a cell only under an id the app makes', async () => {
+      const res = await request(app)
+        .post(`/api/notes/${newId}/cells`)
+        .send({ content: 'x' })
+        .expect(201);
+      expect(res.body.conversationId).toBe(newId);
+
+      await request(app).post('/api/notes/users/cells').send({ content: 'x' }).expect(400);
+      expect(await models.NoteCell.countDocuments({ user: 'someone-else' })).toBe(1);
+    });
   });
 
   it('gives the owner every cell of their own note, with figures', async () => {

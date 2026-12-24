@@ -1,5 +1,6 @@
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
+import type { NoteCell, NoteCellExecutionStatus } from '~/data-provider/Notes/notesCellsApi';
 import {
   buildQuartoFrontmatter,
   parseRCellToolCall,
@@ -274,6 +275,118 @@ describe('formatQuarto', () => {
 
       expect(qmd).not.toContain('broken_code()');
       expect(qmd).toContain('working_code()');
+    });
+  });
+
+  describe("a note's saved cells", () => {
+    /** An agent's cell call as the messages keep it. */
+    const call = (
+      cellId: string,
+      code: string,
+      { status = 'completed', id = `call-${cellId}`, args = {}, output = 'ok' } = {},
+    ) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          id,
+          name: 'execute_r_cell',
+          args: JSON.stringify({ code, ...args }),
+          output: `<!-- noteCell cellId=${cellId} executionId=e1 status=${status} -->\n${output}`,
+        },
+      }) as unknown as TMessageContentParts;
+
+    const saved = (
+      id: string,
+      content: string,
+      {
+        status = 'completed' as NoteCellExecutionStatus,
+        language = 'r',
+        revision = 1,
+        ranRevision = revision,
+        blockKey = `tool-call-${id}`,
+      } = {},
+    ): NoteCell => ({
+      id,
+      blockKey,
+      latestRevisionId: `${id}-r${revision}`,
+      revision: { id: `${id}-r${revision}`, cellId: id, revision, language, content },
+      latestExecution: {
+        id: 'e1',
+        cellId: id,
+        revisionId: `${id}-r${ranRevision}`,
+        attempt: 1,
+        status,
+        timeoutSeconds: 600,
+      },
+    });
+
+    const quarto = (content: TMessageContentParts[], cells?: NoteCell[]) =>
+      synthesizeThreadToQuarto({
+        messages: [{ sender: 'Assistant', content }],
+        cells,
+        includeOptions: false,
+      });
+
+    it('exports the code and language a cell holds now, in the order of the messages', () => {
+      const qmd = quarto(
+        [call('c1', 'group <- "wrong"'), call('c2', 'plot(tse)')],
+        [
+          saved('c2', 'import scanpy', { language: 'python', revision: 3 }),
+          saved('c1', 'group <- "right"', { revision: 2 }),
+        ],
+      );
+      expect(qmd).toBe(
+        '```{r}\n#| label: c1\n#| echo: true\n\ngroup <- "right"\n```\n\n' +
+          '```{python}\n#| label: c2\n#| echo: true\n\nimport scanpy\n```\n',
+      );
+    });
+
+    it.each(['failed', 'timed_out', 'cancelled'] as const)(
+      'leaves out a cell whose last run ended as %s',
+      (status) => {
+        const attempts = [call('c1', 'stop("no")', { status }), call('c2', 'works()')];
+        const cells = [saved('c1', 'stop("no")', { status }), saved('c2', 'works()')];
+        for (const qmd of [quarto(attempts, cells), quarto(attempts)]) {
+          expect(qmd).not.toContain('stop("no")');
+          expect(qmd).toContain('works()');
+        }
+      },
+    );
+
+    it('exports a cell that failed at first and that the user then repaired and ran', () => {
+      const qmd = quarto(
+        [call('c1', 'broken()', { status: 'failed' })],
+        [saved('c1', 'repaired()', { revision: 2 })],
+      );
+      expect(qmd).toContain('repaired()');
+      expect(qmd).not.toContain('broken()');
+    });
+
+    it('exports an edit that has not run yet, whatever became of the code before it', () => {
+      const cells = [saved('c1', 'edited()', { revision: 2, ranRevision: 1, status: 'failed' })];
+      expect(quarto([call('c1', 'broken()', { status: 'failed' })], cells)).toContain('edited()');
+    });
+
+    it('finds the cell of a stopped reply, whose call has no output, by the call', () => {
+      const stopped = call('', 'slow()', { id: 'call-c1' });
+      delete (stopped as { tool_call: { output?: string } }).tool_call.output;
+      const cells = [saved('c1', 'slow()', { status: 'cancelled' })];
+      expect(quarto([stopped], cells)).not.toContain('slow()');
+    });
+
+    it('follows the id in the output in a copied note, where the arguments name the first note', () => {
+      const cells = [saved('copy', 'edited()', { revision: 2 })];
+      const rerun = call('copy', 'older()', { args: { cell_id: 'original' } });
+      const qmd = quarto([rerun], cells);
+      expect(qmd).toContain('edited()');
+      expect(qmd).not.toContain('older()');
+    });
+
+    it('leaves out code that was refused, so never became a cell', () => {
+      const refused = call('', 'blocked()');
+      (refused as unknown as { tool_call: { output: string } }).tool_call.output =
+        'Could not save the code cell; it was not executed: The note is signed off';
+      expect(quarto([refused], [])).not.toContain('blocked()');
     });
   });
 });

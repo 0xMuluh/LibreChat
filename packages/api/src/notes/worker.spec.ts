@@ -162,7 +162,8 @@ test('the restart sweep closes old runs as interrupted without asking the engine
     { $set: Record<string, unknown> },
   ];
   expect(filter.status).toEqual({ $in: ['queued', 'running'] });
-  expect(filter.createdAt.$lt.getTime()).toBeLessThan(Date.now() - 60 * 60 * 1000);
+  // A cell may wait six hours and then run for one.
+  expect(filter.createdAt.$lt.getTime()).toBeLessThan(Date.now() - 7 * 60 * 60 * 1000);
   expect(update.$set).toMatchObject({ status: 'failed', phase: 'interrupted' });
 });
 

@@ -2,6 +2,8 @@
 export interface NoteCellRefs {
   cellIds: string[];
   blockKeys: string[];
+  /** Messages whose code blocks the page made into cells. */
+  messageIds?: string[];
 }
 
 interface MessageLike {
@@ -34,6 +36,7 @@ function partText(part: Record<string, unknown>): unknown {
 /**
  * Collects the note cells that messages reference: the cell ids in tool output markers
  * and `cell_id` arguments, and `tool-<toolCallId>`, the key the page shows a cell under.
+ * The calls of a subagent are in the transcript its own call holds.
  */
 export function collectCellRefs(messages: readonly MessageLike[] | null | undefined): NoteCellRefs {
   const cellIds = new Set<string>();
@@ -43,13 +46,14 @@ export function collectCellRefs(messages: readonly MessageLike[] | null | undefi
     if (!Array.isArray(message?.content)) {
       continue;
     }
-    for (const part of message.content as Array<Record<string, unknown> | null>) {
+    const parts = [...message.content] as Array<Record<string, unknown> | null>;
+    for (const part of parts) {
       if (!part || typeof part !== 'object') {
         continue;
       }
       addMatches(partText(part), CELL_MARKER, cellIds);
       const toolCall = part.tool_call as
-        | { id?: unknown; args?: unknown; output?: unknown }
+        | { id?: unknown; args?: unknown; output?: unknown; subagent_content?: unknown }
         | undefined;
       if (!toolCall || typeof toolCall !== 'object') {
         continue;
@@ -62,6 +66,9 @@ export function collectCellRefs(messages: readonly MessageLike[] | null | undefi
       const args =
         typeof toolCall.args === 'string' ? toolCall.args : JSON.stringify(toolCall.args ?? {});
       addMatches(args, CELL_ARG, cellIds);
+      if (Array.isArray(toolCall.subagent_content)) {
+        parts.push(...toolCall.subagent_content);
+      }
     }
   }
   return {
@@ -78,6 +85,9 @@ export function cellRefsFilter(refs: NoteCellRefs): Record<string, unknown> | nu
   }
   if (refs.blockKeys.length > 0) {
     or.push({ blockKey: { $in: refs.blockKeys } });
+  }
+  if (refs.messageIds?.length) {
+    or.push({ messageId: { $in: refs.messageIds } });
   }
   return or.length > 0 ? { $or: or } : null;
 }

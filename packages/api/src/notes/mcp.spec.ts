@@ -104,6 +104,18 @@ test('the notes server binds every tool with a thread_id, with no configuration'
   });
 });
 
+test('a note the model names is never used when the request belongs to none', () => {
+  const input = { query: 'limma', thread_id: 'note-b' };
+  expect(bindNoteThread('notethreads', 'search_literature', input, '')).toEqual({
+    query: 'limma',
+    thread_id: '',
+  });
+  // Left out, the engine would use its default note, which is one folder for everybody.
+  expect(bindNoteThread('notethreads', 'execute_r_cell', undefined, null)).toEqual({
+    thread_id: '',
+  });
+});
+
 test('the core note tools are the named ones', () => {
   expect(isNamedNoteTool('notethreads', 'execute_r_cell')).toBe(true);
   expect(isNamedNoteTool('notethreads', 'search_literature')).toBe(true);

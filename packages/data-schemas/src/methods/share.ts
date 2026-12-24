@@ -803,6 +803,12 @@ function anonymizeSharedModel(
   return anonymizeAssistantId(model);
 }
 
+/** Puts another id for a note's own wherever a value quotes it, as in the address of a figure. */
+export function renameNote<T>(value: T, noteId: string, newId: string): T {
+  const json = JSON.stringify(value);
+  return json?.includes(noteId) ? JSON.parse(json.split(noteId).join(newId)) : value;
+}
+
 /**
  * Build the public, anonymized view of shared messages. An allowlist of
  * render-relevant fields keeps internal message fields (endpoint,
@@ -879,20 +885,27 @@ function anonymizeMessages(
       conversationId: newConvoId,
       sender: message.sender,
       ...(message.playgroundOrigin === true && { playgroundOrigin: true }),
-      text:
+      text: renameNote(
         message.isCreatedByUser === false
           ? stripMessageUIResourceMarkers(message.text, message.error)
           : message.text,
-      content: anonymizeSharedContent(message.content, {
-        newConvoId,
-        newMessageId,
+        message.conversationId,
         shareId,
-        snapshotIds,
-        textSourceIds,
-        deliveryPathById,
-        includeFiles,
-        sanitizeUIResourceMarkers: message.isCreatedByUser !== true,
-      }),
+      ),
+      content: renameNote(
+        anonymizeSharedContent(message.content, {
+          newConvoId,
+          newMessageId,
+          shareId,
+          snapshotIds,
+          textSourceIds,
+          deliveryPathById,
+          includeFiles,
+          sanitizeUIResourceMarkers: message.isCreatedByUser !== true,
+        }),
+        message.conversationId,
+        shareId,
+      ),
       ...(message.iconURL && { iconURL: message.iconURL }),
       ...(model && { model }),
       isCreatedByUser: message.isCreatedByUser,
