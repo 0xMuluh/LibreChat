@@ -34,9 +34,13 @@ export function endingMessage(
   run: { started: boolean; language: string; timeoutSeconds: number },
 ): string {
   const name = languageName(run.language);
-  const left = run.started
-    ? `${name} was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.`
-    : 'The cell did not run.';
+  let left = 'The cell did not run.';
+  if (run.started) {
+    // An interrupted cell may have changed an object only in part, so it asks for a check.
+    left = result.session_kept
+      ? 'Objects from earlier cells are still there. Check any objects this cell was changing.'
+      : `${name} was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.`;
+  }
   if (status === 'timed_out') {
     const seconds = Math.max(0, Math.round(result.stopped_after_seconds ?? run.timeoutSeconds));
     const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
