@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ControlCombobox, TooltipAnchor } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { OptionWithIcon } from '~/common';
+import { listedProjects, projectRights } from '~/data-provider/Projects/lists';
 import { useProjectsInfiniteQuery } from '~/data-provider';
 import { ProjectIcon } from '~/components/Projects/icon';
 import { useChatContext } from '~/Providers';
@@ -20,12 +21,14 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
   const navigate = useNavigate();
   const { conversation, setConversation } = useChatContext();
   const [searchParams, setSearchParams] = useSearchParams();
+  /** OmicsBase: only the owner of a report has a workspace in it. */
+  const { canDelete } = projectRights(project);
 
   const { data } = useProjectsInfiniteQuery(
     { sortBy: 'lastConversationAt', sortDirection: 'desc', limit: 100 },
     { staleTime: 30000 },
   );
-  const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
+  const projects = useMemo(() => listedProjects(data), [data]);
   const items = useMemo<OptionWithIcon[]>(
     () =>
       projects.map((item) => ({
@@ -79,19 +82,21 @@ export default function ProjectLandingChip({ project }: { project: TChatProject 
         popoverClassName="animate-popover-bottom min-w-[min(16rem,90vw)] rounded-2xl shadow-xl"
       />
 
-      <TooltipAnchor
-        description="Switch to Study Workspace (ADE Deliverable)"
-        render={
-          <button
-            type="button"
-            onClick={() => navigate(`/projects/${encodeURIComponent(project._id)}?tab=workspace`)}
-            className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
-          >
-            <Layout className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{localize('com_ui_project_workspace')}</span>
-          </button>
-        }
-      />
+      {canDelete && (
+        <TooltipAnchor
+          description="Switch to Study Workspace (ADE Deliverable)"
+          render={
+            <button
+              type="button"
+              onClick={() => navigate(`/projects/${encodeURIComponent(project._id)}?tab=workspace`)}
+              className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors"
+            >
+              <Layout className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{localize('com_ui_project_workspace')}</span>
+            </button>
+          }
+        />
+      )}
 
       <TooltipAnchor
         description={localize('com_ui_remove_from_project')}

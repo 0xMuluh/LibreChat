@@ -23,6 +23,8 @@ const {
   stopUserGenerations,
   deleteAllSharedLinksWithCleanup,
   eraseAccountData,
+  deleteStoredAvatar,
+  getAvatarFileStrategy,
   isRagEnabled,
   createUserDeletionAttempt,
   deleteUserMCPServers,
@@ -50,6 +52,7 @@ const {
 } = require('~/server/services/MCPAuthorizationFenceRetry');
 const { processDeleteRequest } = require('~/server/services/Files/process');
 const { deleteAccountNoteData } = require('~/server/services/NoteCells/deleteNotes');
+const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const {
   drainAgentTriggerDeliveriesForUser,
@@ -249,7 +252,7 @@ const updateUserPluginsController = async (req, res) => {
       for (const [field, value] of authEntries) {
         authService =
           pluginKey === Tools.web_search && value === ''
-            ? await deleteUserPluginAuth(user.id, field)
+            ? await deleteUserPluginAuth(user.id, field, false, pluginKey)
             : await updateUserPluginAuth(
                 user.id,
                 field,
@@ -286,7 +289,7 @@ const updateUserPluginsController = async (req, res) => {
         // 2. Other tools uninstall (if auth fields were provided).
         // 3. MCP tool uninstall if specific fields were provided in `auth`.
         for (const [field] of authEntries) {
-          authService = await deleteUserPluginAuth(user.id, field); // Deletes by authField name
+          authService = await deleteUserPluginAuth(user.id, field, false, pluginKey);
           if (authService instanceof Error) {
             logger.error('[authService] Error deleting specific auth key:', authService);
             ({ status, message } = normalizeHttpError(authService));
@@ -455,6 +458,14 @@ const deleteUserController = async (req, res) => {
             files,
           }),
         ...createMCPServerCleanup(user.id),
+        deleteAvatar: () =>
+          deleteStoredAvatar({
+            previous: user.avatar,
+            user: { id: user.id, tenantId },
+            config: appConfig,
+            strategy: getAvatarFileStrategy(appConfig, process.env.CDN_PROVIDER),
+            getDeleter: (source) => getStrategyFunctions(source).deleteFile,
+          }),
         onSessionsDeleted: () => clearSessionHintCookie(res),
       },
     );

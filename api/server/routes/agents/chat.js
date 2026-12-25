@@ -19,13 +19,14 @@ const {
   addonRunScope,
   getRunConversationId,
   guardConversationWrite,
+  createQueuedSessionMiddleware,
   createKeyRunResume,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
   moderateText,
   // validateModel,
-  validateConvoAccess,
+  validateChatConvoAccess,
   buildEndpointOption,
   canAccessAgentFromBody,
 } = require('~/server/middleware');
@@ -33,6 +34,7 @@ const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const { negotiateExistingGenerationProtocol } = require('~/server/controllers/agents/protocol');
 const { initializeClient } = require('~/server/services/Endpoints/agents');
+const backgroundSignIn = require('~/server/services/BackgroundSignIn');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
@@ -43,6 +45,7 @@ const {
   getRoleByName,
   getAgentWithVersionCount,
   getFixedScheduleJob,
+  getQueuedOpenIDSession,
 } = require('~/models');
 
 const router = express.Router();
@@ -86,7 +89,7 @@ router.use(rejectSessionBudgetModeration(process.env));
 router.use(moderateText);
 router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
-router.use(validateConvoAccess);
+router.use(validateChatConvoAccess);
 router.use(guardSubagentThreadTurn);
 // What started the run (a schedule, an event, a paused run's trigger on /resume), for the write
 // guards, admission and the note events of the run's cells.
@@ -97,6 +100,14 @@ router.use(
     (req) => req.resolvedRunConversation?.id ?? req.body?.conversationId,
   ),
 );
+router.use(
+  createQueuedSessionMiddleware({
+    getKey: () => process.env.CREDS_KEY,
+    getQueuedOpenIDSession,
+    createOpenIDSessionTokenProvider,
+  }),
+);
+router.use(backgroundSignIn.attach);
 router.use(buildEndpointOption);
 router.use(
   createOpenIDTokenRefresh({
@@ -136,8 +147,8 @@ router.post(
   balance.admitResume({
     jobs: GenerationJobManager,
     getProtocol: negotiateExistingGenerationProtocol,
+    resume: resumeController,
   }),
-  resumeController,
 );
 
 /**

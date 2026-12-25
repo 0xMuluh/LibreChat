@@ -58,6 +58,7 @@ export function buildCellCheckInputs(inputs: AgentInputs): AgentInputs | null {
     ...inputs,
     name: 'Cell check',
     instructions: cellCheckInstructions(),
+    conversation_instructions: undefined,
     additional_instructions: undefined,
     toolDefinitions: [...byName.values()],
     toolRegistry: new Map(byName),

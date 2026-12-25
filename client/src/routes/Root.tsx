@@ -61,9 +61,11 @@ import EditorHost from '~/components/Workspace/Editor/Host';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import { TermsAndConditionsModal } from '~/components/ui';
 import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
+import { ImportMonitor } from '~/data-provider/Imports';
 import useLoadAddons from '~/addons/useLoadAddons';
 import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
+import SkipLink from '~/components/Nav/SkipLink';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
 import ChatRecord from './Record';
@@ -223,12 +225,16 @@ function RootLayout() {
     return null;
   }
 
+  const paneInert = isSmallScreen && (sidebarExpanded || isSliding);
+
   return (
     <CodeHighlightThrottleContext.Provider value={highlightThrottleMs}>
       <SetConvoProvider>
         <FileMapContext.Provider value={fileMap}>
           <AgentsMapContext.Provider value={agentsMap}>
             <PromptGroupsProvider>
+              {/* The open drawer makes the pane inert, so there is nothing to skip to. */}
+              {!paneInert && <SkipLink paneRef={paneRef} />}
               <div className="flex h-dvh flex-col">
                 <Banner />
                 <div
@@ -254,6 +260,7 @@ function RootLayout() {
                   />
                   <div
                     ref={paneRef}
+                    id="main-content"
                     data-testid="app-pane"
                     /** Focus target of last resort when the drawer closes on a
                      *  route that renders no opener. Not in the tab order. */
@@ -264,7 +271,7 @@ function RootLayout() {
                      *  the closing transition outlives it at the other end, so
                      *  `isSliding` covers the travel `sidebarExpanded` brackets
                      *  too late and drops too early. */
-                    inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                    inert={paneInert ? '' : undefined}
                   >
                     <MCPAppsPolicyProvider
                       startupConfig={config}
@@ -299,6 +306,7 @@ function RootLayout() {
               </div>
             </PromptGroupsProvider>
             <Settings />
+            <ImportMonitor />
             {effectivePresentation !== 'workspace' && <EditorHost />}
             <KeyboardShortcutsProvider />
             <LeaveHistoryHost />

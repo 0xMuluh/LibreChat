@@ -7,6 +7,8 @@ const mockGetOpenIdConfig = jest.fn();
 const mockClearCloudFrontCookies = jest.fn();
 const mockDeleteAllRefreshTokenBridges = jest.fn();
 const mockRevokeOpenIDRefreshTokenChain = jest.fn();
+const mockSignOut = jest.fn();
+const mockRevokeWorkspaceSessions = jest.fn();
 
 jest.mock('cookie');
 jest.mock('@librechat/api', () => ({
@@ -14,6 +16,7 @@ jest.mock('@librechat/api', () => ({
   isEnabled: (...args) => mockIsEnabled(...args),
   math: (_value, fallback) => fallback,
   clearCloudFrontCookies: (...args) => mockClearCloudFrontCookies(...args),
+  revokeWorkspaceSessions: (...args) => mockRevokeWorkspaceSessions(...args),
 }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: mockLogger,
@@ -27,6 +30,9 @@ jest.mock('~/server/services/RefreshTokenBridge', () => ({
 }));
 jest.mock('~/server/services/OpenIDRefreshRecovery', () => ({
   revokeOpenIDRefreshTokenChain: (...args) => mockRevokeOpenIDRefreshTokenChain(...args),
+}));
+jest.mock('~/server/services/BackgroundSignIn', () => ({
+  signOut: (...args) => mockSignOut(...args),
 }));
 jest.mock('~/strategies', () => ({ getOpenIdConfig: () => mockGetOpenIdConfig() }));
 
@@ -71,6 +77,7 @@ beforeEach(() => {
   };
   cookies.parse.mockReturnValue({ refreshToken: 'cookie-rt' });
   mockLogoutUser.mockResolvedValue({ status: 200, message: 'Logout successful' });
+  mockSignOut.mockImplementation((_user, endSession) => endSession());
   mockDeleteAllRefreshTokenBridges.mockResolvedValue({ acknowledged: true, deletedCount: 1 });
   mockRevokeOpenIDRefreshTokenChain.mockResolvedValue(['cookie-rt', 'srt']);
   mockIsEnabled.mockReturnValue(true);
@@ -86,6 +93,48 @@ afterAll(() => {
 });
 
 describe('LogoutController', () => {
+  it('ends the session inside the sign-out that also removes the stored sign-in', async () => {
+    const res = buildRes();
+    await logoutController(buildReq(), res);
+    expect(mockSignOut).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'user1' }),
+      expect.any(Function),
+    );
+    expect(mockLogoutUser).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
+
+    mockClearCloudFrontCookies.mockClear();
+    mockSignOut.mockImplementationOnce(async (_user, endSession) => {
+      await endSession();
+      throw new Error('store unavailable');
+    });
+    const failed = buildRes();
+    await logoutController(buildReq(), failed);
+    expect(failed.status).toHaveBeenCalledWith(500);
+    for (const name of ['refreshToken', 'openid_access_token', 'openid_id_token', 'session_hint'])
+      expect(failed.clearCookie).toHaveBeenCalledWith(name);
+    expect(mockClearCloudFrontCookies).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the workspace sessions, also when the stored sign-in cannot be removed', async () => {
+    cookies.parse.mockReturnValue({ refreshToken: 'cookie-rt', omicsbase_project_p1: 'p' });
+    mockSignOut.mockImplementationOnce(async (_user, endSession) => {
+      await endSession();
+      throw new Error('store unavailable');
+    });
+    for (const status of [500, 200]) {
+      mockRevokeWorkspaceSessions.mockClear();
+      const res = buildRes();
+      await logoutController(buildReq(), res);
+
+      expect(res.status).toHaveBeenCalledWith(status);
+      expect(mockRevokeWorkspaceSessions).toHaveBeenCalledWith('user1');
+      for (const name of ['omicsbase_openhands', 'omicsbase_project_p1']) {
+        expect(res.clearCookie).toHaveBeenCalledWith(name, { path: '/' });
+      }
+    }
+  });
+
   describe('id_token_hint from session', () => {
     it('sets id_token_hint when session has idToken', async () => {
       const req = buildReq();

@@ -1,10 +1,11 @@
 import { useMemo, createElement } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
+import { SectionIcons } from '@librechat/client';
+import { Database, LayoutGrid, Shapes } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
-import { ChartNoAxesColumn, Database, LayoutGrid, MessagesSquare, Shapes } from 'lucide-react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { AddonSidebarLink } from '~/addons/registry';
 import type { NavLink } from '~/common';
@@ -122,7 +123,7 @@ export default function useUnifiedSidebarLinks() {
     const conversationLink: NavLink = {
       title: 'com_ui_chats',
       label: '',
-      icon: MessagesSquare,
+      icon: SectionIcons.chats,
       id: 'conversations',
       Component: presentation === 'workspace' ? WorkspaceChats : ConversationsSection,
     };
@@ -184,7 +185,7 @@ export default function useUnifiedSidebarLinks() {
     const insightsLink: NavLink = {
       title: 'com_insights_navigation',
       label: '',
-      icon: ChartNoAxesColumn,
+      icon: SectionIcons.insights,
       id: 'insights',
       disabled: isInsightsAccessLoading,
       Component: Insights,

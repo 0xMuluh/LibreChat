@@ -171,4 +171,27 @@ describe('with an add-on loaded', () => {
     expect(messages).toHaveLength(3);
     expect(messages.every((message) => message.expiredAt instanceof Date)).toBe(true);
   });
+
+  test('under all, a release tells the project of the chat when the chat now ends', async () => {
+    const project = await methods.createChatProject(user, { name: 'Report' });
+    const projectId = String(project._id);
+    const conversationId = randomUUID();
+    await Conversation.create({
+      conversationId,
+      user,
+      endpoint: EModelEndpoint.agents,
+      isTemporary: false,
+      chatProjectId: projectId,
+    });
+    await methods.holdConversationRetention(conversationId, true);
+
+    await methods.holdConversationRetention(conversationId, false, all);
+
+    const { conversation } = await stored(conversationId);
+    const row = await mongoose.models.ChatProject.findById(projectId)
+      .select('+nextConversationExpiryAt')
+      .lean();
+    expect(conversation?.expiredAt).toBeInstanceOf(Date);
+    expect(row?.nextConversationExpiryAt).toEqual(conversation?.expiredAt);
+  });
 });

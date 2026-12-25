@@ -8,7 +8,7 @@ import type {
   AgentApiKeyBinding,
   StoredResponseRecord,
 } from '@librechat/data-schemas';
-import type { Request, RequestHandler } from 'express';
+import type { RequestHandler } from 'express';
 import type { ResumedAgentExecutionIdentity } from '../remote/lifecycle';
 import type { ResponseFileCipherFactory } from '../remote/fileCipher';
 import type { ResponseResumeAdmissionResult } from './types';
@@ -158,7 +158,7 @@ export function getBackgroundResponseWorkerRecord(req: object): StoredResponseRe
   return admitted.get(req)?.record;
 }
 
-export function getBackgroundResponseWorkerAdmission(req: Request): WorkerAdmission | undefined {
+export function getBackgroundResponseWorkerAdmission(req: object): WorkerAdmission | undefined {
   return admitted.get(req);
 }
 

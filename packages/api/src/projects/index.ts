@@ -1,8 +1,9 @@
 export * from './access';
+export * from './sharing';
 export * from './handlers';
+export * from './chats';
 export * from './workspace';
 export * from './roihu';
-
 export * from './logout';
 export * from './resources';
 export * from './context';

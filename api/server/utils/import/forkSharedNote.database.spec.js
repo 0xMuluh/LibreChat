@@ -24,6 +24,7 @@ const models = require('~/server/services/NoteCells/models');
 const { emitNoteEvent } = require('@librechat/api');
 const { copyNoteFiles, noteDataFileOwner } = require('~/server/services/NoteCells/engineClient');
 const { cloneNoteConversation } = require('~/server/services/NoteCells/cloneNoteConversation');
+const { getProjectChatSnapshot } = require('~/models');
 const { forkConversation, forkSharedConversation } = require('./fork');
 
 const owner = '65a1b2c3d4e5f6a7b8c9d0e1';
@@ -375,6 +376,52 @@ describe('forking a shared note copies only what the share shows', () => {
     expect(copied.map((run) => run.markdown).toSorted()).toEqual(
       shownRuns.map((run) => `![](http://engine/projects/${target}/${run}/plots/1.png)`),
     );
+  });
+
+  it('copies the cells and runs of a note shared with a project', async () => {
+    const projectId = String(id());
+    const chatId = String(id());
+    const messages = await mongoose.models.Message.find({ conversationId }).select('_id').lean();
+    await mongoose.models.SharedLink.create({
+      _id: chatId,
+      projectId,
+      author: owner,
+      shareId: 'never-sent',
+      conversationId,
+      title: 'Shared note',
+      targetMessageId: 'a1',
+      snapshotFiles: true,
+      messages: messages.map((message) => message._id),
+    });
+    const continueChat = (project) =>
+      forkSharedConversation({
+        shareId: chatId,
+        projectId: project,
+        requestUserId: viewer,
+        loadSnapshot: (options) => getProjectChatSnapshot(projectId, chatId, options),
+      });
+
+    const result = await continueChat(projectId);
+    const target = result.conversation.conversationId;
+    expect((await copiedCells(target)).map((cell) => cell.blockKey)).toEqual([
+      'tool-call_running',
+      'tool-call_shown',
+    ]);
+    expect(copyRequest()).toEqual({
+      target,
+      includeData: true,
+      shared: true,
+      only: { runs: shownRuns, files: shownUploads, saved: shownSaved },
+    });
+    expect(emitNoteEvent).toHaveBeenCalledWith('note.forked', {
+      sourceConversationId: conversationId,
+      conversationId: target,
+      userId: viewer,
+    });
+
+    // The row belongs to one project and is found through no other.
+    const other = await continueChat(String(id()));
+    expect(await copiedCells(other.conversation.conversationId)).toHaveLength(0);
   });
 
   it("copies no cell another user has put under the note's id", async () => {

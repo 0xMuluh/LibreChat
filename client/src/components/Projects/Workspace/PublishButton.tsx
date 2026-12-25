@@ -137,7 +137,8 @@ export default function PublishButton({
     [files, included],
   );
   const tooBig = maxBytes > 0 && chosenBytes > maxBytes;
-  const address = publication ? `${window.location.origin}${publication.url}` : '';
+  /** Reports are served at the root of the host, outside the app's own path. */
+  const address = publication ? new URL(publication.url, window.location.origin).href : '';
 
   const saveSettings = async () =>
     (await request.put(`/api/reports/project/${encodeURIComponent(projectId)}`, {

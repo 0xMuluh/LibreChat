@@ -1,6 +1,6 @@
 import path from 'path';
 import { logger } from '@librechat/data-schemas';
-import { FileSources, mergeFileConfig } from 'librechat-data-provider';
+import { FileSources, mergeFileConfig, hasModelReadableText } from 'librechat-data-provider';
 import type { IMongoFile } from '@librechat/data-schemas';
 import type { TFile } from 'librechat-data-provider';
 import type { TokenCountFn } from '~/utils/text';
@@ -208,7 +208,7 @@ export async function extractFileContext({
   req,
   tokenCountFn,
 }: {
-  attachments: readonly (Pick<TFile, 'text' | 'filename'> & {
+  attachments: readonly (Pick<TFile, 'text' | 'textFormat' | 'filename'> & {
     source?: string;
     llmDeliveryPath?: string;
     bytes?: number;
@@ -246,7 +246,7 @@ export async function extractFileContext({
     }
 
     const hasTextDelivery = file.llmDeliveryPath === 'text' || source === FileSources.text;
-    if (hasTextDelivery && file.text) {
+    if (hasTextDelivery && hasModelReadableText(file) && file.text) {
       const { text: limitedText, wasTruncated } = await processTextWithTokenLimit({
         text: file.text,
         tokenLimit: fileTokenLimit,

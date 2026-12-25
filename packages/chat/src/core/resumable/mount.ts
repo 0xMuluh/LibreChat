@@ -7,6 +7,7 @@ import type { ResumableRun } from './run';
 import { resolvePredecessorMismatch, handoffStartToReplacement } from './outcomes';
 import { isInitialNewConversation } from './messages';
 import { attachResumableStream } from './attach';
+import { hasRealTitle } from '../turns/title';
 import { startGeneration } from './launch';
 import { settleStart } from './settled';
 
@@ -148,11 +149,7 @@ function queueRestoredTitle(host: MountContext['host'], submission: MountContext
     return;
   }
   const conversation = host.cache.getConversation(conversationId) ?? submission.conversation;
-  const title = conversation?.title;
-  if (
-    conversation?.titleSetByUser === true ||
-    (title != null && title !== '' && title !== 'New Chat')
-  ) {
+  if (conversation?.titleSetByUser === true || hasRealTitle(conversation?.title)) {
     return;
   }
   host.cache.queueTitleGeneration(conversationId, { restored: true });

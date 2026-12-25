@@ -30,6 +30,7 @@ jest.mock('@librechat/api', () => ({
   createMessageFilterPii: mockCreateMessageFilterPii,
   generateCheckAccess: jest.fn(() => (_req, _res, next) => next()),
   createOpenIDTokenRefresh: jest.fn(() => (_req, _res, next) => next()),
+  createQueuedSessionMiddleware: jest.fn(() => (_req, _res, next) => next()),
   skipAgentCheck: jest.fn(),
   createChatResumeContext: jest.requireActual('@librechat/api').createChatResumeContext,
   GenerationJobManager: {
@@ -42,9 +43,13 @@ jest.mock('@librechat/api', () => ({
   guardConversationWrite: jest.requireActual('@librechat/api').guardConversationWrite,
 }));
 
+jest.mock('~/server/services/BackgroundSignIn', () => ({
+  attach: (_req, _res, next) => next(),
+}));
 jest.mock('~/server/middleware', () => ({
   moderateText: (_req, _res, next) => next(),
   validateConvoAccess: (_req, _res, next) => next(),
+  validateChatConvoAccess: (_req, _res, next) => next(),
   buildEndpointOption: (_req, _res, next) => next(),
   canAccessAgentFromBody: jest.fn(() => (_req, _res, next) => next()),
 }));
@@ -61,7 +66,7 @@ jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
 jest.mock('~/server/controllers/agents/request', () => jest.fn());
 jest.mock('~/server/controllers/agents/resume', () => jest.fn());
 jest.mock('~/server/services/Agents/balance', () => ({
-  admitResume: () => (_req, _res, next) => next(),
+  admitResume: ({ resume }) => resume,
 }));
 jest.mock('~/server/services/Endpoints/agents/title', () => jest.fn());
 jest.mock('~/models', () => ({

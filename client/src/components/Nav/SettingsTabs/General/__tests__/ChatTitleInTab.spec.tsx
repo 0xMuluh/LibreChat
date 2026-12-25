@@ -105,7 +105,7 @@ describe('ChatTitleInTab', () => {
     expect(document.title).toBe('New Chat');
   });
 
-  it('keeps the app title when enabling titles for a new chat', () => {
+  it('names a new chat, with the app title, when enabling titles', () => {
     localStorage.setItem(LocalStorageKeys.APP_TITLE, 'Custom LibreChat');
     document.title = 'Custom LibreChat';
     renderToggle({
@@ -120,7 +120,7 @@ describe('ChatTitleInTab', () => {
 
     expect(toggle).toBeChecked();
     expect(localStorage.getItem(CHAT_TITLE_IN_TAB_KEY)).toBe('true');
-    expect(document.title).toBe('Custom LibreChat');
+    expect(document.title).toBe('New note | Custom LibreChat');
   });
 
   it('preserves page-specific titles outside chat routes', () => {

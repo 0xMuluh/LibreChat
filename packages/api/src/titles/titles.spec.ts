@@ -509,10 +509,10 @@ describe('title stream route', () => {
     expect(await readStream(app, target)).toEqual([{ final: true, titleSettled: false }]);
   });
 
-  it('holds the stream open until the pending attempt settles', async () => {
+  it.each(['New Chat', 'New Note'])('waits for a pending title over %s', async (placeholder) => {
     const { app, tasks, transport } = setup();
     const target = owner();
-    await createRow(target);
+    await createRow(target, placeholder);
     const title = heldTitle();
     const attempt = await tasks.admit({ ...target, ctx: ctxFor(target) });
     const run = attempt.run({ generate: title.generate, timeoutMs: 60_000 });

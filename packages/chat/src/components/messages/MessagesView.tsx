@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
+import { useAtomValue } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import { cn, useLocalize } from '@librechat/client';
 import type { RefObject, ReactNode, ReactElement } from 'react';
@@ -17,6 +18,7 @@ import useConversationSeen from '../../react/messages/useConversationSeen';
 import useScrollbarGutter from '../../react/messages/useScrollbarGutter';
 import { useOptionalSteerHost } from '../../react/steer/host';
 import { useMessagesHost } from '../../react/messages/host';
+import { sentMessageFamily } from '../../react/generation';
 import { useChatContext } from '../../react/chat/context';
 import { useMessagePartsHost } from '../../react/host';
 import PendingSteers from './PendingSteers';
@@ -69,11 +71,13 @@ export type MessagesViewProps = {
 /**
  * The thread dissolves into the composer band instead of ending on a hard edge. A mask stencil,
  * not paint: only its alpha is read, so whatever sits behind the column shows through in every
- * theme. Shorter than the list's bottom padding, so the end of the last message never fades.
+ * theme. Shorter than the list's bottom padding, so the end of the last message never fades. Off
+ * in print, which drops that padding.
  */
 const BOTTOM_FADE =
-  '[mask-image:linear-gradient(to_bottom,rgb(var(--black)/1)_calc(100%_-_2rem),transparent)]';
+  '[mask-image:linear-gradient(to_bottom,rgb(var(--black)/1)_calc(100%_-_2rem),transparent)] print:[mask-image:none]';
 
+const followByDefault = (): boolean => true;
 const renderDefaultThread = (props: MessagesThreadProps): ReactNode => <Thread {...props} />;
 const renderDefaultScrollButton = (props: MessagesScrollButtonProps): ReactNode => (
   <ScrollButton {...props} />
@@ -147,6 +151,9 @@ export default function MessagesView({
   } = useChatContext();
   const conversationId = conversation?.conversationId;
   const autoScroll = host.useAutoScroll();
+  const { useFollowResponse = followByDefault } = host;
+  const followResponse = useFollowResponse();
+  const sentMessageId = useAtomValue(sentMessageFamily(index));
   const {
     contentRef,
     scrollableRef,
@@ -163,6 +170,8 @@ export default function MessagesView({
     abortScroll,
     setAbortScroll,
     autoScroll,
+    followResponse,
+    sentMessageId,
   });
 
   useScrollbarGutter(scrollableRef);
@@ -280,6 +289,7 @@ export default function MessagesView({
                   ref={primary ? screenshotTargetRef : undefined}
                   data-conversation-id={treeConversationId}
                   data-testid={primary ? 'screenshot-target' : undefined}
+                  data-print-thread={primary ? '' : undefined}
                 >
                   <RowMountProvider mountWindow={mountWindow} gates={gates}>
                     <OffscreenRowsProvider observe={observeRow}>
