@@ -31,6 +31,8 @@ afterEach(async () => {
 
 const R_RESTARTED =
   'R was restarted, so objects made since the session was last saved are gone. Run the earlier cells again to recreate them.';
+const SESSION_KEPT =
+  'Objects from earlier cells are still there. Check any objects this cell was changing.';
 
 test('saves one revision and a complete result with bulk artifacts, without polling', async () => {
   const saved = await lifecycle.start('test-conversation', 'test-user', 'print(42)');
@@ -309,6 +311,30 @@ describe('what a stopped cell says', () => {
       'timed_out',
       `Stopped after 1:15. ${R_RESTARTED}`,
     ]);
+  });
+
+  test('its objects are still there when the engine kept the session', async () => {
+    const cancelled = { success: false, cancelled: true, session_kept: true };
+    expect(await ending(cancelled, cancelledAfterStart)).toEqual([
+      'cancelled',
+      `Cancelled. ${SESSION_KEPT}`,
+    ]);
+    const timedOut = { success: false, timed_out: true, session_kept: true };
+    expect(await ending(timedOut, started)).toEqual([
+      'timed_out',
+      `Stopped after 10:00. ${SESSION_KEPT}`,
+    ]);
+    // Cancelled while the engine was already stopping it at its time limit.
+    expect(await ending(timedOut, cancelledAfterStart)).toEqual([
+      'cancelled',
+      `Cancelled. ${SESSION_KEPT}`,
+    ]);
+    expect(await ending({ ...cancelled, session_kept: false }, cancelledAfterStart)).toEqual([
+      'cancelled',
+      `Cancelled. ${R_RESTARTED}`,
+    ]);
+    // Withdrawn before R began it.
+    expect(await ending(cancelled)).toEqual(['cancelled', 'Cancelled. The cell did not run.']);
   });
 
   test('a Python cell names Python', async () => {
@@ -671,6 +697,19 @@ describe('agent cells run through OmicsBase', () => {
     expect(text).toContain('status=timed_out');
     expect(text).toContain(`\nStopped after 10:00. ${R_RESTARTED}\n`);
     expect(text).toContain('Cell execution timed out');
+  });
+
+  test('a cell stopped in a session that was kept tells the agent so', async () => {
+    status.mockResolvedValue({
+      phase: 'done',
+      started_at: '2026-11-22T10:00:00Z',
+      done: true,
+      result: { success: false, timed_out: true, session_kept: true },
+    });
+    const text = await run({ conversationId: 'note', code: 'Sys.sleep(999)' });
+    expect(text).toContain('status=timed_out');
+    expect(text).toContain(`\nStopped after 10:00. ${SESSION_KEPT}`);
+    expect(text).not.toContain('restarted');
   });
 
   test('a cell cancelled as R finished it gives the agent its output and says nothing was lost', async () => {

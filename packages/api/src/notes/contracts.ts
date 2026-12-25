@@ -101,6 +101,8 @@ export interface NoteEngineResult {
   success?: boolean;
   cancelled?: boolean;
   timed_out?: boolean;
+  /** The session of a stopped cell lives on; false or absent when it was killed. */
+  session_kept?: boolean;
   /** Present when the code ran to its end or to its first error. */
   done?: unknown;
   stdout?: string;
