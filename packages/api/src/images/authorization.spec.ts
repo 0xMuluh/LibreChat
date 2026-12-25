@@ -184,7 +184,7 @@ describe('createImageAuthorizationMiddleware', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(deps.getUserById).toHaveBeenCalledWith(
       VIEWER_ID,
-      'role tenantId idOnTheSource avatar provider twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt',
+      'role tenantId idOnTheSource avatar provider twoFactorEnabled twoFactorEnrolledAt credentialsChangedAt deactivatedAt',
     );
   });
 
