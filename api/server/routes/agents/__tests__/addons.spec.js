@@ -14,10 +14,11 @@ jest.mock('@librechat/api', () => ({
   rejectSessionBudgetModeration: () => mockPass,
   generateCheckAccess: () => mockPass,
   createOpenIDTokenRefresh: () => mockPass,
+  createQueuedSessionMiddleware: () => mockPass,
 }));
 jest.mock('~/server/middleware', () => ({
   moderateText: mockPass,
-  validateConvoAccess: mockPass,
+  validateChatConvoAccess: mockPass,
   buildEndpointOption: (req, _res, next) => {
     req.body.endpointOption = {
       agent: Promise.resolve({ id: req.body.agent_id, model: 'gpt-4o' }),
@@ -35,10 +36,13 @@ jest.mock('~/server/middleware/validate/subagentThreadTurn', () =>
 jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
   createOpenIDSessionTokenProvider: jest.fn(),
 }));
+jest.mock('~/server/services/BackgroundSignIn', () => ({
+  attach: (_req, _res, next) => next(),
+}));
 jest.mock('~/server/services/Endpoints/agents', () => ({ initializeClient: jest.fn() }));
 jest.mock('~/server/services/MCP', () => ({ getAccessibleMCPServers: jest.fn() }));
 jest.mock('~/server/services/Agents/balance', () => ({
-  admitResume: () => (_req, _res, next) => next(),
+  admitResume: ({ resume }) => resume,
 }));
 jest.mock('~/server/services/Endpoints/agents/title', () => jest.fn());
 jest.mock('~/server/controllers/agents/request', () => mockAgentController);

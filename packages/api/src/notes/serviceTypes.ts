@@ -48,8 +48,22 @@ export interface NoteEventPayloads {
   };
   /** A conversation was copied into a new one, with its note. */
   'note.forked': { sourceConversationId: string; conversationId: string; userId: string };
-  'note.share.created': { conversationId: string; userId: string; shareId: string };
-  'note.share.removed': { conversationId: string; userId: string; shareId: string };
+  /**
+   * A note was opened to others by a link or, with `projectId`, to the members of a project; there
+   * `shareId` is the shared chat's id, and an update of what is shared raises the event again.
+   */
+  'note.share.created': {
+    conversationId: string;
+    userId: string;
+    shareId: string;
+    projectId?: string;
+  };
+  'note.share.removed': {
+    conversationId: string;
+    userId: string;
+    shareId: string;
+    projectId?: string;
+  };
 }
 export type NoteEventListener = <E extends keyof NoteEventPayloads>(
   event: E,
@@ -66,7 +80,13 @@ export interface NoteDependencies {
   models: NoteModels;
   getConversationModel: () => Model<{ conversationId: string; user: string }> | undefined;
   getSharedLinkModel?: () =>
-    | Model<{ conversationId: string; user: string; shareId: string; expiredAt?: Date }>
+    | Model<{
+        conversationId: string;
+        user: string;
+        shareId: string;
+        projectId?: string | null;
+        expiredAt?: Date;
+      }>
     | undefined;
   /** The messages a share publishes, up to its target; null when the share is gone. */
   getSharedLinkSource?: (shareId: string) => Promise<{

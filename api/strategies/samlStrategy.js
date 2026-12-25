@@ -5,6 +5,7 @@ const { CacheKeys, DEFAULT_OAUTH_STATE_TTL_MS, ErrorTypes } = require('librechat
 const { hashToken, logger } = require('@librechat/data-schemas');
 const { Strategy: SamlStrategy, MultiSamlStrategy } = require('@node-saml/passport-saml');
 const {
+  isEnabled,
   findSamlUser,
   getBalanceConfig,
   createFederation,
@@ -25,6 +26,7 @@ const {
   createSamlRelayBinding,
   withSamlRequestCorrelation,
   TRANSIENT_SAML_NAME_ID_FORMAT,
+  deleteReplacedAvatar,
   runAfterSignIn,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
@@ -378,8 +380,16 @@ function createSamlCallback(existingUsersOnly = false) {
               tenantId: user.tenantId,
             }),
           );
-          user.avatar = imagePath ?? '';
-          user = await updateUser(user._id, user);
+          const previous = user.avatar;
+          user = await updateUser(user._id, { avatar: imagePath ?? '' });
+          await deleteReplacedAvatar({
+            previous,
+            next: imagePath,
+            user: { id: userId, tenantId: user.tenantId },
+            config: appConfig,
+            strategy: fileStrategy,
+            getDeleter: (source) => getStrategyFunctions(source).deleteFile,
+          });
         }
       }
 
@@ -417,6 +427,7 @@ function getBaseSamlConfig() {
     idpCert: getCertificateContent(process.env.SAML_CERT),
     wantAssertionsSigned: process.env.SAML_USE_AUTHN_RESPONSE_SIGNED === 'true' ? false : true,
     wantAuthnResponseSigned: process.env.SAML_USE_AUTHN_RESPONSE_SIGNED === 'true' ? true : false,
+    disableRequestedAuthnContext: isEnabled(process.env.SAML_DISABLE_REQUESTED_AUTHN_CONTEXT),
     signatureAlgorithm: process.env.SAML_SIGNATURE_ALGORITHM || 'sha256',
     ...(privateKey ? { privateKey, decryptionPvk: privateKey } : {}),
     ...(idpIssuer ? { idpIssuer } : {}),

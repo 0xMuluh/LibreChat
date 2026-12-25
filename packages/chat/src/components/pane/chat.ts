@@ -21,11 +21,10 @@ import type { ChatBackend } from '../../core/transport/backend';
 import type { ChatPanelEvent } from './events';
 import { backendId, isDenied, messagesKey } from './backend';
 import { repliedTarget, storedTarget } from './target';
+import { hasRealTitle } from '../../core/turns/title';
 import { agentKey, useAgentList } from './Agents';
 import { linkChat } from './controller';
 
-/** What the server calls a chat until it has generated a title. */
-const PLACEHOLDER = 'New Chat';
 /** Waits between reads for a new chat's title, which the server writes beside or after the reply.
  *  They match the wait of LibreChat's own title fallback. */
 const TITLE_DELAYS = [500, 1000, 2000, 4000, 8000];
@@ -37,7 +36,7 @@ const titleOf = (
   conversation: Pick<Partial<TConversation>, 'title' | 'titleSetByUser'> | undefined,
 ): string | null => {
   const title = conversation?.title;
-  if (!title || (title === PLACEHOLDER && conversation.titleSetByUser !== true)) {
+  if (!title || (!hasRealTitle(title) && conversation.titleSetByUser !== true)) {
     return null;
   }
   return title;

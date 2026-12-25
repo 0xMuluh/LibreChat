@@ -1204,6 +1204,7 @@ function createToolInstance({
           requestScopedConnections:
             config?.configurable?.requestScopedConnections ?? capturedRequestScopedConnections,
           customUserVars,
+          findPluginAuthsByKeys: db.findPluginAuthsByKeys,
           flowManager,
           tokenMethods: {
             findToken,

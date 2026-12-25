@@ -85,9 +85,11 @@ export function createNoteService(deps: NoteDependencies): NoteService {
       const SharedLink = deps.getSharedLinkModel?.();
       if (SharedLink) {
         const now = new Date();
-        // Only the share's own id opens it; the note's conversation id stays private.
+        // Only the share's own id opens it; the note's conversation id stays private. A chat
+        // shared with a project is no link and has its own access check.
         const shared = await SharedLink.findOne({
           shareId: conversationId,
+          projectId: null,
           $and: [
             {
               $or: [

@@ -59,6 +59,7 @@ describe('mountSubmission', () => {
 
   it.each([
     ['an untitled chat', { title: 'New Chat' }, true],
+    ['an untitled note', { title: 'New Note' }, true],
     ['a chat with no title yet', { title: null }, true],
     ['a titled chat', { title: 'Saved title' }, false],
     ['a chat the user renamed', { title: 'New Chat', titleSetByUser: true }, false],

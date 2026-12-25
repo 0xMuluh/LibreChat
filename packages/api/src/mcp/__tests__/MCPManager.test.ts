@@ -2077,6 +2077,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
+        identify: jest.fn(() => 'identity'),
         readScope: jest.fn(),
       });
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -2160,6 +2161,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
+        identify: jest.fn(() => 'identity'),
         readScope: jest.fn(),
       });
       const request = jest.fn(async ({ method }: { method: string }) => {
@@ -2315,6 +2317,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
+        identify: jest.fn(() => 'identity'),
         readScope: jest.fn(),
       });
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -5952,6 +5955,7 @@ describe('MCPManager', () => {
     const appBindingCodec = {
       create: jest.fn(() => 'binding'),
       verify: jest.fn(() => true),
+      identify: jest.fn(() => 'identity'),
       readScope: jest.fn(),
     };
     const createAppManager = (configs: t.MCPServers) =>
@@ -9716,6 +9720,7 @@ describe('MCPManager', () => {
         type: 'streamable-http',
         url: 'https://api.example.com/users/{{LIBRECHAT_USER_ID}}/mcp',
         source: 'yaml',
+        proxy: 'http://proxy.example.com:8080',
       };
       mockAppConnections({
         has: jest.fn().mockResolvedValue(false),
@@ -9745,6 +9750,7 @@ describe('MCPManager', () => {
         'https://api.example.com/users/test-user-123/mcp',
         null,
         null,
+        { proxyUrl: 'http://proxy.example.com:8080' },
       );
       expect(MCPConnectionFactory.create).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -80,7 +80,7 @@ export type TitleTasks = {
   cancel: (owner: TitleOwner) => Promise<void>;
 };
 
-const PLACEHOLDERS = new Set(['', 'New Chat']);
+const PLACEHOLDERS = new Set(['', 'New Chat', 'New Note']);
 
 /** A manual rename counts whatever it says; a generated or default title must be a real one. */
 export const hasTitle = (
@@ -174,6 +174,13 @@ export function createTitleTasks(deps: TitleTaskDependencies): TitleTasks {
           onError: () => undefined,
         })
       : undefined;
+    /** Not awaited: admission must not wait on the transport. */
+    watch?.ready?.catch((error) =>
+      deps.logger.error(
+        '[titles] Failed to watch for title cancellation',
+        getSafeErrorMetadata(error),
+      ),
+    );
     const renew = async () => {
       if (discarded || state === 'settled' || !(await owns(key, id))) return;
       await deps.markers.set(key, { attempt: id, expiresAt: Date.now() + leaseMs }, leaseMs);

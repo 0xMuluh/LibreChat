@@ -38,6 +38,7 @@ const {
   withSafePolicyLinks,
   resolveCompactionCapabilities,
   resolveHandoffCapability,
+  resolveBackgroundSignInOffer,
   listAddonClients,
 } = require('@librechat/api');
 const {
@@ -225,6 +226,7 @@ function buildPostLoginPayload(appConfig) {
     allowNameChange: nameChangeEnabled(appConfig?.nameChange),
     allowEmailChange: resolveEmailChangeSettings(appConfig?.emailChange).enabled,
     maxPasskeysPerUser: resolveMaxPasskeysPerUser(appConfig?.passkeys),
+    backgroundSignIn: resolveBackgroundSignInOffer(appConfig),
   };
 
   return payload;

@@ -3,11 +3,13 @@ import type { Response } from 'express';
 import type { UserDocumentId } from './verification';
 import type { ServerRequest } from '~/types/http';
 import { getSafeErrorMetadata } from '../utils/errors';
+import { isLocalAccount } from './password';
 
 export const PASSWORD_RESET_REQUEST_MESSAGE: string =
   'If an account with that email exists, a password reset link has been sent to it.';
 
-export const PASSWORD_RESET_REQUEST_FIELDS: string = 'email _id role tenantId deactivatedAt';
+export const PASSWORD_RESET_REQUEST_FIELDS: string =
+  'email _id role tenantId provider deactivatedAt';
 
 export class PasswordResetBanLookupError extends Error {
   constructor(cause: unknown) {
@@ -42,6 +44,7 @@ interface PasswordResetRecipient {
   email: string;
   name?: string;
   username?: string;
+  provider?: string | null;
   deactivatedAt?: Date | null;
 }
 
@@ -85,7 +88,7 @@ export async function issuePasswordReset(
   deps: PasswordResetRequestDeps,
   { user, emailEnabled, clientUrl, appName }: PasswordResetRequestInput,
 ): Promise<{ message: string }> {
-  if (!emailEnabled || !user || user.deactivatedAt != null) {
+  if (!emailEnabled || !user || !isLocalAccount(user) || user.deactivatedAt != null) {
     return { message: PASSWORD_RESET_REQUEST_MESSAGE };
   }
 

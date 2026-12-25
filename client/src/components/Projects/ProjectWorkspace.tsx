@@ -5,8 +5,18 @@ import * as Ariakit from '@ariakit/react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Constants, QueryKeys, projectFilesEnabled } from 'librechat-data-provider';
-import { ArrowUpDown, Check, Layout, MessageSquare, Pencil, Plus, Settings } from 'lucide-react';
+import { Constants, QueryKeys, ResourceType, projectFilesEnabled } from 'librechat-data-provider';
+import {
+  Check,
+  Layout,
+  Pencil,
+  Plus,
+  Settings,
+  ScrollText,
+  ArrowUpDown,
+  ChevronLeft,
+  MessageSquare,
+} from 'lucide-react';
 import {
   Button,
   DropdownPopup,
@@ -18,24 +28,32 @@ import {
 } from '@librechat/client';
 import type { ConversationListResponse } from 'librechat-data-provider';
 import {
+  projectRights,
   useConversationsInfiniteQuery,
   useGetStartupConfig,
   useProjectQuery,
 } from '~/data-provider';
+import {
+  formatProjectAddedDate,
+  formatProjectCount,
+  formatSharedBy,
+  getProjectErrorStatus,
+} from './format';
 import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { WorkspaceActions } from '~/components/Workspace/presentation';
-import { formatProjectCount, getProjectErrorStatus } from './format';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { ErrorCard, Refresh, useRefresh } from '~/components/ui';
+import { GenericGrantAccessDialog } from '~/components/Sharing';
 import ProjectSettingsDialog from './ProjectSettingsDialog';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
+import { PROJECTS_PATH, projectPath } from './links';
 import Back from '~/components/Workspace/Page/Back';
 import { useLocalize, useNewConvo } from '~/hooks';
 import ProjectResources from './ProjectResources';
 import { clearMessagesCache, cn } from '~/utils';
 import ProjectChatList from './ProjectChatList';
 import WorkspaceCanvas from './WorkspaceCanvas';
-import { PROJECTS_PATH } from './links';
+import SharedChats from './SharedChats';
 import { ProjectIcon } from './icon';
 import store from '~/store';
 
@@ -45,9 +63,9 @@ const SKELETON_CHAT_WIDTHS = ['w-44', 'w-56', 'w-48', 'w-60', 'w-40', 'w-52', 'w
 const SKELETON_FILE_WIDTHS = ['w-32', 'w-40', 'w-36'];
 
 /** Matches the final two-column desktop and stacked phone layout so content lands without shift. */
-function ProjectWorkspaceSkeleton({ label }: { label: string }) {
+function ProjectWorkspaceSkeleton({ label, panel }: { label: string; panel: boolean }) {
   return (
-    <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col">
+    <div role="status" aria-busy="true" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <span className="sr-only">{label}</span>
       <div className="mb-6 flex items-center gap-4" aria-hidden="true">
         <Skeleton className="size-12 shrink-0 rounded-xl" />
@@ -57,10 +75,14 @@ function ProjectWorkspaceSkeleton({ label }: { label: string }) {
         </div>
       </div>
       <div
-        className="flex min-h-0 flex-1 flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]"
+        className={cn(
+          'flex min-h-0 flex-1 flex-col gap-8',
+          !panel &&
+            'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]',
+        )}
         aria-hidden="true"
       >
-        <div className="order-2 flex flex-col gap-3 lg:order-1">
+        <div className={cn('order-2 flex flex-col gap-3', !panel && 'lg:order-1')}>
           <Skeleton className="h-3 w-14 rounded" />
           <div className="flex flex-col gap-2">
             {SKELETON_CHAT_WIDTHS.map((widthClass, index) => (
@@ -73,7 +95,7 @@ function ProjectWorkspaceSkeleton({ label }: { label: string }) {
             ))}
           </div>
         </div>
-        <div className="order-1 flex flex-col gap-8 lg:order-2">
+        <div className={cn('order-1 flex flex-col gap-8', !panel && 'lg:order-2')}>
           <div className="flex flex-col gap-2.5">
             <Skeleton className="h-3 w-20 rounded" />
             <Skeleton className="h-3.5 w-full rounded" />
@@ -99,17 +121,22 @@ function ProjectWorkspaceSkeleton({ label }: { label: string }) {
   );
 }
 
-export default function ProjectWorkspace() {
+type Panel = { projectId: string; onBack: () => void; openChat: (start: () => void) => void };
+
+export default function ProjectWorkspace({ panel }: { panel?: Panel }) {
+  const prefix = panel ? 'panel-project' : 'project';
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const locale = i18n?.language || undefined;
   const run = useSetAtom(runPlaygroundAction);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { projectId = '' } = useParams();
+  const params = useParams();
+  const projectId = panel?.projectId ?? params.projectId ?? '';
   const [searchParams, setSearchParams] = useSearchParams();
   const { setSidebarOpen } = useSidebarToggle();
-  const activeTab = (searchParams.get('tab') as 'notes' | 'workspace') || 'notes';
+  /** The address names the page's tab; a project in the side panel always shows its notes. */
+  const activeTab = !panel && searchParams.get('tab') === 'workspace' ? 'workspace' : 'notes';
 
   useEffect(() => {
     if (activeTab === 'workspace') {
@@ -137,7 +164,8 @@ export default function ProjectWorkspace() {
   const [sortBy, setSortBy] = useState<ChatSortField>('updatedAt');
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const [initialSettingsField, setInitialSettingsField] = useState<'name' | 'description'>('name');
-  const isSettingsOpen = settingsProjectId === projectId || searchParams.get('edit') === '1';
+  const isSettingsOpen =
+    settingsProjectId === projectId || (!panel && searchParams.get('edit') === '1');
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
   const sortMenuId = useId();
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
@@ -171,6 +199,16 @@ export default function ProjectWorkspace() {
   const { newConversation } = useNewConvo();
   const activeProjectId = project?._id;
 
+  /** OmicsBase: only the owner has a workspace here (the server refuses anyone else), so for others
+   *  a link to it opens the notes, with the page's own bar. */
+  const refusesWorkspace =
+    activeTab === 'workspace' && project != null && !projectRights(project).canDelete;
+  useEffect(() => {
+    if (refusesWorkspace) {
+      setActiveTab('notes');
+    }
+  }, [refusesWorkspace, setActiveTab]);
+
   const openSettings = (field: 'name' | 'description', trigger?: HTMLButtonElement | null) => {
     settingsTriggerRef.current = trigger ?? settingsButtonRef.current;
     setInitialSettingsField(field);
@@ -179,7 +217,7 @@ export default function ProjectWorkspace() {
 
   const handleSettingsOpenChange = (open: boolean) => {
     setSettingsProjectId(open ? projectId : null);
-    if (!open && searchParams.has('edit')) {
+    if (!panel && !open && searchParams.has('edit')) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('edit');
       setSearchParams(nextParams, { replace: true });
@@ -292,31 +330,62 @@ export default function ProjectWorkspace() {
     if (!activeProjectId) {
       return;
     }
-    run(() => {
-      clearMessagesCache(queryClient, conversation?.conversationId);
-      queryClient.invalidateQueries([QueryKeys.messages]);
-      navigate(`/c/${Constants.NEW_CONVO}?projectId=${encodeURIComponent(activeProjectId)}`);
-      newConversation({ template: { chatProjectId: activeProjectId } });
-    });
-  }, [run, activeProjectId, conversation?.conversationId, navigate, newConversation, queryClient]);
+    const start = () =>
+      run(() => {
+        clearMessagesCache(queryClient, conversation?.conversationId);
+        queryClient.invalidateQueries([QueryKeys.messages]);
+        navigate(`/c/${Constants.NEW_CONVO}?projectId=${encodeURIComponent(activeProjectId)}`);
+        newConversation({ template: { chatProjectId: activeProjectId } });
+      });
+    if (panel) {
+      panel.openChat(start);
+    } else {
+      start();
+    }
+  }, [
+    panel,
+    run,
+    activeProjectId,
+    conversation?.conversationId,
+    navigate,
+    newConversation,
+    queryClient,
+  ]);
 
   /** Every state leads back to the list from the page bar, the way an editor page does. */
-  const back = (name: string) => (
-    <Back
-      parent={localize('com_ui_projects')}
-      backLabel={localize('com_ui_all_projects')}
-      name={name}
-      unsaved={false}
-      onLeave={() => navigate(PROJECTS_PATH)}
-      onSaveAndLeave={(leave) => leave()}
-    />
-  );
+  const back = (name: string) =>
+    panel ? (
+      <TooltipAnchor
+        description={localize('com_ui_all_projects')}
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={panel.onBack}
+            aria-label={localize('com_ui_all_projects')}
+          >
+            <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden="true" />
+          </Button>
+        }
+      />
+    ) : (
+      <Back
+        parent={localize('com_ui_projects')}
+        backLabel={localize('com_ui_all_projects')}
+        name={name}
+        unsaved={false}
+        onLeave={() => navigate(PROJECTS_PATH)}
+        onSaveAndLeave={(leave) => leave()}
+      />
+    );
 
   if (isProjectLoading && !projectRetry.failed) {
     return (
       <>
         {back(localize('com_ui_project'))}
-        <ProjectWorkspaceSkeleton label={localize('com_ui_loading')} />
+        <ProjectWorkspaceSkeleton panel={Boolean(panel)} label={localize('com_ui_loading')} />
       </>
     );
   }
@@ -361,7 +430,8 @@ export default function ProjectWorkspace() {
     );
   }
 
-  if (activeTab === 'workspace') {
+  const { canEdit, canShare, canDelete } = projectRights(project);
+  if (activeTab === 'workspace' && canDelete) {
     return (
       <main className="bg-presentation text-text-primary flex h-full min-h-0 flex-col overflow-hidden">
         <div className="flex min-h-0 w-full flex-1 overflow-hidden">
@@ -378,30 +448,48 @@ export default function ProjectWorkspace() {
     );
   }
 
+  const instructionsDate = formatProjectAddedDate(project.instructionsAt, locale);
   const hasInstructionText = Boolean(project.instructions?.trim());
   const hasDetailsColumn = hasInstructions || hasFiles;
   const chatCount = project.conversationCount ?? 0;
   const showChatMeta = chatCount > 0 || conversations.length > 0;
 
-  return (
-    <section
-      aria-label={project.name}
-      data-workspace-panes=""
-      className="text-text-primary flex h-full min-h-0 min-w-0 flex-col"
-    >
-      {back(project.name)}
-      <WorkspaceActions>
-        <Button
-          type="button"
-          size="sm"
-          variant="default"
-          className="shrink-0"
-          onClick={startProjectChat}
-          aria-label={localize('com_ui_new_chat_in_project', { name: project.name })}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>
-        </Button>
+  /** The workspace takes the whole page, so from the side panel it opens the project's page. */
+  const openWorkspace = () => {
+    if (panel) {
+      panel.openChat(() => navigate(`${projectPath(project._id)}?tab=workspace`));
+      return;
+    }
+    setActiveTab('workspace');
+  };
+
+  const actions = (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="shrink-0"
+        onClick={startProjectChat}
+        aria-label={localize('com_ui_new_chat_in_project', { name: project.name })}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+        {!panel && <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>}
+      </Button>
+      {canShare && (
+        <GenericGrantAccessDialog
+          compact
+          resourceDbId={project._id}
+          resourceName={project.name}
+          resourceType={ResourceType.PROJECT}
+          sharedWith={project.sharedWith}
+          onGrantAccess={() => queryClient.invalidateQueries([QueryKeys.project, project._id])}
+          notice={
+            <p className="text-text-secondary text-sm">{localize('com_ui_project_share_notice')}</p>
+          }
+        />
+      )}
+      {canEdit && (
         <TooltipAnchor
           description={localize('com_ui_project_settings')}
           side="bottom"
@@ -410,7 +498,7 @@ export default function ProjectWorkspace() {
               ref={settingsButtonRef}
               type="button"
               variant="ghost"
-              size="icon"
+              size="sm"
               className="shrink-0"
               aria-label={localize('com_ui_project_settings')}
               onClick={(event) => openSettings('name', event.currentTarget)}
@@ -419,17 +507,40 @@ export default function ProjectWorkspace() {
             </Button>
           }
         />
-      </WorkspaceActions>
+      )}
+    </>
+  );
+  return (
+    <section
+      aria-label={project.name}
+      data-workspace-panes=""
+      className="text-text-primary flex h-full min-h-0 min-w-0 flex-col"
+    >
+      {panel ? (
+        <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+          {back(project.name)}
+          <div className="flex items-center">{actions}</div>
+        </div>
+      ) : (
+        <>
+          {back(project.name)}
+          <WorkspaceActions>{actions}</WorkspaceActions>
+        </>
+      )}
 
-      <ProjectSettingsDialog
-        open={isSettingsOpen}
-        onOpenChange={handleSettingsOpenChange}
-        project={project}
-        initialField={initialSettingsField}
-        triggerRef={settingsTriggerRef}
-        fallbackTriggerRef={settingsButtonRef}
-      />
-      {hasInstructions && (
+      {canEdit && (
+        <ProjectSettingsDialog
+          open={isSettingsOpen}
+          onOpenChange={handleSettingsOpenChange}
+          project={project}
+          initialField={initialSettingsField}
+          showDelete={canDelete}
+          onDeleted={panel?.onBack}
+          triggerRef={settingsTriggerRef}
+          fallbackTriggerRef={settingsButtonRef}
+        />
+      )}
+      {canEdit && hasInstructions && (
         <ProjectInstructionsDialog
           open={isInstructionsOpen}
           onOpenChange={setIsInstructionsOpen}
@@ -449,8 +560,16 @@ export default function ProjectWorkspace() {
           >
             {project.name}
           </h2>
+          {project.owner != null && (
+            <p dir="auto" className="text-text-secondary mt-0.5 text-xs">
+              {localize('com_ui_project_shared_role', {
+                shared: formatSharedBy(localize, project.owner),
+                role: localize(canEdit ? 'com_ui_role_editor' : 'com_ui_role_viewer'),
+              })}
+            </p>
+          )}
           {hasDescription &&
-            (project.description ? (
+            (project.description || !canEdit ? (
               <p
                 dir="auto"
                 className="text-text-secondary mt-0.5 line-clamp-3 min-w-0 text-sm leading-relaxed wrap-anywhere"
@@ -468,51 +587,59 @@ export default function ProjectWorkspace() {
                 {localize('com_ui_add_description')}
               </Button>
             ))}
-          <div className="mt-3 flex items-center gap-2" role="tablist" aria-label="Project view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={true}
-              className="border-border-light bg-surface-secondary text-text-primary flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium"
-            >
-              <MessageSquare className="size-4" aria-hidden="true" />
-              <span>{localize('com_ui_chats')}</span>
-              <span className="bg-surface-tertiary text-text-secondary rounded-full px-2 py-0.5 text-xs">
-                {project.conversationCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={false}
-              onClick={() => setActiveTab('workspace')}
-              className="text-text-secondary hover:text-text-primary flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors"
-            >
-              <Layout className="size-4" aria-hidden="true" />
-              <span>{localize('com_ui_project_workspace')}</span>
-            </button>
-          </div>
+          {canDelete && (
+            <div className="mt-3 flex items-center gap-2" role="tablist" aria-label="Project view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={true}
+                className="border-border-light bg-surface-secondary text-text-primary flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium"
+              >
+                <MessageSquare className="size-4" aria-hidden="true" />
+                <span>{localize('com_ui_chats')}</span>
+                <span className="bg-surface-tertiary text-text-secondary rounded-full px-2 py-0.5 text-xs">
+                  {project.conversationCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={false}
+                onClick={openWorkspace}
+                className="text-text-secondary hover:text-text-primary flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors"
+              >
+                <Layout className="size-4" aria-hidden="true" />
+                <span>{localize('com_ui_project_workspace')}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto pb-4 lg:overflow-hidden lg:pb-0',
-          hasDetailsColumn &&
+          'flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto pb-4',
+          !panel && 'lg:overflow-hidden lg:pb-0',
+          !panel &&
+            hasDetailsColumn &&
             'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)] lg:gap-12 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]',
         )}
       >
         <section
-          id="project-chats"
-          className="order-2 flex min-h-[24rem] min-w-0 flex-1 flex-col lg:order-1 lg:min-h-0"
-          aria-labelledby="project-chats-heading"
+          id={`${prefix}-chats`}
+          className={cn(
+            'order-2 flex min-h-[24rem] min-w-0 flex-1 flex-col',
+            !panel && 'lg:order-1 lg:min-h-0',
+          )}
+          aria-labelledby={`${prefix}-chats-heading`}
         >
+          <SharedChats openChat={panel?.openChat} key={project._id} project={project} />
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 id="project-chats-heading" className="flex items-baseline gap-2">
+            <h2 id={`${prefix}-chats-heading`} className="flex items-baseline gap-2">
               <span className={labelVariants({ variant: 'section' })}>
                 {localize('com_ui_chats')}
               </span>
-              {showChatMeta && (
+              {showChatMeta && project.conversationCount != null && (
                 <span className="text-text-tertiary text-xs font-normal tabular-nums">
                   {formatProjectCount(chatCount, locale)}
                 </span>
@@ -529,7 +656,6 @@ export default function ProjectWorkspace() {
                 trigger={
                   <Ariakit.MenuButton
                     aria-label={localize('com_ui_sort_chats_by')}
-                    className="aria-expanded:bg-surface-hover"
                     render={<Button type="button" variant="ghost" size="sm" />}
                   >
                     <ArrowUpDown className="size-3.5" aria-hidden="true" />
@@ -551,6 +677,7 @@ export default function ProjectWorkspace() {
             )}
           </div>
           <ProjectChatList
+            openChat={panel?.openChat}
             conversations={conversations}
             isLoading={isConversationsLoading}
             isFetchingNextPage={isFetchingNextPage}
@@ -566,18 +693,21 @@ export default function ProjectWorkspace() {
 
         {hasDetailsColumn && (
           <div
-            id="project-details"
-            className="order-1 flex min-w-0 flex-col gap-8 lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:pe-1"
+            id={`${prefix}-details`}
+            className={cn(
+              'order-1 flex min-w-0 flex-col gap-8',
+              !panel && 'lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:pe-1',
+            )}
           >
             {hasInstructions && (
               <section
                 className="flex min-w-0 flex-col gap-2.5"
-                aria-labelledby="project-instructions-heading"
+                aria-labelledby={`${prefix}-instructions-heading`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <h2
-                      id="project-instructions-heading"
+                      id={`${prefix}-instructions-heading`}
                       className={labelVariants({ variant: 'section' })}
                     >
                       {localize('com_ui_project_instructions')}
@@ -587,26 +717,28 @@ export default function ProjectWorkspace() {
                       label={localize('com_ui_project_instructions_info')}
                     />
                   </div>
-                  <Button
-                    ref={instructionsButtonRef}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={localize('com_ui_project_edit_instructions')}
-                    onClick={() => setIsInstructionsOpen(true)}
-                  >
-                    {hasInstructionText ? (
-                      <>
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                        {localize('com_ui_edit')}
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        {localize('com_ui_add')}
-                      </>
-                    )}
-                  </Button>
+                  {canEdit && (
+                    <Button
+                      ref={instructionsButtonRef}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={localize('com_ui_project_edit_instructions')}
+                      onClick={() => setIsInstructionsOpen(true)}
+                    >
+                      {hasInstructionText ? (
+                        <>
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          {localize('com_ui_edit')}
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="size-3.5" aria-hidden="true" />
+                          {localize('com_ui_add')}
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
                 {hasInstructionText ? (
                   <p
@@ -616,12 +748,27 @@ export default function ProjectWorkspace() {
                     {project.instructions}
                   </p>
                 ) : (
-                  <p className="text-text-secondary text-sm">{localize('com_ui_none_yet')}</p>
+                  <EmptyState icon={ScrollText} title={localize('com_ui_none_yet')} />
+                )}
+                {project.instructionsEditor && instructionsDate && (
+                  <p className="text-text-tertiary text-xs">
+                    {localize('com_ui_project_instructions_changed', {
+                      name: project.instructionsEditor,
+                      date: instructionsDate.label,
+                    })}
+                  </p>
                 )}
               </section>
             )}
 
-            {hasFiles && <ProjectResources key={project._id} project={project} />}
+            {hasFiles && (
+              <ProjectResources
+                headingId={`${prefix}-resources-heading`}
+                key={project._id}
+                project={project}
+                canEdit={canEdit}
+              />
+            )}
           </div>
         )}
       </div>

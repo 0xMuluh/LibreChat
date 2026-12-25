@@ -97,6 +97,7 @@ const {
   saveTerminalUserMessage,
   persistPausedUserMessage,
   getTurnSaveMetadata,
+  withContextAnchorRead,
   withInputModel,
   inputForStream,
   savePrivateTextErrorTurn,
@@ -217,13 +218,20 @@ function getInitializationFailure(error) {
   };
 }
 
-function resolveConversationCreatedAt({ userId, conversationId, isNewConvo, conversation }) {
+function resolveConversationCreatedAt({
+  userId,
+  conversationId,
+  isNewConvo,
+  conversation,
+  config,
+}) {
   return resolveConversationAnchor({
     isNewConversation: isNewConvo,
+    /** The document becomes `req.resolvedConversation`, which carries the turn context anchor. */
     loadConversation: () =>
       conversation !== undefined
         ? Promise.resolve(conversation)
-        : getConvo(userId, conversationId, { omitMessages: true }),
+        : getConvo(userId, conversationId, withContextAnchorRead(config, { omitMessages: true })),
     onLoadError: (error) => {
       logger.warn('[AgentController] Failed to resolve conversation timestamp anchor', {
         conversationId,
@@ -424,12 +432,12 @@ function getAgentResponseModel(req, endpointOption) {
   return getEndpointResponseModel(endpointOption);
 }
 
-async function finishResumableRequest(req, userId) {
+async function finishResumableRequest(req) {
   try {
     await cleanupMCPRequestContextForReq(req);
   } finally {
     if (!isConcurrencyExempt(req)) {
-      await decrementPendingRequest(userId);
+      await decrementPendingRequest(req);
     }
   }
 }
@@ -627,6 +635,7 @@ async function saveErrorTurn(
       runId: liveResponseMessageId,
       runCreated,
       isTemporary: isTemporaryTurn(req),
+      agentId: initialAgentId,
     });
     const savedErrorMessage = await saveMessage(
       reqCtx,
@@ -1106,6 +1115,7 @@ async function continueRequest({
     conversation: Object.prototype.hasOwnProperty.call(req, 'resolvedConversation')
       ? req.resolvedConversation
       : undefined,
+    config: req.config,
   });
   // Resolve the authoritative project context while idempotency and admission
   // gates proceed below. The promise is awaited before createJob, so rejected
@@ -1692,7 +1702,7 @@ async function continueRequest({
 
   const scheduleConcurrencyExempt = exemptFromConcurrencyLimiter(req);
   if (!scheduleConcurrencyExempt) {
-    const { allowed, pendingRequests, limit } = await checkAndIncrementPendingRequest(userId);
+    const { allowed, pendingRequests, limit } = await checkAndIncrementPendingRequest(req);
     if (!allowed) {
       if (ownedIdempotencyClaim) {
         await GenerationJobManager.releaseGeneration(
@@ -2365,7 +2375,7 @@ async function continueRequest({
       });
       startupTelemetry?.end('aborted');
       try {
-        await finishResumableRequest(req, userId);
+        await finishResumableRequest(req);
       } finally {
         if (client) {
           disposeClient(client);
@@ -3144,7 +3154,7 @@ async function continueRequest({
           // Always run the MCP request-context cleanup.
           await cleanupMCPRequestContextForReq(req);
           if (!client?.pendingRequestReleased && !isConcurrencyExempt(req)) {
-            await decrementPendingRequest(userId);
+            await decrementPendingRequest(req);
           }
           if (client) {
             disposeClient(client);
@@ -3208,7 +3218,7 @@ async function continueRequest({
            * response yet. Keep the conversation fence closed; a HITL resume
            * carries the exact token, while every other orphan is handled by
            * bounded stale reclaim. */
-          await finishResumableRequest(req, userId);
+          await finishResumableRequest(req);
           disposeBackgroundClient();
           startupTelemetry?.end(job.abortController.signal.aborted ? 'aborted' : 'replaced');
           return;
@@ -3475,7 +3485,7 @@ async function continueRequest({
           // transport publication throws. Cleanup is epoch/runtime guarded.
           await finishOwnedTerminalClaim();
         }
-        await finishResumableRequest(req, userId);
+        await finishResumableRequest(req);
 
         disposeBackgroundClient();
       } catch (error) {
@@ -3589,7 +3599,7 @@ async function continueRequest({
         }
 
         try {
-          await finishResumableRequest(req, userId);
+          await finishResumableRequest(req);
         } finally {
           disposeBackgroundClient();
         }
@@ -3640,7 +3650,7 @@ async function continueRequest({
           await settleScheduledRun(classifyTurnFailure(err));
         }
         try {
-          await finishResumableRequest(req, userId);
+          await finishResumableRequest(req);
         } finally {
           disposeBackgroundClient();
         }
@@ -3807,7 +3817,7 @@ async function continueRequest({
         ownedIdempotencyClaim,
       ).catch(() => {});
     }
-    await finishResumableRequest(req, userId);
+    await finishResumableRequest(req);
     if (client) {
       disposeClient(client);
     }

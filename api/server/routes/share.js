@@ -29,6 +29,10 @@ const {
   recordShareLinkRejection,
   traceIdForMessage,
   prepareResultToolCallPreviews,
+  createBaseConfigMiddleware,
+  createSlotLimiter,
+  limiterCache,
+  removePorts,
   emitNoteEvent,
 } = require('@librechat/api');
 const {
@@ -54,6 +58,7 @@ const {
   getMessages,
   getRoleByName,
 } = db;
+const { slotHandlers, chatArtifacts, chatArtifactHandlers } = require('~/server/services/Exhibits');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
 const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
@@ -188,6 +193,7 @@ const streamSharedFile = (req, res, disposition) =>
 if (allowSharedLinks) {
   const { forkIpLimiter, forkUserLimiter } = createForkLimiters();
   const { shareIpLimiter, shareUserLimiter } = createShareLimiters();
+  const limitSlots = createSlotLimiter({ limiterCache, removePorts });
 
   router.get(
     '/:shareId/config',
@@ -225,6 +231,11 @@ if (allowSharedLinks) {
           // file inclusion; only a global env kill switch can force it off here.
           snapshotFiles: !isFileSnapshotKillSwitchActive(),
           preflight: contentPreflight,
+          showArtifacts: () =>
+            chatArtifacts.mayShow(
+              { id: req.shareOwnerId, tenantId: req.shareTenantId },
+              { isSignedIn: req.user != null },
+            ),
         });
         const langfuseSessionPromise = getSharedLangfuseSessionUrl({
           viewer: req.user,
@@ -256,6 +267,23 @@ if (allowSharedLinks) {
         res.status(500).json({ message: 'Error getting shared messages' });
       }
     },
+  );
+
+  router.get(
+    '/:shareId/artifacts/:artifactId/versions/:version',
+    optionalJwtAuth,
+    shareIpLimiter,
+    shareUserLimiter,
+    createBaseConfigMiddleware(() => getAppConfig({ baseOnly: true }), logger),
+    chatArtifactHandlers.view,
+  );
+
+  router.post(
+    '/:shareId/artifacts/embeds',
+    optionalJwtAuth,
+    createBaseConfigMiddleware(() => getAppConfig({ baseOnly: true }), logger),
+    limitSlots,
+    slotHandlers.forReader,
   );
 
   router.post(
@@ -464,6 +492,7 @@ router.get('/link/:conversationId', requireJwtAuth, async (req, res) => {
       shareId: share.shareId,
       targetMessageId: share.targetMessageId,
       snapshotFiles: share.snapshotFiles,
+      includeArtifacts: share.includeArtifacts,
       conversationId: req.params.conversationId,
     });
   } catch (error) {
@@ -471,6 +500,13 @@ router.get('/link/:conversationId', requireJwtAuth, async (req, res) => {
     res.status(500).json({ message: 'Error getting shared link' });
   }
 });
+
+router.get(
+  '/link/:conversationId/artifacts',
+  requireJwtAuth,
+  checkSharedLinksAccess,
+  chatArtifactHandlers.offer,
+);
 
 router.post(
   '/:conversationId',
@@ -523,7 +559,8 @@ router.post(
               targetMessageId,
               expiredAt,
               snapshotFiles,
-              ...(contentPreflight == null ? [] : [contentPreflight]),
+              contentPreflight,
+              chatArtifactHandlers.chosen(req),
             ),
           (link, fence) =>
             grantCreationPermissions(link._id, req.user.id, grantPublic, expiredAt, fence),
@@ -609,6 +646,7 @@ router.patch(
               snapshotFiles,
               contentPreflight,
               publish,
+              chatArtifactHandlers.chosen(req, existing?._id),
             ),
           beforePublish,
         ),

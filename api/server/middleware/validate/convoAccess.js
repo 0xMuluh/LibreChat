@@ -1,4 +1,4 @@
-const { isEnabled, NoteError } = require('@librechat/api');
+const { isEnabled, NoteError, withContextAnchorSelect } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { Constants, ViolationTypes, Time } = require('librechat-data-provider');
 const denyRequest = require('~/server/middleware/denyRequest');
@@ -67,7 +67,7 @@ const refuseConversation = async (req, res, conversationId, conversation, userId
  * @param {function} next - Express next middleware function.
  * @throws {Error} Throws an error if the user doesn't have access to the conversation.
  */
-const validateConvoAccess = async (req, res, next) => {
+const checkConvoAccess = async (req, res, next, select) => {
   const namespace = ViolationTypes.CONVO_ACCESS;
   const cache = getLogStores(namespace);
 
@@ -104,7 +104,7 @@ const validateConvoAccess = async (req, res, next) => {
     /** One read serves the subagent guard, agent initialization, and the first save via
      *  `req.resolvedConversation`. `messages` is the only unbounded field and no consumer
      *  reads it, so it stays excluded — ownership is not yet known at this point. */
-    const conversation = await searchConversation(conversationId, '-messages +sessionStarted');
+    const conversation = await searchConversation(conversationId, select);
 
     if (await refuseConversation(req, res, conversationId, conversation, userId)) {
       return;
@@ -130,4 +130,17 @@ const validateConvoAccess = async (req, res, next) => {
   }
 };
 
+const validateConvoAccess = (req, res, next) =>
+  checkConvoAccess(req, res, next, '-messages +sessionStarted');
+
+/** Chat ingress: the turn context anchor is read with the conversation, not in a read of its own. */
+const validateChatConvoAccess = (req, res, next) =>
+  checkConvoAccess(
+    req,
+    res,
+    next,
+    withContextAnchorSelect(req.config, '-messages +sessionStarted'),
+  );
+
 module.exports = validateConvoAccess;
+module.exports.validateChatConvoAccess = validateChatConvoAccess;

@@ -13,8 +13,16 @@ import type {
   TMCPAppsPolicy,
   TMCPFileTransferConfig,
 } from 'librechat-data-provider';
+import type { PluginAuthMethods, TokenMethods, IUser } from '@librechat/data-schemas';
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
-import type { TokenMethods, IUser } from '@librechat/data-schemas';
+import type {
+  MCPAppValidationContext,
+  MCPAppOperationContext,
+  MCPDirectContext,
+  MCPDirectServer,
+  MCPDirectTarget,
+  MCPToolHints,
+} from './apps';
 import type {
   OboTokenResolver,
   OboTrustChecker,
@@ -26,7 +34,6 @@ import type {
   MCPFileTransferMimeDetector,
   MCPFileTransferSaver,
 } from './fileTransfer';
-import type { MCPAppOperationContext, MCPAppValidationContext } from './apps';
 import type { RunGrantInvocation } from '~/agents/authority/execution';
 import type { ScheduledMCPBearerInvocation } from '~/schedules/bearer';
 import type { MCPAppAgent, MCPAppScopeCheck } from './apps/scope';
@@ -46,6 +53,8 @@ import {
   applyRequestHeaders,
   createDeadlineAbortSignal,
   canUseAppConnection,
+  formatMCPServerInstructions,
+  hasCustomUserVars,
   isOAuthServer,
   isToolAllowed,
   isUserSourced,
@@ -117,6 +126,7 @@ import { isOwnedAbortError } from '~/utils/errors';
 import { markMCPToolResultError } from './status';
 import { withMCPAgentContext } from './request';
 import { withMCPRequestSignal } from './signal';
+import { loadCurrentUserVars } from './auth';
 import { MCPConnection } from './connection';
 import { isEnabled } from '~/utils/common';
 import { observeToolCall } from './usage';
@@ -143,6 +153,18 @@ function createOboToolCallErrorMessage(
 }
 
 class OAuthRecoveryTakeoverRequired extends Error {}
+
+interface ToolHintsEntry {
+  hints: Map<string, MCPToolHints>;
+  isServerSilent: boolean;
+}
+
+/** Left out by MCP Apps, which have a connection of their own and take no `requestHeaders`. */
+interface AppOperationOptions {
+  config?: t.ParsedServerConfig;
+  capabilityProfile?: MCPClientCapabilityProfile;
+  oauthStart?: t.OAuthStartHandler;
+}
 
 type OAuthReconnectResult =
   | { connected: true }
@@ -223,6 +245,8 @@ export class MCPManager extends UserConnectionManager {
   /** Tools a server offers only to its Apps. The agent builder never lists them. */
   private readonly appOnlyToolCache = new Map<string, Set<string>>();
   private readonly knownToolNamesCache = new Map<string, Set<string>>();
+  /** What the server says about each tool, and whether it says nothing about any. */
+  private readonly toolHintsCache = new Map<string, ToolHintsEntry>();
   private readonly toolInputSchemaCache = new Map<string, Map<string, Record<string, unknown>>>();
   /**
    * Stamp of the connection each cache entry was built from, to detect reconnects (createdAt) and
@@ -418,7 +442,9 @@ export class MCPManager extends UserConnectionManager {
       connectionTarget.serverConfig,
     );
     const connectionMatchesTarget =
-      connection == null || this.getToolConfigGeneration(connection) === requestedConfigGeneration;
+      connection == null ||
+      (this.getToolConfigGeneration(connection) === requestedConfigGeneration &&
+        !this.hasOtherSavedValues(connection, opts.customUserVars));
     if (recovery && connectionMatchesTarget) {
       if (recovery.directBearerRecoveryConsumed && opts.directBearerRecoveryState) {
         opts.directBearerRecoveryState.attempted = true;
@@ -1157,7 +1183,7 @@ export class MCPManager extends UserConnectionManager {
    *   whichever caller named it (a model spec can pin one).
    * @returns Object mapping server names to their instructions
    */
-  private async getInstructions(
+  public async getInstructions(
     serverNames?: string[],
     configServers?: Record<string, t.ParsedServerConfig>,
     user?: t.MCPLookupUser,
@@ -1211,33 +1237,9 @@ export class MCPManager extends UserConnectionManager {
     user?: t.MCPLookupUser,
     options?: t.MCPInstructionsOptions,
   ): Promise<string> {
-    const instructionsToInclude = await this.getInstructions(
-      serverNames,
-      configServers,
-      user,
-      options,
+    return formatMCPServerInstructions(
+      await this.getInstructions(serverNames, configServers, user, options),
     );
-
-    if (Object.keys(instructionsToInclude).length === 0) {
-      return '';
-    }
-
-    // Format instructions for context injection
-    const formattedInstructions = Object.entries(instructionsToInclude)
-      .map(([serverName, instructions]) => {
-        return `## ${serverName} MCP Server Instructions
-
-${instructions}`;
-      })
-      .join('\n\n');
-
-    return `# MCP Server Instructions
-
-The following MCP servers are available with their specific instructions:
-
-${formattedInstructions}
-
-Please follow these instructions when using tools from the respective MCP servers.`;
   }
 
   private async recoverOAuthConnection(
@@ -1588,6 +1590,7 @@ Please follow these instructions when using tools from the respective MCP server
           this.appHiddenToolCache.delete(key);
           this.appOnlyToolCache.delete(key);
           this.knownToolNamesCache.delete(key);
+          this.toolHintsCache.delete(key);
           this.toolInputSchemaCache.delete(key);
           this.toolCacheConnStamp.delete(key);
         }
@@ -1597,6 +1600,7 @@ Please follow these instructions when using tools from the respective MCP server
       this.appHiddenToolCache.clear();
       this.appOnlyToolCache.clear();
       this.knownToolNamesCache.clear();
+      this.toolHintsCache.clear();
       this.toolInputSchemaCache.clear();
       this.toolCacheConnStamp.clear();
     }
@@ -1650,18 +1654,27 @@ Please follow these instructions when using tools from the respective MCP server
     appOnly: Set<string>;
     knownNames: Set<string>;
     toolSchemas: Map<string, Record<string, unknown>>;
+    toolHints: ToolHintsEntry;
     complete: boolean;
     connectionStamp: string;
   }> {
-    const { tools, complete } = await connection.fetchOrderedToolsSnapshot(undefined, signal);
+    const { tools, complete, silent } = await connection.fetchOrderedToolsSnapshot(
+      undefined,
+      signal,
+    );
     const connectionStamp = this.connStamp(connection);
     const serverMap = new Map<string, { uri: string }>();
     const appHidden = new Set<string>();
     const appOnly = new Set<string>();
     const knownNames = new Set<string>();
     const toolSchemas = new Map<string, Record<string, unknown>>();
+    const hints = new Map<string, MCPToolHints>();
     for (const tool of tools) {
       knownNames.add(tool.name);
+      hints.set(tool.name, {
+        readOnly: tool.annotations?.readOnlyHint,
+        destructive: tool.annotations?.destructiveHint,
+      });
       if (tool.inputSchema && typeof tool.inputSchema === 'object') {
         toolSchemas.set(tool.name, tool.inputSchema as Record<string, unknown>);
       }
@@ -1681,7 +1694,16 @@ Please follow these instructions when using tools from the respective MCP server
         logger.warn(`[MCP] Ignoring invalid UI resource metadata on tool "${tool.name}":`, error);
       }
     }
-    return { serverMap, appHidden, appOnly, knownNames, toolSchemas, complete, connectionStamp };
+    return {
+      serverMap,
+      appHidden,
+      appOnly,
+      knownNames,
+      toolSchemas,
+      toolHints: { hints, isServerSilent: silent === true },
+      complete,
+      connectionStamp,
+    };
   }
 
   private async populateToolCaches(
@@ -1689,8 +1711,16 @@ Please follow these instructions when using tools from the respective MCP server
     cacheKey: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    const { serverMap, appHidden, appOnly, knownNames, toolSchemas, complete, connectionStamp } =
-      await this.buildToolCaches(connection, signal);
+    const {
+      serverMap,
+      appHidden,
+      appOnly,
+      knownNames,
+      toolSchemas,
+      toolHints,
+      complete,
+      connectionStamp,
+    } = await this.buildToolCaches(connection, signal);
     // These caches validate app tool calls and associate tools with their declared UI resource, so
     // a page missing from a partial `tools/list` is a false denial rather than a missing feature. An incomplete
     // snapshot (and an empty one, which a transient failure and a genuinely tool-less server both
@@ -1705,6 +1735,7 @@ Please follow these instructions when using tools from the respective MCP server
     this.appHiddenToolCache.set(cacheKey, appHidden);
     this.appOnlyToolCache.set(cacheKey, appOnly);
     this.knownToolNamesCache.set(cacheKey, knownNames);
+    this.toolHintsCache.set(cacheKey, toolHints);
     this.toolInputSchemaCache.set(cacheKey, toolSchemas);
     this.toolCacheConnStamp.set(cacheKey, connectionStamp);
   }
@@ -1812,6 +1843,7 @@ Please follow these instructions when using tools from the respective MCP server
     scheduledMCPInvocation,
     unattended,
     agent,
+    findPluginAuthsByKeys,
   }: {
     turnUsage?: TurnUsage;
     /** The agent running the tool; it limits an App opened by someone who only has the agent. */
@@ -1835,6 +1867,8 @@ Please follow these instructions when using tools from the respective MCP server
     requestScopedConnections?: t.RequestScopedMCPConnectionStore;
     tokenMethods?: TokenMethods;
     customUserVars?: Record<string, string>;
+    /** Reads the saved values again for this call; `customUserVars` may date from the turn's start. */
+    findPluginAuthsByKeys?: PluginAuthMethods['findPluginAuthsByKeys'];
     flowManager: FlowStateManager<MCPOAuthTokens | null>;
     oauthStart?: t.OAuthStartHandler;
     oauthEnd?: () => Promise<void>;
@@ -1959,6 +1993,18 @@ Please follow these instructions when using tools from the respective MCP server
       };
 
       try {
+        if (findPluginAuthsByKeys && userId) {
+          const config = providedConfig ?? (await this.getPrincipalServerConfig(serverName, user));
+          if (config && hasCustomUserVars(config)) {
+            customUserVars = await loadCurrentUserVars({
+              userId,
+              serverName,
+              serverConfig: config,
+              findPluginAuthsByKeys,
+            });
+            options?.signal?.throwIfAborted();
+          }
+        }
         let awaitedCheckoutRecovery: Promise<void> | undefined;
         while (true) {
           ({ connection, connectionTarget: checkedOutTarget } = await this.checkoutConnection({
@@ -2778,6 +2824,11 @@ Please follow these instructions when using tools from the respective MCP server
   private async runAppOperation<TResult>(
     context: MCPAppOperationContext,
     operation: (connection: MCPConnection, options: RequestOptions) => Promise<TResult>,
+    {
+      config = this.getAppServerConfig(context),
+      capabilityProfile = MCP_APPS_CAPABILITY_PROFILE,
+      oauthStart,
+    }: AppOperationOptions = {},
   ): Promise<TResult> {
     const {
       serverName,
@@ -2792,7 +2843,6 @@ Please follow these instructions when using tools from the respective MCP server
     } = context;
     const { signal } = context;
     const logPrefix = `[MCP][User: ${user.id}][${serverName}]`;
-    const config = this.getAppServerConfig(context);
     const directBearerRecovery = usesDirectOpenIDBearerRecovery(config);
     const directBearerRecoveryState: t.DirectBearerRecoveryState = { attempted: false };
     let oauthRecoveryAttempted = false;
@@ -2847,7 +2897,8 @@ Please follow these instructions when using tools from the respective MCP server
           onOAuthCredentialsChanging,
           directBearerRecoveryState,
           signal,
-          capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
+          oauthStart,
+          capabilityProfile,
         }));
         retain();
 
@@ -2893,7 +2944,7 @@ Please follow these instructions when using tools from the respective MCP server
                   serverConfig: currentOptions,
                   dbSourced: isUserSourced(config),
                   skipEnvProcessing: true,
-                  capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
+                  capabilityProfile,
                   ...allowlists,
                 },
                 {
@@ -2947,7 +2998,7 @@ Please follow these instructions when using tools from the respective MCP server
                 serverName,
                 user.id,
                 attachSharedOAuthHandler,
-                undefined,
+                oauthStart,
                 undefined,
                 flowManager,
                 signal,
@@ -3179,6 +3230,118 @@ Please follow these instructions when using tools from the respective MCP server
       toolName,
       catalog: this.knownToolNamesCache.get(cacheKey) ?? [],
     });
+  }
+
+  /** The server as LibreChat has resolved it for this person, before anything connects to it. */
+  private getDirectSubject(
+    { serverName, user, connectionTarget, customUserVars }: MCPDirectTarget,
+    config: t.ParsedServerConfig,
+  ): MCPAppBindingSubject {
+    const options = processMCPEnv({
+      user,
+      dbSourced: isUserSourced(config),
+      options: config,
+      customUserVars,
+    });
+    return {
+      serverName,
+      userId: user.id,
+      tenantId: typeof user.tenantId === 'string' ? user.tenantId : null,
+      connectionTarget,
+      runtimeTarget: projectMCPAppRuntimeTarget(options),
+    };
+  }
+
+  /**
+   * Whether a page may use this server for the person at all: they have it themselves, and it needs
+   * nothing that only a chat request or, for now, the company sign-in can give.
+   */
+  isDirectServer({ serverConfig }: t.MCPConnectionTarget): boolean {
+    return (
+      !serverConfig.consumeOnly &&
+      !requiresEphemeralUserConnection(serverConfig) &&
+      !serverConfig.obo &&
+      (isUserSourced(serverConfig) ||
+        !mcpOptionsContainGraphTokenPlaceholder(applyRequestHeaders(serverConfig)))
+    );
+  }
+
+  /** What a person's consent remembers the server by. Undefined without a key to make it with. */
+  identifyServer(target: MCPDirectTarget): string | undefined {
+    const { serverConfig } = target.connectionTarget;
+    return this.appBindingCodec?.identify(this.getDirectSubject(target, serverConfig));
+  }
+
+  /**
+   * Holds a connection to a server that LibreChat has resolved for this person, for a caller that
+   * decides itself which tools it may use. Uses the connection of the person's chats. Nobody is
+   * asked to sign in: that ends with {@link OAuthPromptUnattendedError}.
+   */
+  async withServer<TResult>(
+    context: MCPDirectContext,
+    operation: (server: MCPDirectServer) => Promise<TResult>,
+  ): Promise<TResult> {
+    const { serverName, connectionTarget, user } = context;
+    const { serverConfig } = connectionTarget;
+    if (!this.isDirectServer(connectionTarget) || !this.appBindingCodec) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `[MCP][User: ${user.id}][${serverName}] Server is not available to pages.`,
+      );
+    }
+    const { signal, oauthStart } = guardUnattendedOAuth(context.signal);
+    const serverBinding = this.appBindingCodec.create(this.getDirectSubject(context, serverConfig));
+    return this.runAppOperation(
+      { ...context, serverBinding, signal },
+      async (connection, options) => {
+        const cacheKey = this.cacheScope(serverName, connection, user.id);
+        if (!this.isToolCacheFresh(cacheKey, connection)) {
+          await this.populateToolCaches(connection, cacheKey, options.signal);
+        }
+        const entry = this.toolHintsCache.get(cacheKey);
+        if (!entry || !this.isToolCacheFresh(cacheKey, connection)) {
+          throw new McpError(
+            ErrorCode.InternalError,
+            `[MCP][User: ${user.id}][${serverName}] The tool list is not available.`,
+          );
+        }
+        const findTool: MCPDirectServer['findTool'] = (name) => {
+          const hints = entry.hints.get(name);
+          const inputSchema = this.toolInputSchemaCache.get(cacheKey)?.get(name);
+          /** A page belongs to no note, so a tool that acts on one is not offered to it. */
+          const actsOnNote =
+            isNamedNoteTool(serverName, name) || isNoteBoundServerTool(serverName, inputSchema);
+          const isOffered =
+            !actsOnNote &&
+            isToolAllowed(name, connection.toolFilter) &&
+            isToolAllowed(name, serverConfig.toolFilter) &&
+            !this.appHiddenToolCache.get(cacheKey)?.has(name);
+          return hints && isOffered ? { hints, isServerSilent: entry.isServerSilent } : null;
+        };
+        const listTools = () => [...entry.hints.keys()];
+        const callTool: MCPDirectServer['callTool'] = async (name, args) => {
+          if (!findTool(name)) {
+            throw new McpError(
+              ErrorCode.InvalidRequest,
+              `[MCP][User: ${user.id}][${serverName}] The tool is not available to pages.`,
+            );
+          }
+          return observeToolCall(context.turnUsage, serverName, serverConfig, signal, () =>
+            connection.client.request(
+              { method: 'tools/call', params: { name, arguments: args } },
+              CallToolResultSchema,
+              { ...options, resetTimeoutOnProgress: true },
+            ),
+          );
+        };
+        return operation({ listTools, findTool, callTool });
+      },
+      {
+        config: applyRequestHeaders(serverConfig),
+        capabilityProfile: STANDARD_MCP_CAPABILITY_PROFILE,
+        oauthStart,
+      },
+    );
   }
 
   /**

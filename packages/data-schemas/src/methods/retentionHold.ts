@@ -2,6 +2,7 @@ import { RetentionMode } from 'librechat-data-provider';
 import type { ClientSession, Model } from 'mongoose';
 import type { AppConfig, IConversation, IMessage } from '~/types';
 import { createChatExpirationDate } from '~/utils/tempChatRetention';
+import { refreshChatProjectStatsForUser } from './chatProjectStats';
 
 /** Whether an add-on is loaded that may hold retention. Until one is, no write reads a hold. */
 let holdsEnabled = false;
@@ -62,7 +63,7 @@ export function createRetentionHoldMethods(
         return;
       }
       const conversation = await Conversation.findOne({ conversationId })
-        .select('user isTemporary expiredAt')
+        .select('user isTemporary expiredAt chatProjectId')
         .lean();
       if (!conversation) {
         return;
@@ -73,6 +74,15 @@ export function createRetentionHoldMethods(
       const scope = { conversationId, user: conversation.user, expiredAt: null };
       await Conversation.updateOne(scope, { $set: { expiredAt } }, { timestamps: false });
       await Message.updateMany(scope, { $set: { expiredAt } }, { timestamps: false });
+      /** The project counts its chats again when the next deadline it knows of passes. */
+      if (conversation.user && conversation.chatProjectId) {
+        await refreshChatProjectStatsForUser(
+          mongoose,
+          conversation.user,
+          conversation.chatProjectId,
+          { timestamps: false },
+        );
+      }
       return;
     }
     /** Without `retentionAligned`, the next forced stamp re-aligns the chat and every message. */

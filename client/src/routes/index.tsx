@@ -80,6 +80,9 @@ const loadReportOpen = () =>
     Component: m.ReportOpen,
   }));
 
+const loadProjectChat = () =>
+  importWithRecovery(() => import('./ProjectChatRoute')).then((m) => ({ Component: m.default }));
+
 /** These render messages (search results and reviewed conversations) or the agent marketplace,
  *  none of which a fresh chat shows, so they load when first visited; `ShareEntry` does the
  *  same for shared links. */
@@ -256,6 +259,18 @@ export const router = createBrowserRouter(
             },
             dashboardRoutes,
             codeSetupRoute,
+            {
+              /** Fills the window like a shared link, so it sits outside the app's layout. */
+              path: 'workspace/projects/:projectId/chats/:chatId',
+              lazy: loadProjectChat,
+            },
+            {
+              path: 'background-sign-in',
+              lazy: () =>
+                importWithRecovery(() => import('./BackgroundSignInRoute')).then((m) => ({
+                  Component: m.default,
+                })),
+            },
             {
               path: '/',
               element: <Root />,

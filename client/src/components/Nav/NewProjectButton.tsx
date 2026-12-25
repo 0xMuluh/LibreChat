@@ -67,7 +67,12 @@ export default function NewProjectButton({
       {layout === 'row' ? (
         button
       ) : (
-        <TooltipAnchor side={side} description={label} render={button} />
+        <TooltipAnchor
+          side={side}
+          description={label}
+          enabled={layout !== 'labels'}
+          render={button}
+        />
       )}
       <ProjectCreateDialog
         open={open}
