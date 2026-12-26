@@ -260,6 +260,10 @@ module.exports = {
     deleteAgentCheckpoints,
     deleteOwnedAgentCheckpoints,
     openCheckpointDeletion,
+    openChatFiles: (_req, db) => ({
+      deleteConvos: (...args) => db.deleteConvos(...args),
+      settle: async (result) => result,
+    }),
     isConversationImportError: jest.fn((error) => error?.name === 'ConversationImportError'),
     refuseConversationWrite,
     /** Mirror the real helpers over the mocks above. */

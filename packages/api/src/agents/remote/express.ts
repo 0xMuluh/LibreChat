@@ -377,7 +377,13 @@ function bindChatOutput(
     attachments: (options) => wiring.attachments({ ...options, res }),
     summarization: (isStreaming) => wiring.summarization({ isStreaming, res }),
     createCompletion: (options) =>
-      createChatCompletionOutput({ ...options, req, writer: res, storage: wiring.db }),
+      createChatCompletionOutput({
+        ...options,
+        req,
+        writer: res,
+        storage: wiring.db,
+        keyId: getRemoteRunKeyId(req),
+      }),
   };
 }
 
@@ -439,6 +445,7 @@ function bindResponsesOutput(
         toolApprovalStorage: wiring.db,
         addConvoToolApprovalAllows: wiring.db.addConvoToolApprovalAllows,
         skillLearningDeps: wiring.skillLearningDeps,
+        getAgentApiKeyById: wiring.db.getAgentApiKeyById,
       }),
     transport: (stream) =>
       stream ? { type: 'stream', response: res, ...stream } : { type: 'json', response: res },

@@ -105,6 +105,7 @@ describe('agent trigger service composition', () => {
     expect(mockCreateDeadLetters).toHaveBeenCalledWith({
       methods: require('~/models'),
       requeue: service.requeue,
+      onRecord: expect.any(Function),
     });
     expect(composition.agentTriggerDeadLetters).toBe(mockCreateDeadLetters.mock.results[0].value);
   });

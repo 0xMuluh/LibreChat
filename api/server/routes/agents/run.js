@@ -13,9 +13,9 @@ const db = require('~/models');
 const {
   checkBan,
   agentRunLimiters,
-  configMiddleware,
   agentRunConcurrency,
   requireTermsAcceptance,
+  strictConfigMiddleware,
 } = require('~/server/middleware');
 const { checkRemoteAgentsFeature } = require('./middleware');
 
@@ -23,7 +23,7 @@ const { checkRemoteAgentsFeature } = require('./middleware');
 const callerAccess = [
   checkBan,
   requireTermsAcceptance,
-  configMiddleware,
+  strictConfigMiddleware,
   checkRemoteAgentsFeature,
   keyRunContext,
 ];
@@ -36,7 +36,11 @@ const admitRun = createRunAdmission({
   restoreSchemas: restoreResponseToolSchemas,
   concurrency: agentRunConcurrency,
   admitBalance: agentRunBalance.admitBackground,
-  continueTools: createStoredToolContinuation({ getMessage: db.getMessage, logger }),
+  continueTools: createStoredToolContinuation({
+    getMessage: db.getMessage,
+    findKeyAnswer: db.findKeyAnswer,
+    logger,
+  }),
 });
 
 module.exports = { admitRun, callerAccess };
