@@ -165,7 +165,7 @@ describe('ClearChats', () => {
     renderClearChats();
     const name = 'Also move their files to Trash';
     const openDialog = () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Delete all chats' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete all notes' }));
 
     openDialog();
     const box = await screen.findByRole('checkbox', { name });
