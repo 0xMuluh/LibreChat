@@ -236,6 +236,13 @@ describe('the code review panel', () => {
     expect(article).toHaveTextContent('bad');
   });
 
+  it('shows code in the title of a comment as code', async () => {
+    data.comments = [comment({ title: 'Draw it with `plotForest()`' })];
+    renderPanel();
+    const shown = await card('Draw it with plotForest()');
+    expect(within(shown).getByText('plotForest()').tagName).toBe('CODE');
+  });
+
   it('marks a comment, and takes the mark back when pressed again', async () => {
     renderPanel();
     const article = await card('Zeros in the table');

@@ -15,7 +15,7 @@ import type { NextFocus } from './state';
 import { useChangeReviewComment } from '~/data-provider/Notes/reviewsApi';
 import { MARK_LABELS, TYPE_LABELS, linesLabel, safeLink } from './text';
 import { draftKey, setDraftAtom, useDraft } from './state';
-import Prose, { SafeLink } from './Prose';
+import Prose, { SafeLink, Title } from './Prose';
 import { failureText } from './failure';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -138,7 +138,9 @@ const Comment = memo(function Comment({
           <span className="text-text-secondary font-mono text-xs break-all">{comment.path}</span>
         )}
         {lines && <span className="text-text-secondary text-xs">{lines}</span>}
-        <span className="min-w-0 basis-full break-words">{comment.title}</span>
+        <span className="min-w-0 basis-full break-words">
+          <Title text={comment.title} />
+        </span>
       </h4>
       <Prose text={comment.why} />
       {comment.replacement != null && (
