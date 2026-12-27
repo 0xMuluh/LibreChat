@@ -1538,6 +1538,39 @@ describe('MCPManager', () => {
       );
     });
 
+    it('answers a code review tool itself, for the note of the request', async () => {
+      const agentReviewer = jest.fn(async () => 'reviewed');
+      const manager = new MCPManager(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        agentReviewer,
+      );
+      const getConnection = jest.spyOn(manager, 'getConnection');
+      const { signal } = new AbortController();
+      await manager.callTool({
+        user: mockUser,
+        serverName: 'notethreads',
+        serverConfig,
+        toolName: 'start_code_review',
+        toolArguments: { repository: 'lab/paper', thread_id: 'note-b' },
+        requestBody: { conversationId: 'note-a' },
+        provider: 'openai',
+        flowManager: mockFlowManager,
+        options: { signal },
+      });
+      expect(agentReviewer).toHaveBeenCalledWith({
+        tool: 'start_code_review',
+        args: { repository: 'lab/paper', thread_id: 'note-a' },
+        conversationId: 'note-a',
+        signal,
+        userId: mockUser.id,
+      });
+      expect(getConnection).not.toHaveBeenCalled();
+    });
+
     it('counts dispatched errors and timeouts against the stored server but excludes a stop', async () => {
       const manager = new MCPManager();
       const connection = createConnection();

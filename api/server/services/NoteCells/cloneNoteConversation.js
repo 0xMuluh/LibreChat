@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 const { logger, sharedFileIds } = require('@librechat/data-schemas');
-const { cellRefsFilter, collectCellRefs, emitNoteEvent } = require('@librechat/api');
+const {
+  copyReviews,
+  renameReviews,
+  emitNoteEvent,
+  cellRefsFilter,
+  collectCellRefs,
+} = require('@librechat/api');
 const models = require('./models');
 const { copyNoteFiles, noteDataFileOwner } = require('./engineClient');
 const { getFiles } = require('~/models');
@@ -146,8 +152,13 @@ async function cloneProjectDirectory(
   }
 }
 
-async function updateClonedMessageNoteReferences({ targetConversationId, cellIdMap, execIdMap }) {
-  if (cellIdMap.size === 0 && execIdMap.size === 0) {
+async function updateClonedMessageNoteReferences({
+  targetConversationId,
+  cellIdMap = new Map(),
+  execIdMap = new Map(),
+  reviewIdMap,
+}) {
+  if (cellIdMap.size === 0 && execIdMap.size === 0 && reviewIdMap.size === 0) {
     return;
   }
   const Message = mongoose.models.Message;
@@ -216,6 +227,15 @@ async function updateClonedMessageNoteReferences({ targetConversationId, cellIdM
       }
     }
 
+    if (reviewIdMap.size > 0) {
+      const cloned = { text, content };
+      const renamed = renameReviews(cloned, reviewIdMap);
+      if (renamed !== cloned) {
+        ({ text, content } = renamed);
+        updated = true;
+      }
+    }
+
     if (updated) {
       await Message.updateOne(
         { _id: msg._id },
@@ -226,11 +246,12 @@ async function updateClonedMessageNoteReferences({ targetConversationId, cellIdM
 }
 
 /**
- * Clones NoteCells, revisions, executions, artifacts, events, and project workspace directory
- * from a source conversation to a target conversation. With `includeData: false` the workspace
- * copy leaves out the uploaded files and the saved R session, and the runs keep no figures or
- * tables. With `messages`, the copied ones as read from the source, only the cells they show are
- * cloned, and a note that holds more than they show is copied without the rest (`pathsToCopy`).
+ * Clones NoteCells, revisions, executions, artifacts, events, code reviews, and project workspace
+ * directory from a source conversation to a target conversation. With `includeData: false` the
+ * workspace copy leaves out the uploaded files and the saved R session, and the runs keep no
+ * figures or tables. With `messages`, the copied ones as read from the source, only the cells and
+ * reviews they show are cloned, and a note that holds more than they show is copied without the
+ * rest (`pathsToCopy`).
  */
 async function cloneNoteConversation({
   sourceConversationId,
@@ -262,9 +283,10 @@ async function cloneNoteConversation({
   const shared = sourceUserId !== targetUserId;
 
   try {
-    const scope = messages
+    const refs = messages && collectCellRefs(messages);
+    const scope = refs
       ? cellRefsFilter({
-          ...collectCellRefs(messages),
+          ...refs,
           messageIds: messages.map((message) => message.messageId),
         })
       : {};
@@ -283,12 +305,23 @@ async function cloneNoteConversation({
       cells,
       runs,
     };
+    const reviewIdMap = await copyReviews(models, {
+      sourceConversationId,
+      sourceUserId,
+      targetConversationId,
+      targetUserId,
+      reviewIds: refs?.reviewIds,
+    }).catch((err) => {
+      logger.error('[cloneNoteConversation] Error copying code reviews:', err);
+      return new Map();
+    });
     if (!cells || cells.length === 0) {
       await cloneProjectDirectory(sourceConversationId, targetConversationId, {
         includeData,
         shared,
         part,
       });
+      await updateClonedMessageNoteReferences({ targetConversationId, reviewIdMap });
       forked();
       return;
     }
@@ -416,11 +449,12 @@ async function cloneNoteConversation({
       part,
     });
 
-    // 7. Update cellId / executionId metadata in cloned messages
+    // 7. Update cellId / executionId / reviewId metadata in cloned messages
     await updateClonedMessageNoteReferences({
       targetConversationId,
       cellIdMap,
       execIdMap,
+      reviewIdMap,
     });
 
     logger.info(

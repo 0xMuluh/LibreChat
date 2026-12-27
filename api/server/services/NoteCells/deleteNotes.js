@@ -5,14 +5,17 @@ const {
   NoteCellExecution,
   NoteExecutionArtifact,
   NoteExecutionEvent,
+  NoteReview,
+  NoteReviewComment,
 } = require('./models');
 const { deleteNoteFolder, deleteUserReportFolders } = require('./engineClient');
 
 /**
  * Delete what notes keep beyond their conversations and messages: each cell with its code
- * revisions, runs, run events and outputs, and the note's folder on the engine (code,
- * results, figures, uploaded files and saved R session). Folders go first, so an engine
- * that cannot be reached leaves the records that name them for a second attempt.
+ * revisions, runs, run events and outputs, each code review with its comments, and the note's
+ * folder on the engine (code, results, figures, uploaded files and saved R session). Folders go
+ * before the cells, so an engine that cannot be reached leaves the records that name them for a
+ * second attempt. Reviews have nothing on the engine and do not wait for it.
  *
  * @param {string} userId
  * @param {string[]} conversationIds the deleted notes
@@ -22,6 +25,7 @@ async function deleteNoteData(userId, conversationIds, { everyNote = false } = {
   const scope = everyNote
     ? { user: userId }
     : { user: userId, conversationId: { $in: conversationIds } };
+  await Promise.all([NoteReviewComment.deleteMany(scope), NoteReview.deleteMany(scope)]);
   const notes = new Set(conversationIds);
   for (const id of await NoteCell.distinct('conversationId', scope)) {
     notes.add(id);

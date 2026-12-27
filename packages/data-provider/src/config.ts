@@ -6676,6 +6676,22 @@ export const notesConfigSchema = z
      *  cannot be read, or that has no note, is refused. The notes server, `notethreads`, is
      *  always bound this way and need not be listed. */
     boundServers: z.array(z.string().min(1)).default([]),
+    /** Code reviews: the agent reads the scripts of a public GitHub repository into the note and
+     *  comments on their lines. The totals keep a review below the size of one database record. */
+    reviews: z
+      .object({
+        /** Whether a new review may be started; saved ones stay open either way. */
+        enabled: z.boolean().default(true),
+        maxFiles: z.number().int().min(1).max(500).default(60),
+        maxFileBytes: z.number().int().min(1).max(5_000_000).default(300_000),
+        maxTotalBytes: z.number().int().min(1).max(8_000_000).default(2_000_000),
+        /** Comments one review holds, removed ones included. */
+        maxComments: z.number().int().min(1).max(1000).default(200),
+        /** Characters of code and file names one answer to the agent holds. */
+        answerChars: z.number().int().min(1000).max(400_000).default(60_000),
+      })
+      .strict()
+      .prefault({}),
   })
   .strict()
   .prefault({});

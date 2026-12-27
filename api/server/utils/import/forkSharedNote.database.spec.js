@@ -378,6 +378,68 @@ describe('forking a shared note copies only what the share shows', () => {
     );
   });
 
+  it('copies the shown code reviews without marks, and names the copy in the messages', async () => {
+    const review = (user = owner) =>
+      models.NoteReview.create({
+        conversationId,
+        user,
+        repository: 'lab/paper',
+        url: 'https://github.com/lab/paper',
+        ref: 'HEAD',
+        commit: 'a'.repeat(40),
+        files: [{ path: 'a.R', language: 'r', content: 'x <- 1\n', lines: 1 }],
+      });
+    const [shown, hidden] = [await review(), await review()];
+    const comment = (fields) => ({
+      reviewId: shown._id,
+      conversationId,
+      user: owner,
+      author: 'agent',
+      type: 'gap',
+      title: 'T',
+      why: 'W',
+      ...fields,
+    });
+    await models.NoteReviewComment.create([
+      comment({ mark: 'right', markedAt: new Date() }),
+      comment({ removed: true }),
+      comment({ reviewId: hidden._id }),
+    ]);
+    // A note without cells, whose shared answer only started a review.
+    await models.NoteCell.deleteMany({});
+    await mongoose.models.Message.updateOne(
+      { messageId: 'a1' },
+      {
+        content: [
+          {
+            type: 'tool_call',
+            tool_call: {
+              id: 'call_review',
+              name: 'add_review_comments_mcp_notethreads',
+              args: `{"review_id":"${shown._id}"}`,
+              output: `<!-- noteReview reviewId=${shown._id} added=1 refused=0 -->`,
+            },
+          },
+        ],
+      },
+    );
+
+    const result = await forkSharedConversation({ shareId: 'share-files', requestUserId: viewer });
+    const target = result.conversation.conversationId;
+
+    const copies = await models.NoteReview.find({ conversationId: target }).lean();
+    expect(copies).toMatchObject([{ user: viewer, files: [{ content: 'x <- 1\n' }] }]);
+    const comments = await models.NoteReviewComment.find({ conversationId: target }).lean();
+    expect(comments).toMatchObject([{ user: viewer, mark: null, markedAt: null }]);
+    expect(String(comments[0].reviewId)).toBe(String(copies[0]._id));
+    const answer = await mongoose.models.Message.findOne({
+      conversationId: target,
+      isCreatedByUser: false,
+    }).lean();
+    expect(JSON.stringify(answer.content)).toContain(`reviewId=${copies[0]._id}`);
+    expect(JSON.stringify(answer.content)).not.toContain(String(shown._id));
+  });
+
   it('copies the cells and runs of a note shared with a project', async () => {
     const projectId = String(id());
     const chatId = String(id());

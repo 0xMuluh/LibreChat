@@ -3,7 +3,8 @@ import { ContentTypes, ToolCallTypes, stripOpaqueReasoning } from 'librechat-dat
 import type { StoredContentPart, TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { NoteCell } from '~/data-provider/Notes/notesCellsApi';
 import type { LocalizeFunction } from '~/common';
-import { cellNow, findCell, parseRCellToolCall } from './formatQuarto';
+import { cellNow, findCell, formatReviewStart, parseRCellToolCall } from './formatQuarto';
+import { withoutReviewHeader } from '~/components/Notes/Review/text';
 
 export type ExportFormat = 'text' | 'md';
 export type MessageContentExport = [] | [sender: string, text: string];
@@ -150,7 +151,7 @@ export function formatMessageContent({
   }
 
   if (content.type === ContentTypes.TEXT) {
-    const text = getTextValue(content.text);
+    const text = withoutReviewHeader(getTextValue(content.text));
     if (text.trim().length === 0) {
       return [];
     }
@@ -167,7 +168,7 @@ export function formatMessageContent({
   }
 
   if (content.type === ContentTypes.TEXT_DELTA) {
-    const text = getTextValue(content.text_delta ?? content.text);
+    const text = withoutReviewHeader(getTextValue(content.text_delta ?? content.text));
     if (text.trim().length === 0) {
       return [];
     }
@@ -188,9 +189,14 @@ export function formatMessageContent({
     if (toolCall.type === ToolCallTypes.FILE_SEARCH) {
       return [localize(exportLabelKeys.fileSearch), stringify(toolCall)];
     }
+    // The output of a started review is the text of a whole repository.
+    const review = formatReviewStart(content as TMessageContentParts);
+    if (review) {
+      return [localize(exportLabelKeys.tool), review];
+    }
     return [
       localize(exportLabelKeys.tool),
-      stringify(toolCall) + getEditedCode(content, cells, localize),
+      withoutReviewHeader(stringify(toolCall)) + getEditedCode(content, cells, localize),
     ];
   }
 
@@ -261,7 +267,7 @@ export function formatMessageText({
   };
 
   if (!message.content) {
-    return formatText(message.sender || '', message.text || '');
+    return formatText(message.sender || '', withoutReviewHeader(message.text || ''));
   }
 
   return message.content

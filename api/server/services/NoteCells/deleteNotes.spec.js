@@ -13,6 +13,8 @@ const {
   NoteCellExecution,
   NoteExecutionArtifact,
   NoteExecutionEvent,
+  NoteReview,
+  NoteReviewComment,
 } = require('./models');
 const { deleteNoteData, deleteAccountNoteData } = require('./deleteNotes');
 
@@ -41,7 +43,7 @@ beforeEach(async () => {
   );
 });
 
-/** One run of one cell, with an output and an event. */
+/** One run of one cell, with an output and an event, and one code review with a comment. */
 async function noteWithACell(user, conversationId) {
   const cell = await NoteCell.create({ user, conversationId });
   const revision = await NoteCellRevision.create({
@@ -71,6 +73,23 @@ async function noteWithACell(user, conversationId) {
     sequence: 1,
     eventType: 'finished',
   });
+  const review = await NoteReview.create({
+    conversationId,
+    user,
+    repository: 'lab/paper',
+    url: 'https://github.com/lab/paper',
+    ref: 'HEAD',
+    commit: 'a'.repeat(40),
+  });
+  await NoteReviewComment.create({
+    reviewId: review._id,
+    conversationId,
+    user,
+    author: 'agent',
+    type: 'gap',
+    title: 'T',
+    why: 'W',
+  });
 }
 
 async function counts() {
@@ -80,12 +99,14 @@ async function counts() {
     NoteCellExecution,
     NoteExecutionArtifact,
     NoteExecutionEvent,
+    NoteReview,
+    NoteReviewComment,
   ];
   return Promise.all(models.map((model) => model.countDocuments()));
 }
 
 describe('deleteNoteData', () => {
-  it('removes the deleted notes’ cells, runs, outputs and folders, and nothing else', async () => {
+  it('removes the deleted notes’ cells, runs, outputs, code reviews and folders, and nothing else', async () => {
     await noteWithACell('alice', 'note-a');
     await noteWithACell('alice', 'note-b');
     await noteWithACell('bob', 'note-c');
@@ -96,7 +117,8 @@ describe('deleteNoteData', () => {
       'note-a',
       'note-never-ran',
     ]);
-    expect(await counts()).toEqual([2, 2, 2, 2, 2]);
+    expect(await counts()).toEqual([2, 2, 2, 2, 2, 2, 2]);
+    expect(await NoteReview.exists({ conversationId: 'note-a' })).toBeNull();
     expect(await NoteCell.exists({ conversationId: 'note-a' })).toBeNull();
     expect(await NoteCell.exists({ conversationId: 'note-b' })).not.toBeNull();
   });
@@ -108,16 +130,16 @@ describe('deleteNoteData', () => {
     await deleteNoteData('alice', ['note-a', 'note-b']);
 
     expect(deleteNoteFolder).not.toHaveBeenCalled();
-    expect(await counts()).toEqual([1, 1, 1, 1, 1]);
+    expect(await counts()).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
-  it('keeps the records when the engine cannot delete a folder, for a second attempt', async () => {
+  it('keeps the records of cells, not the reviews, when the engine cannot delete a folder', async () => {
     await noteWithACell('alice', 'note-a');
     deleteNoteFolder.mockRejectedValueOnce(new Error('engine down'));
 
     await expect(deleteNoteData('alice', ['note-a'])).rejects.toThrow('engine down');
 
-    expect(await counts()).toEqual([1, 1, 1, 1, 1]);
+    expect(await counts()).toEqual([1, 1, 1, 1, 1, 0, 0]);
   });
 });
 
@@ -137,7 +159,7 @@ describe('deleteAccountNoteData', () => {
       'note-uploads-only',
     ]);
     expect(deleteUserReportFolders).toHaveBeenCalledWith('alice');
-    expect(await counts()).toEqual([1, 1, 1, 1, 1]);
+    expect(await counts()).toEqual([1, 1, 1, 1, 1, 1, 1]);
     expect(await NoteCell.exists({ user: 'alice' })).toBeNull();
   });
 });

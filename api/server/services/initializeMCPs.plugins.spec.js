@@ -56,7 +56,11 @@ jest.mock('./Config/mcp', () => ({
   updateMCPServerTools: jest.fn(),
 }));
 
-jest.mock('./NoteCells/service', () => ({ runAgentCell: jest.fn(), readAgentCell: jest.fn() }));
+jest.mock('./NoteCells/service', () => ({
+  runAgentCell: jest.fn(),
+  readAgentCell: jest.fn(),
+  answerReviewTool: jest.fn(),
+}));
 
 jest.mock('./MCPAuthorizationFenceRetry', () => ({
   startMCPAuthorizationFenceRetryWorker: jest.fn(),

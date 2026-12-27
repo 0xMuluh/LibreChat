@@ -8,10 +8,10 @@ import {
   groupSequentialToolCalls,
 } from '../groups';
 
-const toolCall = (id: string): TMessageContentParts =>
+const toolCall = (id: string, name = 'web_search'): TMessageContentParts =>
   ({
     type: ContentTypes.TOOL_CALL,
-    [ContentTypes.TOOL_CALL]: { id, name: 'web_search', args: '{}', output: 'ok' },
+    [ContentTypes.TOOL_CALL]: { id, name, args: '{}', output: 'ok' },
   }) as unknown as TMessageContentParts;
 
 const think = (text: string): TMessageContentParts =>
@@ -385,4 +385,20 @@ describe('tool group identity', () => {
       [6, 1],
     ]);
   });
+});
+
+describe('groupSequentialToolCalls with the cards of a note', () => {
+  it.each(['execute_r_cell', 'start_code_review', 'add_review_comments'])(
+    'keeps %s out of a tool group',
+    (name) => {
+      const grouped = groupSequentialToolCalls(
+        withIndex([think('reading'), toolCall('t1', `${name}_mcp_notethreads`), toolCall('t2')]),
+      );
+
+      expect(grouped).toContainEqual({
+        type: 'single',
+        part: expect.objectContaining({ idx: 1 }),
+      });
+    },
+  );
 });

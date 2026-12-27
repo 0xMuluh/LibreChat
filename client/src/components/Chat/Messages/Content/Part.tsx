@@ -5,6 +5,8 @@ import { Part as ChatPart, extendPartRenderers, partRenderers } from '@librechat
 import type { StoredContentPart, TAttachment } from 'librechat-data-provider';
 import type { PartRenderers, ToolRenderer } from '@librechat/chat/components';
 import { NoteToolCall, isNoteToolCall } from '~/components/Notes/ToolCall';
+import { ReviewToolCall } from '~/components/Notes/Review/ToolCard';
+import { isReviewToolCall } from '~/components/Notes/Review/text';
 /** Registers the key dialog and recovery actions an error part draws through the host. */
 import '~/components/Messages/Content/Error/register';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -21,36 +23,49 @@ setAppApprovalHooks({
 
 const packageRenderers = partRenderers();
 
-/**
- * OmicsBase: an agent's R cell draws as a note cell. In flight follows the generic card's rule
- * (`resolveToolCallPhase`), read from the reported progress.
- */
+/** In flight follows the generic card's rule (`resolveToolCallPhase`), read from the progress. */
+const isRunning = ({ toolCall, isSubmitting }: Parameters<ToolRenderer>[0]): boolean =>
+  toolCall.runStepStatus == null &&
+  !isError(toolCall.output ?? '') &&
+  isSubmitting &&
+  (toolCall.progress ?? 0.1) < 1;
+
+/** OmicsBase: an agent's R cell draws as a note cell. */
 const renderNoteCell: ToolRenderer = (props) => {
-  const { toolCall, toolCallId, isSubmitting } = props;
-  const output = toolCall.output ?? '';
-  const running =
-    toolCall.runStepStatus == null &&
-    !isError(output) &&
-    isSubmitting &&
-    (toolCall.progress ?? 0.1) < 1;
+  const { toolCall, toolCallId } = props;
   return (
     <NoteToolCall
       name={toolCall.name || ''}
       args={toolCall.args ?? ''}
-      output={output}
-      running={running}
+      output={toolCall.output ?? ''}
+      running={isRunning(props)}
       toolCallId={toolCallId}
       fallback={packageRenderers.defaultTool(props)}
     />
   );
 };
 
+/** OmicsBase: a code review the agent starts or comments on draws as a card that opens it. */
+const renderReview: ToolRenderer = (props) => (
+  <ReviewToolCall
+    name={props.toolCall.name ?? ''}
+    args={props.toolCall.args}
+    output={props.toolCall.output}
+    running={isRunning(props)}
+    fallback={packageRenderers.defaultTool(props)}
+  />
+);
+
 /** The chat package's renderers: this app draws every part with them, the tools of a ClickHouse
- *  server with the package's card for them, and OmicsBase's note cells. */
+ *  server with the package's card for them, and OmicsBase's note cells and code reviews. */
 export const renderers: PartRenderers = extendPartRenderers({
   matchToolInfo: clickHouseToolInfo(),
-  matchTool: (toolCall) =>
-    isNoteToolCall(toolCall.name ?? '') ? renderNoteCell : packageRenderers.matchTool?.(toolCall),
+  matchTool: (toolCall) => {
+    if (isNoteToolCall(toolCall.name ?? '')) {
+      return renderNoteCell;
+    }
+    return isReviewToolCall(toolCall.name) ? renderReview : packageRenderers.matchTool?.(toolCall);
+  },
 });
 
 type PartProps = {

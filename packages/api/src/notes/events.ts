@@ -1,9 +1,8 @@
-import { NoteError } from './errors';
-import { toId } from './serialization';
 import type { NoteModels, Identifier } from './serviceTypes';
-import type { Status } from './contracts';
-
 import type { Event, EventPayload } from './contracts';
+import type { Status } from './contracts';
+import { toId } from './serialization';
+import { NoteError } from './errors';
 export interface EventStore {
   appendEvent(
     executionId: Identifier,
@@ -22,7 +21,9 @@ export interface EventStore {
     (Omit<Event, 'executionId' | 'conversationId'> & { id: string; executionId: string })[]
   >;
 }
-export function createEventStore(models: NoteModels): EventStore {
+export function createEventStore(
+  models: Pick<NoteModels, 'NoteExecutionEvent' | 'NoteCellExecution'>,
+): EventStore {
   const { NoteExecutionEvent, NoteCellExecution } = models;
   async function appendEvent(
     executionId: Identifier,

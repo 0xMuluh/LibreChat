@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
 import { EModelEndpoint } from 'librechat-data-provider';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useRecoilValue, useSetRecoilState, useResetRecoilState } from 'recoil';
 import {
   sideChatAtom,
@@ -25,6 +25,7 @@ import {
   showExhibitVersionAtom,
 } from '~/components/Exhibit/state';
 import useArtifactsRegistryLifetime from '~/hooks/Artifacts/useArtifactsRegistryLifetime';
+import { ReviewSlotContext, openReviewAtom } from '~/components/Notes/Review/state';
 import { useSessionSubagentSelection } from '~/components/Chat/Session/foreground';
 import { MessageSurfaceContext } from '~/components/Chat/Messages/ui/surface';
 import useArtifactsLiveReply from '~/hooks/Artifacts/useArtifactsLiveReply';
@@ -49,6 +50,7 @@ import store from '~/store';
 
 const Artifacts = lazyWithRecovery(() => import('~/components/Artifacts/Artifacts'));
 const ExhibitPanel = lazyWithRecovery(() => import('~/components/Exhibit/Panel'));
+const ReviewPanel = lazyWithRecovery(() => import('~/components/Notes/Review/Panel'));
 const ExhibitDraft = lazyWithRecovery(() => import('~/components/Exhibit/Draft'));
 /** The panel draws message rows, so the app's message hosts load with it. */
 const SubagentThreadPanel = lazyWithRecovery(() =>
@@ -127,6 +129,8 @@ export default function Presentation({
   const openExhibit = useSetAtom(openExhibitAtom);
   const closeExhibit = useCallback(() => openExhibit(null), [openExhibit]);
   const showExhibitVersion = useSetAtom(showExhibitVersionAtom);
+  const [review, setReview] = useAtom(openReviewAtom);
+  const closeReview = useCallback(() => setReview(null), [setReview]);
   const hasAgent = conversationEndpoint === EModelEndpoint.agents && conversationAgentId != null;
   const stage = useStageText(0);
   const isSheet = useScaledMaxWidth(ARTIFACTS_SHEET_MAX_WIDTH);
@@ -161,12 +165,15 @@ export default function Presentation({
       setSelectedSubagent((current) => (current?.durable == null ? null : current));
       /** A side chat sits beside the conversation it was opened from, and leaves with it. */
       setSideChat(null);
+      /** A review belongs to its note; a new note gets its id while the first reply is written. */
+      setReview((current) => (current?.conversationId === next ? current : null));
     }
-  }, [conversationId, setSelectedSubagent, setSideChat]);
+  }, [conversationId, setSelectedSubagent, setSideChat, setReview]);
 
   useEffect(() => () => setSideChat(null), [setSideChat]);
   /** Stays from one conversation to the next, and leaves with the chat: it names what a person sees. */
   useEffect(() => closeExhibit, [closeExhibit]);
+  useEffect(() => closeReview, [closeReview]);
 
   /**
    * One panel at a time: a child's activity opened after the side chat takes its place, and
@@ -178,8 +185,9 @@ export default function Presentation({
       withdrawSideChatRequest(null);
       setSideChat(null);
       closeExhibit();
+      closeReview();
     }
-  }, [selectedSubagent, setSideChat, closeExhibit, withdrawSideChatRequest]);
+  }, [selectedSubagent, setSideChat, closeExhibit, closeReview, withdrawSideChatRequest]);
 
   const { data: startupConfig, isSuccess: hasStartupConfig } = useGetStartupConfig();
 
@@ -218,11 +226,19 @@ export default function Presentation({
     }
     setSelectedSubagent(null);
     closeExhibit();
+    closeReview();
     if (!undocked.current) {
       resetCurrentArtifactId();
       setArtifactsVisible(false);
     }
-  }, [sideChatId, setSelectedSubagent, closeExhibit, resetCurrentArtifactId, setArtifactsVisible]);
+  }, [
+    sideChatId,
+    closeReview,
+    closeExhibit,
+    setSelectedSubagent,
+    setArtifactsVisible,
+    resetCurrentArtifactId,
+  ]);
 
   /** The same for an artifact of the library. Keyed on which one: another version asks nothing. */
   const exhibitId = exhibit?.artifactId;
@@ -233,12 +249,38 @@ export default function Presentation({
     setSelectedSubagent(null);
     withdrawSideChatRequest(null);
     setSideChat(null);
+    closeReview();
     if (!undocked.current) {
       resetCurrentArtifactId();
       setArtifactsVisible(false);
     }
   }, [
     exhibitId,
+    closeReview,
+    setSideChat,
+    setSelectedSubagent,
+    setArtifactsVisible,
+    resetCurrentArtifactId,
+    withdrawSideChatRequest,
+  ]);
+
+  /** And for a code review of the note. */
+  const reviewId = review?.reviewId;
+  useEffect(() => {
+    if (reviewId == null) {
+      return;
+    }
+    setSelectedSubagent(null);
+    withdrawSideChatRequest(null);
+    setSideChat(null);
+    closeExhibit();
+    if (!undocked.current) {
+      resetCurrentArtifactId();
+      setArtifactsVisible(false);
+    }
+  }, [
+    reviewId,
+    closeExhibit,
     setSideChat,
     setSelectedSubagent,
     setArtifactsVisible,
@@ -283,8 +325,16 @@ export default function Presentation({
       withdrawSideChatRequest(null);
       setSideChat(null);
       closeExhibit();
+      closeReview();
     }
-  }, [artifactShown, currentArtifactId, setSideChat, closeExhibit, withdrawSideChatRequest]);
+  }, [
+    closeReview,
+    closeExhibit,
+    setSideChat,
+    artifactShown,
+    currentArtifactId,
+    withdrawSideChatRequest,
+  ]);
 
   const subagentElement = useMemo(() => {
     if (
@@ -369,10 +419,29 @@ export default function Presentation({
     );
   }, [draft, exhibit, showExhibitVersion, closeExhibit, hasAgent, askAgent, startupConfig]);
 
+  const reviewElement = useMemo(
+    () =>
+      review && (
+        <Suspense fallback={null}>
+          <ReviewPanel
+            key={review.reviewId}
+            {...review}
+            live={isSubmitting}
+            onClose={closeReview}
+          />
+        </Suspense>
+      ),
+    [review, isSubmitting, closeReview],
+  );
+
   /* Undocked, the pane renders into its own window: the side panel gives its
    * width back to the conversation instead of holding an empty column. */
   const panelElement =
-    exhibitElement ?? (isUndocked ? null : artifactsElement) ?? subagentElement ?? sideChatElement;
+    reviewElement ??
+    exhibitElement ??
+    (isUndocked ? null : artifactsElement) ??
+    subagentElement ??
+    sideChatElement;
 
   return (
     <DragDropWrapper className="bg-presentation relative flex w-full grow overflow-hidden">
@@ -395,19 +464,21 @@ export default function Presentation({
                 opens. */}
             <SessionRailLayout>
               <ExhibitSlotContext.Provider value>
-                <SidePanelGroup panel={panelElement}>
-                  {/* A size container: the composer caps its width against this column
+                <ReviewSlotContext.Provider value>
+                  <SidePanelGroup panel={panelElement}>
+                    {/* A size container: the composer caps its width against this column
                     (`cqw`), so it keeps clear of the edges when the sidebar or a side panel
                     narrows the column, which a viewport unit cannot see. */}
-                  <main
-                    className="@container relative z-[1] flex h-full flex-col overflow-y-auto"
-                    role="main"
-                  >
-                    <MessageSurfaceContext.Provider value="bg-surface-canvas">
-                      {children}
-                    </MessageSurfaceContext.Provider>
-                  </main>
-                </SidePanelGroup>
+                    <main
+                      className="@container relative z-[1] flex h-full flex-col overflow-y-auto"
+                      role="main"
+                    >
+                      <MessageSurfaceContext.Provider value="bg-surface-canvas">
+                        {children}
+                      </MessageSurfaceContext.Provider>
+                    </main>
+                  </SidePanelGroup>
+                </ReviewSlotContext.Provider>
               </ExhibitSlotContext.Provider>
             </SessionRailLayout>
           </ParentSubagentsProvider>

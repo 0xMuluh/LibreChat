@@ -6,11 +6,14 @@ import { isFileSnapshotKillSwitchActive } from '~/shared-links/config';
 import { cellRefsFilter, collectCellRefs } from './shareScope';
 import { createExecutionStore } from './executions';
 import { serializeArtifact } from './serialization';
+import { createAgentReviewer } from './reviewTools';
 import { createAgentCellReader } from './readCell';
 import { createExecutionWorker } from './worker';
 import { createEngineRunner } from './runner';
+import { createReviewStore } from './review';
 import { createEventStore } from './events';
 import { createCellStore } from './cells';
+import { reviewLimits } from './mcp';
 import { NoteError } from './errors';
 
 /**
@@ -24,10 +27,13 @@ export function isNewNoteId(id: string): boolean {
 export type NoteService = ReturnType<typeof createCellStore> &
   ReturnType<typeof createExecutionStore> &
   ReturnType<typeof createEventStore> &
-  ReturnType<typeof createExecutionWorker> & {
+  ReturnType<typeof createExecutionWorker> &
+  ReturnType<typeof createReviewStore> & {
     agentLifecycle: ReturnType<typeof createNoteAgentLifecycle>;
     runAgentCell: ReturnType<typeof createAgentCellRunner>;
     readAgentCell: ReturnType<typeof createAgentCellReader>;
+    /** Answers the agent's code review tools. */
+    answerReviewTool: ReturnType<typeof createAgentReviewer>;
     assertConversationAccess(
       conversationId: string,
       userId?: string,
@@ -48,9 +54,13 @@ export interface NoteArtifactFile {
   bytes: number | null;
 }
 
-/** What a share opens: the cells its messages reference, and their files if it includes them. */
+/**
+ * What a share opens: the cells and code reviews its messages reference, and the cells' files if
+ * it includes them.
+ */
 export interface NoteShareScope {
   cellIds: Set<string>;
+  reviewIds: Set<string>;
   includeFiles: boolean;
 }
 
@@ -119,13 +129,19 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     throw new NoteError('Conversation not found', 404);
   }
 
-  /** Whose note it is; one whose first reply is still being written is known by its cells. */
+  /** Whose note it is; one whose first reply is still being written is known by what is in it. */
   async function resolveUserForConversation(conversationId: string) {
     const Conversation = deps.getConversationModel();
-    const note =
-      (await Conversation?.findOne({ conversationId }).select('user').lean()) ??
-      (await deps.models.NoteCell.findOne({ conversationId }).select('user').lean());
-    return note?.user ? String(note.user) : null;
+    const conversation = await Conversation?.findOne({ conversationId }).select('user').lean();
+    if (conversation) {
+      return conversation.user ? String(conversation.user) : null;
+    }
+    const [cell, review] = await Promise.all([
+      deps.models.NoteCell.findOne({ conversationId }).select('user').lean(),
+      deps.models.NoteReview.findOne({ conversationId }).select('user').lean(),
+    ]);
+    const user = cell?.user ?? review?.user;
+    return user ? String(user) : null;
   }
 
   async function assertOwnOrNewNote(conversationId: string, userId: string) {
@@ -181,24 +197,30 @@ export function createNoteService(deps: NoteDependencies): NoteService {
     return { stream, contentType, bytes: contentLength == null ? null : Number(contentLength) };
   }
 
-  /** One read of the share's messages and one of its cells, per request. */
+  /** One read of the share's messages and one of its cells and reviews, per request. */
   async function getShareScope(shareId: string): Promise<NoteShareScope | null> {
     const source = await deps.getSharedLinkSource?.(shareId);
     if (!source) {
       return null;
     }
-    const filter = source.user ? cellRefsFilter(collectCellRefs(source.messages)) : null;
-    const cells = filter
-      ? await deps.models.NoteCell.find({
-          conversationId: source.conversationId,
-          user: source.user,
-          ...filter,
-        })
-          .select('_id')
-          .lean()
-      : [];
+    const note = { conversationId: source.conversationId, user: source.user };
+    const refs = source.user ? collectCellRefs(source.messages) : null;
+    const filter = refs && cellRefsFilter(refs);
+    const [cells, reviews] = await Promise.all([
+      filter
+        ? deps.models.NoteCell.find({ ...note, ...filter })
+            .select('_id')
+            .lean()
+        : [],
+      refs?.reviewIds?.length
+        ? deps.models.NoteReview.find({ ...note, _id: { $in: refs.reviewIds } })
+            .select('_id')
+            .lean()
+        : [],
+    ]);
     return {
       cellIds: new Set(cells.map((cell) => String(cell._id))),
+      reviewIds: new Set(reviews.map((review) => String(review._id))),
       includeFiles: source.snapshotFiles !== false && !isFileSnapshotKillSwitchActive(),
     };
   }
@@ -233,6 +255,14 @@ export function createNoteService(deps: NoteDependencies): NoteService {
       checkWrite: deps.checkWrite,
     }),
     readAgentCell: createAgentCellReader(deps.models),
+    ...createReviewStore(deps.models, reviewLimits),
+    answerReviewTool: createAgentReviewer({
+      models: deps.models,
+      limits: reviewLimits,
+      resolveUser: resolveUserForConversation,
+      checkWrite: deps.checkWrite,
+      fetchGitHub: deps.fetchGitHub,
+    }),
     assertConversationAccess,
     resolveUserForConversation,
     assertOwnOrNewNote,

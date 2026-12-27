@@ -54,6 +54,26 @@ test('collects the cells a subagent ran, also one that another subagent started'
   ]);
 });
 
+test('collects a code review from the first line of a tool output only', () => {
+  const marker = (id: string) => `<!-- noteReview reviewId=${id} added=1 refused=0 -->`;
+  const call = (output: string, more = {}) => ({
+    type: 'tool_call',
+    tool_call: { id: 'c', output, ...more },
+  });
+  const { reviewIds } = collectCellRefs([
+    { text: marker(cellC), content: [{ type: 'text', text: marker(cellC) }] },
+    {
+      content: [
+        // The code a review shows can hold such a line itself.
+        call(`${marker(cellA)}\n1| ${marker(cellC)}`),
+        call(`1| x\n${marker(cellC)}`),
+        call('', { subagent_content: [call(marker(cellB))] }),
+      ],
+    },
+  ]);
+  expect(reviewIds).toEqual([cellA, cellB]);
+});
+
 test('a query for no references is null, so nothing is matched', () => {
   expect(cellRefsFilter(collectCellRefs([{ text: 'plain' }]))).toBeNull();
   expect(cellRefsFilter({ cellIds: [cellA], blockKeys: [] })).toEqual({

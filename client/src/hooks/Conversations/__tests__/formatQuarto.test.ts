@@ -389,4 +389,36 @@ describe('formatQuarto', () => {
       expect(quarto([refused], [])).not.toContain('blocked()');
     });
   });
+
+  it('names the repository of a code review, without its files or the line for the app', () => {
+    const commit = 'abcdef0123456789abcdef0123456789abcdef01';
+    const call = (name: string, output: string) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: { id: name, name, args: '{"repository":"owner/paper"}', output },
+      }) as unknown as TMessageContentParts;
+    const text = synthesizeThreadToQuarto({
+      messages: [
+        {
+          sender: 'Assistant',
+          content: [
+            call(
+              'start_code_review_mcp_notethreads',
+              `<!-- noteReview reviewId=r1 -->\n[review_id: "r1"]\n\nRepository: owner/paper (https://github.com/owner/paper)\n\nCommit: ${commit} (HEAD)\n\n1| secret <- 1`,
+            ),
+            call('add_review_comments', '<!-- noteReview reviewId=r1 added=1 refused=0 -->'),
+            call('start_code_review', 'The code review tool did nothing: not found, or private.'),
+            {
+              type: ContentTypes.TEXT,
+              text: '<!-- noteReview reviewId=r1 -->\nI reviewed it.',
+            } as unknown as TMessageContentParts,
+          ],
+        },
+      ],
+      includeOptions: false,
+    });
+    expect(text).toBe(
+      `Code review of [owner/paper](https://github.com/owner/paper/tree/${commit}) at commit abcdef0.\n\nI reviewed it.\n`,
+    );
+  });
 });
