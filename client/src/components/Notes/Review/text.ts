@@ -140,16 +140,6 @@ export function linesLabel(
     : localize('com_ui_note_review_lines', { 0: from, 1: to });
 }
 
-/** The commented lines of a file. */
-export function codeAt(file: ReviewFile | undefined, from: number | null, to: number | null) {
-  return file && from != null
-    ? file.content
-        .split('\n')
-        .slice(from - 1, to ?? from)
-        .join('\n')
-    : '';
-}
-
 /** The code of a markdown text, blocks and spans, as start and end offsets. */
 function codeIn(node: Nodes): Array<[start: number, end: number]> {
   if (node.type === 'code' || node.type === 'inlineCode') {

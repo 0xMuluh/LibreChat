@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import copy from 'copy-to-clipboard';
 import { useSetAtom } from 'jotai';
+import copy from 'copy-to-clipboard';
 import { MessageSquarePlus } from 'lucide-react';
 import { CopyButton } from '@librechat/chat/components';
 import { Button, Spinner, fieldControl, useToastContext } from '@librechat/client';
@@ -112,6 +112,11 @@ function Place({
     [here],
   );
 
+  /** A form that was just asked for takes the focus, and with it the view. */
+  const [start] = useState(() =>
+    draft?.focus || marked.length === 0 ? null : Math.min(...marked.map(({ from }) => from)),
+  );
+
   const card = (comment: ReviewComment) => (
     <Comment
       key={comment.id}
@@ -190,6 +195,7 @@ function Place({
       {file ? (
         <Script
           file={file}
+          start={start}
           marked={marked}
           onSelect={setSelected}
           boxes={[...boxes].sort(([a], [b]) => a - b).map(([line, content]) => ({ line, content }))}

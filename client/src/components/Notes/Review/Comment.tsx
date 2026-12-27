@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
 import { useSetAtom } from 'jotai';
+import { Pencil, Trash2 } from 'lucide-react';
 import { Button, useToastContext } from '@librechat/client';
 import type { MutableRefObject } from 'react';
 import type {
@@ -12,8 +12,8 @@ import type {
   ReviewCommentContent,
 } from '~/data-provider/Notes/reviewsApi';
 import type { NextFocus } from './state';
-import { MARK_LABELS, TYPE_LABELS, codeAt, linesLabel, safeLink } from './text';
 import { useChangeReviewComment } from '~/data-provider/Notes/reviewsApi';
+import { MARK_LABELS, TYPE_LABELS, linesLabel, safeLink } from './text';
 import { draftKey, setDraftAtom, useDraft } from './state';
 import Prose, { SafeLink } from './Prose';
 import { failureText } from './failure';
@@ -37,23 +37,6 @@ function changed(comment: ReviewComment, content: ReviewCommentContent): ReviewC
       ([name, value]) => comment[name as keyof ReviewCommentContent] !== value,
     ),
   ) as ReviewCommentChange;
-}
-
-function Code({ label, code, tone }: { label: string; code: string; tone: string }) {
-  return (
-    <div>
-      <div className="text-text-secondary mb-0.5 text-xs">{label}</div>
-      <pre
-        dir="ltr"
-        className={cn(
-          'max-h-72 overflow-auto rounded p-2 font-mono text-xs break-words whitespace-pre-wrap',
-          tone,
-        )}
-      >
-        {code}
-      </pre>
-    </div>
-  );
 }
 
 /** One comment of a review: what it says, a person's mark on it, and the ways to change it. */
@@ -140,7 +123,6 @@ const Comment = memo(function Comment({
   }
 
   const lines = linesLabel(localize, comment.fromLine, comment.toLine);
-  const old = comment.replacement == null ? '' : codeAt(file, comment.fromLine, comment.toLine);
 
   return (
     <article
@@ -160,19 +142,16 @@ const Comment = memo(function Comment({
       </h4>
       <Prose text={comment.why} />
       {comment.replacement != null && (
-        <div className="space-y-2">
-          {old && (
-            <Code
-              label={localize('com_ui_note_review_now')}
-              code={old}
-              tone="bg-status-error-subtle"
-            />
-          )}
-          <Code
-            label={localize('com_ui_note_review_suggested')}
-            code={comment.replacement}
-            tone="bg-status-success-subtle"
-          />
+        <div>
+          <div className="text-text-secondary mb-0.5 text-xs">
+            {localize('com_ui_note_review_suggested')}
+          </div>
+          <pre
+            dir="ltr"
+            className="bg-status-success-subtle max-h-72 overflow-auto rounded p-2 font-mono text-xs break-words whitespace-pre-wrap"
+          >
+            {comment.replacement}
+          </pre>
         </div>
       )}
       {safeLink(comment.link) && (
