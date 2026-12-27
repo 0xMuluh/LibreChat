@@ -62,7 +62,7 @@ import { resetCodeApprovalPreferenceAtom } from './Agents/codeApprovalPreference
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { buildSignedOutRedirectUrl } from '~/utils/signedOutRedirect';
 import { isPublicRoute, appBasePath } from '~/Providers/themeCache';
-import { dropUnsentAtom } from '~/components/Exhibit/unsent';
+import { resetDraftsAtom } from '~/store/drafts';
 import { mcpPinnedAtom } from '~/store/mcp';
 import Retry from '~/components/Auth/Retry';
 import useLocalize from './useLocalize';
@@ -75,8 +75,8 @@ if (import.meta.hot) {
   import.meta.hot.data.__AuthContext = AuthContext;
 }
 
-/** What is not saved or sent of an artifact is for the person who made it. */
-const dropDrafts = (): void => getDefaultStore().set(dropUnsentAtom);
+/** What is not saved or sent of an artifact or image edit is for the person who made it. */
+const dropDrafts = (): void => getDefaultStore().set(resetDraftsAtom);
 const retryPendingLogout = (): void => retryLogout((signal) => dataService.logout({ signal }));
 /** The share page recovers a 401 without a bearer; a pending logout must stop that refresh. */
 request.setLogoutPendingCheck(isLogoutPending);

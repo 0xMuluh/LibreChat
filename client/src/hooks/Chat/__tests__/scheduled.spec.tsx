@@ -14,6 +14,7 @@ import {
 } from '~/data-provider/SSE/queries';
 import useScheduledAnswer, { READ_RETRY_LIMIT, READ_RETRY_MS } from '../scheduled';
 import { useGetMessagesByConvoId } from '~/data-provider/Messages/queries';
+import { announceScheduleChange } from '~/data-provider/Schedules/tabs';
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -35,6 +36,28 @@ jest.mock('~/data-provider', () => ({
 
 const CHAT = 'chat-1';
 const MINUTE = 60_000;
+
+/** jsdom has none. As in a browser, a message reaches every channel but the one that sent it. */
+class TabChannel {
+  static open = new Set<TabChannel>();
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor() {
+    TabChannel.open.add(this);
+  }
+
+  postMessage(data: unknown) {
+    TabChannel.open.forEach((channel) => {
+      if (channel !== this) {
+        channel.onmessage?.({ data });
+      }
+    });
+  }
+
+  close() {
+    TabChannel.open.delete(this);
+  }
+}
 
 const message = (messageId: string): TMessage => ({
   messageId,
@@ -104,8 +127,12 @@ async function open(id = CHAT, submitting = false) {
   };
 }
 
-/** One jump, for a stretch in which nothing should happen. */
-const skip = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+/** One jump, for a stretch in which nothing should happen. `act` lets promises settle after it;
+ *  the async advance would wait for a real timer each time, which takes 15 ms on Windows. */
+const skip = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
 /** In steps, so that the page renders in between as it does in a browser. */
 async function pass(ms: number) {
   for (let left = ms; left > 0; left -= 1_000) {
@@ -119,7 +146,12 @@ const at = (ms: number) => new Date(Date.now() + ms).toISOString();
 const asked = () => jobs.mock.calls.flatMap(([params]) => (params ? [params.scheduled] : []));
 const texts = () => screen.getAllByRole('listitem').map((item) => item.textContent);
 
+/** What a mutation in another tab of this browser does: that tab holds none of this one's data. */
+const elsewhere = (chat: string) =>
+  act(async () => announceScheduleChange(new QueryClient(), [chat]));
+
 beforeEach(() => {
+  Object.defineProperty(window, 'BroadcastChannel', { value: TabChannel, configurable: true });
   jest.useFakeTimers();
   resetActiveJobsGrace();
   stored = [message('question')];
@@ -136,6 +168,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  TabChannel.open.clear();
   clients.splice(0).forEach((client) => client.clear());
   focusManager.setFocused(undefined);
   jest.restoreAllMocks();
@@ -186,6 +219,34 @@ it('asks nothing between loading and the planned time, and nothing at all withou
   await open();
   await skip(24 * 60 * MINUTE);
   expect(jobs).toHaveBeenCalledTimes(2);
+});
+
+it('shows the answer of a schedule another tab made after the chat was opened', async () => {
+  await open();
+  scheduled = { nextRunAt: at(2 * MINUTE) };
+  await elsewhere(CHAT);
+  await pass(2 * MINUTE);
+
+  stored = [...stored, message('answer')];
+  scheduled = { nextRunAt: at(60 * MINUTE) };
+  await pass(ACTIVE_JOBS_POLL_MS);
+  expect(texts()).toEqual(['question', 'answer']);
+});
+
+it('shows a run started in another tab that was over before this one asked', async () => {
+  await open();
+  stored = [...stored, message('answer')];
+  await elsewhere(CHAT);
+  await pass(0);
+  expect(texts()).toEqual(['question', 'answer']);
+});
+
+it("leaves a chat alone when another chat's schedule changed", async () => {
+  await open();
+  stored = [...stored, message('answer')];
+  await elsewhere('chat-2');
+  await pass(ACTIVE_JOBS_POLL_MS);
+  expect(texts()).toEqual(['question']);
 });
 
 it('waits for a time further away than one timer reaches', async () => {

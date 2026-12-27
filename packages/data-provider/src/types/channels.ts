@@ -226,6 +226,8 @@ export interface SlackWorkspaceStatus {
 export interface SlackWorkspaceDetail {
   configured: boolean;
   canManage: boolean;
+  /** Whether this person may change who manages the bot; an older server does not say. */
+  canShare?: boolean;
   workspace: SlackWorkspace;
   /** Whether a gateway checked in recently; only present for a configured deployment. */
   gatewaySeen?: boolean;
@@ -335,8 +337,13 @@ export interface SharedSlackSignedRequest {
   addressCheck: boolean;
 }
 
-/** `appId` is absent when two saved apps hold the same secret, so neither can be told apart. */
-export type SharedSlackSigner = { signed: false } | { signed: true; appId?: string };
+/**
+ * `appId` is absent when two saved apps hold the same secret, so neither can be told apart. `held`
+ * answers a gateway that asked: an app is being created, so answer its address check unchecked.
+ */
+export type SharedSlackSigner =
+  | { signed: false; held?: boolean }
+  | { signed: true; appId?: string };
 
 export type SharedSlackRoute =
   | { kind: 'bound'; tenantId: string; workspaceId: string; channelId: string }

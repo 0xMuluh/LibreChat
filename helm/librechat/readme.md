@@ -32,6 +32,8 @@ The chart does not detect this case at render time (it cannot tell a fresh insta
 
 The ingress is enabled by default. Set `ingress.tls` (a `secretName` and `hosts`) for any non-local install; `helm install` prints a warning for every ingress host that no `ingress.tls` entry covers. When exposing LibreChat through a `LoadBalancer` Service instead (`service.type: LoadBalancer`), set `service.loadBalancerClass` to target a specific load balancer controller (for example, `tailscale` or `io.cilium/l2-announcer`); the field is omitted unless `service.type` is `LoadBalancer` and `service.loadBalancerClass` is non-empty.
 
+Behind an ingress, set `librechat.configEnv.TRUST_PROXY` to the number of proxies in front of LibreChat, as a string (`"1"` for the ingress controller alone). The chart does not set it, and without it LibreChat trusts no proxy: all users share one address for login and message limits, and OpenID sign-in can fail. `helm install` prints a note while the ingress is enabled and neither `librechat.configEnv` nor `global.librechat.env` sets it.
+
 ## Setup
 
 1. Generate Variables
@@ -206,6 +208,14 @@ Setup:
              webUrl: http://<release>-librechat:3080
              tokenFile: /etc/librechat/agent-host/token
    ```
+
+   With `librechat.existingConfigYaml`, put the block into that ConfigMap before the upgrade that sets `agentHost.enabled`. The web process builds what the run process needs in the database, and only when it starts with the block. The chart does not see changes to your own ConfigMap, so after each one restart both, without waiting for one before the other:
+
+   ```
+   kubectl rollout restart deployment/<release>-librechat deployment/<release>-librechat-agent-host
+   ```
+
+   Otherwise the run process never gets ready, and `helm upgrade --wait` ends with a timeout.
 
 **Files.** Object storage is the better choice: keep files in S3, Azure or Firebase and set `agentHost.sharedImageVolume=false`. With local file storage both processes have to see the same files, so the chart asks for two shared volumes:
 

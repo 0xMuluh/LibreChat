@@ -79,6 +79,17 @@ import type {
   TInsightsConversationsResponse,
 } from './types/insights';
 import type {
+  UsageComparison,
+  ToolFixes,
+  ToolResultsPage,
+  ToolResultsParams,
+  UsageSection,
+  UsagePeriod,
+  UsageDetail,
+  UsagePage,
+  UsageKind,
+} from './types/usage';
+import type {
   ChannelIdentityClient,
   ChannelIdentityResult,
   PersonalChannelLink,
@@ -92,16 +103,6 @@ import type {
   ChannelLinksSummary,
   ChannelLinkRevoked,
 } from './types/providerLinks';
-import type {
-  UsageComparison,
-  ToolResultsPage,
-  ToolResultsParams,
-  UsageSection,
-  UsagePeriod,
-  UsageDetail,
-  UsagePage,
-  UsageKind,
-} from './types/usage';
 import type {
   ResponseReviewView,
   ResponseCancelReceipt,
@@ -365,6 +366,11 @@ export function configureSlackApp(input: ConfigureSlackApp): Promise<SlackAppReg
   return request.put(`${endpoints.slackWorkspaces()}/apps`, input).catch(channelCredentialFailure);
 }
 
+/** Tells LibreChat that a Slack app is being created, so that it answers Slack's address check. */
+export function openSlackSetup(): Promise<void> {
+  return request.post(`${endpoints.slackWorkspaces()}/apps/setup`);
+}
+
 export function removeSlackApp(appId: string, revision: string): Promise<void> {
   return request.post(`${endpoints.slackWorkspaces()}/apps/${encodeURIComponent(appId)}/remove`, {
     revision,
@@ -610,6 +616,10 @@ export function getUsageSections(period: UsagePeriod): Promise<UsageSection[]> {
 
 export function getToolResults(params: ToolResultsParams): Promise<ToolResultsPage> {
   return request.get(`${endpoints.usage()}/tools${insightsQuery(params)}`);
+}
+
+export function getToolFixes(period: UsagePeriod): Promise<ToolFixes> {
+  return request.get(`${endpoints.usage()}/fixes${insightsQuery(period)}`);
 }
 
 export function getInsights(params: TInsightsParams = {}): Promise<TInsightsResponse> {
@@ -1184,6 +1194,9 @@ async function changeFileTrash(path: string, fileIds: string[]): Promise<f.FileT
         const response: f.FileTrashResult = await request.post(path, { fileIds: batch });
         result.changed.push(...response.changed);
         result.failed.push(...response.failed);
+        if (response.lockedFiles) {
+          result.lockedFiles = [...(result.lockedFiles ?? []), ...response.lockedFiles];
+        }
       } catch {
         result.failed.push(...batch);
       }

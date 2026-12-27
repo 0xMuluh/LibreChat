@@ -258,6 +258,9 @@ module.exports = {
       });
       return markConvoUnreadHandler;
     }),
+    deleteAllOwnerConversations: jest.requireActual(
+      '../../../../packages/api/src/conversations/deleteAll.ts',
+    ).deleteAllOwnerConversations,
     deleteConvoSharedLinksWithCleanup: jest.fn(),
     deleteAllSharedLinksWithCleanup: jest.fn(),
     deleteAgentCheckpoints,
