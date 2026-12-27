@@ -17,6 +17,9 @@ export interface Lines {
 const isSearch = ({ key, ctrlKey, metaKey }: KeyboardEvent) =>
   key === 'F3' || ((ctrlKey || metaKey) && /^[fg]$/i.test(key));
 
+/** Lines of code left above the one a script opens at. */
+const LINES_ABOVE = 2;
+
 /** Monaco takes a class name without a slash only, so these are whole roles. */
 const TONES: Record<ReviewCommentType, string> = {
   fix: 'bg-status-error-subtle',
@@ -39,11 +42,14 @@ function themeOf(isDark: boolean, highContrast: boolean): string {
  */
 export default function Script({
   file,
+  start,
   marked,
   boxes,
   onSelect,
 }: {
   file: ReviewFile;
+  /** The line to open at; the top when null. */
+  start: number | null;
   /** The commented lines. */
   marked: Array<Lines & { type: ReviewCommentType }>;
   /** What to show under a line, by its number; 0 is above the first. */
@@ -106,6 +112,19 @@ export default function Script({
     );
     return () => lines.clear();
   }, [code, marked]);
+
+  /** Once the gaps of the comments are in place and the editor is as high as its text. */
+  useEffect(() => {
+    if (!code || start == null) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (scroller.current) {
+        scroller.current.scrollTop = code.getTopForLineNumber(Math.max(1, start - LINES_ABOVE));
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [code, start]);
 
   const mount = (mounted: editor.IStandaloneCodeEditor) => {
     const fit = () => {

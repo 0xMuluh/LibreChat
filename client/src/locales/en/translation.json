@@ -4036,7 +4036,6 @@
   "com_ui_note_review_needs_link": "The link must be an https address.",
   "com_ui_note_review_needs_text": "Write a title and why.",
   "com_ui_note_review_none": "No comments on the whole repository.",
-  "com_ui_note_review_now": "Now",
   "com_ui_note_review_open": "Open review",
   "com_ui_note_review_progress": "{{0}} of {{1}} comments marked",
   "com_ui_note_review_reading": "Reading the scripts…",

@@ -202,9 +202,25 @@ describe('the code review panel', () => {
     expect(within(article).getByText('Fix')).toBeInTheDocument();
     expect(within(article).getByText('Lines 2–3')).toBeInTheDocument();
     expect(within(article).getByText('b <- 20')).toBeInTheDocument();
+    // The lines themselves are highlighted above it.
+    expect(within(article).queryByText(/b <- 2\b(?!0)/)).not.toBeInTheDocument();
     expect(article.closest('[data-line]')).toHaveStyle({ top: '54px' });
     expect([...mockZones.values()]).toEqual([expect.objectContaining({ afterLineNumber: 3 })]);
     expect(mockDecorations[0].range).toMatchObject({ startLineNumber: 2, endLineNumber: 3 });
+  });
+
+  it('opens a script at its first comment', async () => {
+    const content = Array.from({ length: 60 }, (_, line) => `x${line}`).join('\n');
+    data.review.files[1] = { ...data.review.files[1], content, lines: 60 };
+    data.comments = [
+      comment({ id: 'c3', fromLine: 50, toLine: 50, title: 'Later' }),
+      comment({ fromLine: 40, toLine: 41 }),
+      comment({ id: 'c4', fromLine: 5, toLine: 5, title: 'Gone', removed: true }),
+    ];
+    renderPanel();
+    const article = await card('Zeros in the table');
+    const scroller = article.closest('.overflow-y-auto');
+    await waitFor(() => expect(scroller?.scrollTop).toBe(37 * 18));
   });
 
   it('shows a comment without HTML and links to https addresses only', async () => {

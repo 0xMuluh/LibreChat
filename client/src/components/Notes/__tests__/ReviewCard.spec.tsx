@@ -8,6 +8,7 @@ import { ReviewToolCall } from '../Review/ToolCard';
 
 let mockShare = {};
 let mockConversationId = 'note-1';
+const mockPart = React.createContext({ messageId: 'm1', partIndex: 0 });
 
 jest.mock('~/hooks', () => {
   const en: Record<string, string> = jest.requireActual('~/locales/en/translation.json');
@@ -21,7 +22,10 @@ jest.mock('~/hooks', () => {
 });
 jest.mock('~/Providers', () => ({
   useShareContext: () => mockShare,
-  useMessageContext: () => ({ conversationId: mockConversationId }),
+  useMessageContext: () => ({
+    conversationId: mockConversationId,
+    ...jest.requireActual<typeof import('react')>('react').useContext(mockPart),
+  }),
 }));
 
 const generic = 'generic card';
@@ -114,6 +118,81 @@ describe('ReviewToolCall', () => {
     mockConversationId = 'new';
     renderCard({ output: header });
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  describe('with several calls on one review', () => {
+    const add = (count: number) => `<!-- noteReview reviewId=r1 added=${count} refused=0 -->`;
+    type Call = { name: string; output?: string; messageId?: string };
+
+    /** The calls of a reply in their order; the store stays when they are drawn again. */
+    const reply = (calls: Call[]) => (
+      <QueryClientProvider client={client}>
+        <Provider store={store}>
+          <ReviewSlotContext.Provider value={true}>
+            {calls.map(({ name, output, messageId = 'm1' }, partIndex) => (
+              <mockPart.Provider key={partIndex} value={{ messageId, partIndex }}>
+                <ReviewToolCall
+                  name={name}
+                  args={args}
+                  output={output}
+                  running={output === undefined}
+                  fallback={<div>{generic}</div>}
+                />
+              </mockPart.Provider>
+            ))}
+          </ReviewSlotContext.Provider>
+        </Provider>
+      </QueryClientProvider>
+    );
+    let client: QueryClient;
+    let store: ReturnType<typeof createStore>;
+    beforeEach(() => {
+      client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      store = createStore();
+    });
+
+    it('shows one card in a reply, which says when comments are being added', async () => {
+      const start = { name: 'start_code_review', output: header };
+      const { rerender } = render(reply([start, { name: 'add_review_comments' }]));
+      expect(screen.getAllByTestId('note-review-card')).toHaveLength(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Adding comments…');
+
+      rerender(
+        reply([
+          start,
+          { name: 'add_review_comments', output: add(2) },
+          { name: 'add_review_comments', output: add(3) },
+        ]),
+      );
+      expect(await screen.findByText('5 comments')).toBeInTheDocument();
+      expect(screen.getAllByTestId('note-review-card')).toHaveLength(1);
+    });
+
+    it('counts all comments a later reply added in its one card', () => {
+      render(
+        reply([
+          { name: 'start_code_review', output: header, messageId: 'm0' },
+          { name: 'add_review_comments', output: add(2) },
+          { name: 'add_review_comments', output: add(1) },
+        ]),
+      );
+      expect(screen.getAllByTestId('note-review-card')).toHaveLength(2);
+      expect(screen.getByText('3 comments added')).toBeInTheDocument();
+    });
+
+    it('keeps a card for each review, and a call that failed', () => {
+      const other = '<!-- noteReview reviewId=r2 -->';
+      render(
+        reply([
+          { name: 'start_code_review', output: header },
+          { name: 'start_code_review', output: other },
+          { name: 'start_code_review' },
+          { name: 'add_review_comments', output: 'The code review tool did nothing: full.' },
+        ]),
+      );
+      expect(screen.getAllByTestId('note-review-card')).toHaveLength(3);
+      expect(screen.getByText(generic)).toBeInTheDocument();
+    });
   });
 
   it('leaves a call that did nothing to the generic card', () => {

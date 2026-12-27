@@ -1,5 +1,5 @@
-import { createContext, useMemo } from 'react';
-import { atom, useAtomValue } from 'jotai';
+import { createContext, useId, useLayoutEffect, useMemo } from 'react';
+import { atom, useAtomValue, useSetAtom } from 'jotai';
 import type { ReviewCommentType } from '~/data-provider/Notes/reviewsApi';
 
 /** The code review in the side panel. */
@@ -12,6 +12,51 @@ export const openReviewAtom = atom<OpenReview | null>(null);
 
 /** Whether the page around has a side panel for a review, as a note and a shared note do. */
 export const ReviewSlotContext = createContext(false);
+
+/** A call of one reply that starts a review or adds comments to it. */
+interface ReviewCall {
+  messageId: string;
+  /** Its place in the reply. */
+  index: number;
+  /** Null until the call has answered. */
+  reviewId: string | null;
+  added: number;
+  /** It is still adding comments. */
+  adding: boolean;
+}
+
+const reviewCallsAtom = atom<Readonly<Record<string, ReviewCall>>>({});
+const setReviewCallAtom = atom(null, (_get, set, id: string, call: ReviewCall | null) =>
+  set(reviewCallsAtom, ({ [id]: _old, ...others }) => (call ? { ...others, [id]: call } : others)),
+);
+
+/**
+ * A reply shows one card for a review, whatever the number of calls: the card of the first one,
+ * which speaks for those after it. A call still adding comments belongs to the review before it.
+ */
+export function useReviewCalls({ messageId, index, reviewId, added, adding }: ReviewCall) {
+  const id = useId();
+  const setCall = useSetAtom(setReviewCallAtom);
+  useLayoutEffect(() => {
+    setCall(id, { messageId, index, reviewId, added, adding });
+  }, [setCall, id, messageId, index, reviewId, added, adding]);
+  useLayoutEffect(() => () => setCall(id, null), [setCall, id]);
+
+  const calls = Object.values(useAtomValue(reviewCallsAtom)).filter(
+    (call) => call.messageId === messageId,
+  );
+  const later = calls.filter(
+    (call) => call.index > index && (call.adding || (call.reviewId && call.reviewId === reviewId)),
+  );
+  return {
+    isFirst: !calls.some(
+      (call) =>
+        call.index < index && call.reviewId !== null && (adding || call.reviewId === reviewId),
+    ),
+    isAdding: later.some((call) => call.adding),
+    added: later.reduce((sum, call) => sum + call.added, added),
+  };
+}
 
 /** A comment being written, as its fields hold it. */
 export interface Draft {

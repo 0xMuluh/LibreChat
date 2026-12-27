@@ -1,6 +1,5 @@
 import type { NoteReview, ReviewComment } from '~/data-provider/Notes/reviewsApi';
 import {
-  codeAt,
   fileUrl,
   progress,
   safeLink,
@@ -149,9 +148,7 @@ describe('comments', () => {
     ).toEqual({ total: 2, marked: 1 });
   });
 
-  it('take their code from the file', () => {
-    expect(codeAt(review.files[0], 2, 3)).toBe('b <- 2\nc <- 3');
-    expect(codeAt(review.files[0], null, null)).toBe('');
+  it('know the language of a script by its name', () => {
     expect(languagesOf('workflow/Snakefile')[0]).toBe('python');
     expect(languagesOf('paper.qmd')).toEqual(['markdown', 'r']);
     expect(languagesOf('notes.xyz')).toEqual(['plaintext', '']);
