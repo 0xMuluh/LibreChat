@@ -1,0 +1,36 @@
+# Builds the image of this branch as a file to try on a test server. Pushes nothing to a registry.
+name: Upstream test image
+
+on:
+  push:
+    branches:
+      - ci/upstream-image-2
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: omicsbase-librechat:upstream-try
+          outputs: type=docker,dest=/tmp/upstream-try.tar
+          cache-from: type=gha
+      - run: gzip -1 /tmp/upstream-try.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-try-image
+          path: /tmp/upstream-try.tar.gz
+          retention-days: 3
+          compression-level: 0
