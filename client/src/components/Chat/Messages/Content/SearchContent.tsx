@@ -10,6 +10,7 @@ import { cn, mapAttachments, buildAttachmentsByName, buildFilesByName } from '~/
 import { ErrorSourceProvider } from '~/components/Messages/Content/Error/source';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { ErrorMessage, UnfinishedMessage } from './MessageContent';
+import { isReviewToolCall } from '~/components/Notes/Review/text';
 import { MediaContext, SearchContext } from '~/Providers';
 import MarkdownLite from './MarkdownLite';
 import { AgentUpdate } from './Parts';
@@ -74,6 +75,9 @@ const SearchContent = ({
                   part.type === ContentTypes.TOOL_CALL
                     ? ((part.tool_call as Agents.ToolCall | undefined)?.id ?? '')
                     : '';
+                const isReviewCall =
+                  part.type === ContentTypes.TOOL_CALL &&
+                  isReviewToolCall((part.tool_call as Agents.ToolCall | undefined)?.name);
                 const partAttachments = attachmentMap[toolCallId];
                 const resumesAfterSteer =
                   authorHeader != null &&
@@ -96,9 +100,10 @@ const SearchContent = ({
                 );
                 /** An error part resolves the agent a handoff made active from its own position,
                  *  which it reads from the message context. `index` is that position in
-                 *  `message.content`; `idx` only counts what is shown. */
+                 *  `message.content`; `idx` only counts what is shown. The calls of a code review
+                 *  need it too, to share one card. */
                 const rendered: ReactElement =
-                  part.type === ContentTypes.ERROR ? (
+                  part.type === ContentTypes.ERROR || isReviewCall ? (
                     <MessagePartIndex key={`display-${messageId}-${idx}`} index={index}>
                       {partElement}
                     </MessagePartIndex>

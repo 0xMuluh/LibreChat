@@ -18,6 +18,7 @@ import type { JotaiStore } from 'test/harness';
 import type { Artifact } from '~/common';
 import { prepareUndockedDocument } from '~/components/Artifacts/undockedWindow';
 import { undockedArtifacts } from '~/components/Artifacts/state';
+import { openReviewAtom } from '~/components/Notes/Review/state';
 import { SubagentIndexHostProvider } from 'test/streamHost';
 import { exhibitAtom } from '~/components/Exhibit/state';
 import { sessionRailDocked } from './Session/state';
@@ -47,6 +48,8 @@ const mockOpenExhibitLabel = 'Open Library Artifact';
 const mockVersionBeforeLabel = 'Show the version before';
 const mockCloseExhibitLabel = 'Close';
 const mockAskAgentLabel = 'Ask the agent';
+const mockOpenReviewLabel = 'Open Review';
+const mockCloseReviewLabel = 'Close Review';
 let mockSideChatProps: {
   chat: SideChat;
   onClose: () => void;
@@ -106,6 +109,17 @@ jest.mock('~/components/Exhibit/Panel', () => ({
           {mockAskAgentLabel}
         </button>
       )}
+    </aside>
+  ),
+}));
+
+jest.mock('~/components/Notes/Review/Panel', () => ({
+  __esModule: true,
+  default: ({ reviewId, onClose }: { reviewId: string; onClose: () => void }) => (
+    <aside aria-label={`Review ${reviewId}`}>
+      <button type="button" onClick={onClose}>
+        {mockCloseReviewLabel}
+      </button>
     </aside>
   ),
 }));
@@ -267,6 +281,18 @@ const OpenExhibit = () => {
       onClick={() => open({ artifactId: 'artifact_a', version: 2, kind: 'html', title: 'Report' })}
     >
       {mockOpenExhibitLabel}
+    </button>
+  );
+};
+
+const OpenReview = () => {
+  const open = useSetAtom(openReviewAtom);
+  return (
+    <button
+      type="button"
+      onClick={() => open({ conversationId: 'parent-conversation', reviewId: 'r1' })}
+    >
+      {mockOpenReviewLabel}
     </button>
   );
 };
@@ -691,6 +717,57 @@ describe('Presentation Artifact loading', () => {
     fireEvent.click(screen.getByRole('button', { name: mockOpenSideChatLabel }));
     expect(await screen.findByText(mockSideChatLabel)).toBeInTheDocument();
     expect(screen.queryByText(mockArtifactPanelLabel)).not.toBeInTheDocument();
+  });
+
+  describe('a code review of the note', () => {
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const panel = () => screen.findByRole('complementary', { name: 'Review r1' });
+    beforeEach(() => {
+      renderPresentation(
+        <ChatSurfaceHarness>
+          <RecoilRoot>
+            <Presentation>
+              <OpenReview />
+              <OpenExhibit />
+              <OpenArtifactPanel />
+              <OpenSubagentPanel />
+              <OpenSideChat />
+              <SelectAgentConversation />
+            </Presentation>
+          </RecoilRoot>
+        </ChatSurfaceHarness>,
+      );
+    });
+
+    it.each([
+      [mockOpenArtifactLabel, mockArtifactPanelLabel],
+      [mockOpenChildLabel, mockChildPanelLabel],
+      [mockOpenSideChatLabel, mockSideChatLabel],
+      [mockOpenExhibitLabel, 'Version 2'],
+    ])('shares the one place for a panel, which the last opened has: %s', async (open, label) => {
+      press(open);
+      expect(await screen.findByText(label)).toBeInTheDocument();
+      press(mockOpenReviewLabel);
+      expect(await panel()).toBeInTheDocument();
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+
+      press(open);
+      expect(await screen.findByText(label)).toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: 'Review r1' })).not.toBeInTheDocument();
+    });
+
+    it('closes, and leaves with its note', async () => {
+      press(mockOpenReviewLabel);
+      await panel();
+      press(mockCloseReviewLabel);
+      expect(screen.queryByRole('complementary', { name: 'Review r1' })).not.toBeInTheDocument();
+
+      press(mockOpenSideChatLabel);
+      press(mockOpenReviewLabel);
+      await panel();
+      press(mockSelectAgentConversationLabel);
+      expect(screen.queryByRole('complementary', { name: 'Review r1' })).not.toBeInTheDocument();
+    });
   });
 
   describe('an artifact of the library', () => {

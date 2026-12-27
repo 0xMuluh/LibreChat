@@ -1,9 +1,13 @@
-/** The cells a set of messages points at: by cell id, or by the tool call that ran them. */
+/**
+ * The cells a set of messages points at: by cell id, or by the tool call that ran them; and the
+ * code reviews their tool calls started or commented on.
+ */
 export interface NoteCellRefs {
   cellIds: string[];
   blockKeys: string[];
   /** Messages whose code blocks the page made into cells. */
   messageIds?: string[];
+  reviewIds?: string[];
 }
 
 interface MessageLike {
@@ -14,6 +18,8 @@ interface MessageLike {
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const CELL_MARKER = /<!--\s*noteCell\s+cellId=([^\s]+)/g;
 const CELL_LABEL = /\[cell_id:\s*"([^"\\]+)"\]/g;
+/** Only the first line of an output, since the code a review quotes may hold the same text. */
+const REVIEW_MARKER = /^\s*<!-- noteReview reviewId=([0-9a-f]{24})\b/;
 const CELL_ARG = /"cell_id"\s*:\s*"([^"\\]+)"/g;
 
 function addMatches(text: unknown, pattern: RegExp, into: Set<string>) {
@@ -35,12 +41,14 @@ function partText(part: Record<string, unknown>): unknown {
 
 /**
  * Collects the note cells that messages reference: the cell ids in tool output markers
- * and `cell_id` arguments, and `tool-<toolCallId>`, the key the page shows a cell under.
+ * and `cell_id` arguments, and `tool-<toolCallId>`, the key the page shows a cell under. A
+ * code review is known by the marker its tools put first in their output.
  * The calls of a subagent are in the transcript its own call holds.
  */
 export function collectCellRefs(messages: readonly MessageLike[] | null | undefined): NoteCellRefs {
   const cellIds = new Set<string>();
   const blockKeys = new Set<string>();
+  const reviewIds = new Set<string>();
   for (const message of messages ?? []) {
     addMatches(message?.text, CELL_MARKER, cellIds);
     if (!Array.isArray(message?.content)) {
@@ -63,6 +71,10 @@ export function collectCellRefs(messages: readonly MessageLike[] | null | undefi
       }
       addMatches(toolCall.output, CELL_MARKER, cellIds);
       addMatches(toolCall.output, CELL_LABEL, cellIds);
+      const review = typeof toolCall.output === 'string' && REVIEW_MARKER.exec(toolCall.output);
+      if (review) {
+        reviewIds.add(review[1]);
+      }
       const args =
         typeof toolCall.args === 'string' ? toolCall.args : JSON.stringify(toolCall.args ?? {});
       addMatches(args, CELL_ARG, cellIds);
@@ -74,6 +86,7 @@ export function collectCellRefs(messages: readonly MessageLike[] | null | undefi
   return {
     cellIds: [...cellIds].filter((id) => OBJECT_ID.test(id)),
     blockKeys: [...blockKeys],
+    reviewIds: [...reviewIds],
   };
 }
 

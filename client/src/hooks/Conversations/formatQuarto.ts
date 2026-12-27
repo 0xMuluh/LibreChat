@@ -1,6 +1,13 @@
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { NoteCell, NoteCellExecutionStatus } from '~/data-provider/Notes/notesCellsApi';
+import {
+  commitUrl,
+  shortCommit,
+  repositoryOf,
+  parseReviewHeader,
+  withoutReviewHeader,
+} from '~/components/Notes/Review/text';
 import { parseCellMeta } from '~/components/Notes/parsing';
 
 export type TextValue = string | { value?: string | null } | null | undefined;
@@ -168,6 +175,25 @@ export function parseRCellToolCall(part: TMessageContentParts): RCellToolPayload
   return { code, cellId, blockKey, title, language, status: meta.status };
 }
 
+/** The line an exported note has for a code review: its repository, at the commit reviewed. */
+export function formatReviewStart(part: TMessageContentParts): string | null {
+  const toolCall = (part as { tool_call?: { name?: string; args?: unknown; output?: unknown } })
+    .tool_call;
+  const output = typeof toolCall?.output === 'string' ? toolCall.output : '';
+  if (!toolCall?.name?.includes('start_code_review') || !parseReviewHeader(output)) {
+    return null;
+  }
+  const repository =
+    /^Repository: ([\w.-]+\/[\w.-]+)/m.exec(output)?.[1] ?? repositoryOf(toolCall.args);
+  const commit = /^Commit: ([0-9a-f]{40})\b/m.exec(output)?.[1];
+  if (!repository) {
+    return null;
+  }
+  return commit
+    ? `Code review of [${repository}](${commitUrl({ repository, commit })}) at commit ${shortCommit(commit)}.`
+    : `Code review of ${repository}.`;
+}
+
 /**
  * Format a cell into a Quarto chunk run by its language's engine (```{r} ... ```).
  */
@@ -271,7 +297,7 @@ export function synthesizeThreadToQuarto({
           const text = getTextValue(textPart.text_delta ?? textPart.text).trim();
           if (text) {
             // Strip out raw internal noteCell HTML comments if present
-            const cleanText = text
+            const cleanText = withoutReviewHeader(text)
               .replace(/<!--\s*noteCell[\s\S]*?-->/g, '')
               .replace(/\[cell_id:\s*"[^"]*"\]/g, '')
               .trim();
@@ -297,14 +323,18 @@ export function synthesizeThreadToQuarto({
 
             sections.push(formatQuartoChunk(cell, chunkCounter++));
           }
-          // Non-R tool calls (e.g. search_bioc_books) are skipped for clean document output
+          const review = formatReviewStart(part as TMessageContentParts);
+          if (review) {
+            sections.push(review);
+          }
+          // Other tool calls (e.g. search_bioc_books) are skipped for clean document output
           return;
         }
 
         // Ignore THINK, ACTIVITY_LABEL, etc.
       });
     } else if (msg.text) {
-      const text = msg.text
+      const text = withoutReviewHeader(msg.text)
         .replace(/<!--\s*noteCell[\s\S]*?-->/g, '')
         .replace(/\[cell_id:\s*"[^"]*"\]/g, '')
         .trim();

@@ -1,10 +1,11 @@
-import { Suspense, useState, useMemo } from 'react';
-import { useAtomValue } from 'jotai';
-import { useRecoilValue } from 'recoil';
+import { Suspense, useRef, useState, useMemo, useEffect, useCallback } from 'react';
+import { useAtom, useAtomValue } from 'jotai';
+import { useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import { ResizablePanel, ResizableHandleAlt, ResizablePanelGroup } from '@librechat/client';
 import type { TMessage } from 'librechat-data-provider';
 import type { ArtifactsContextValue } from '~/Providers';
 import useArtifactsRegistryLifetime from '~/hooks/Artifacts/useArtifactsRegistryLifetime';
+import { ReviewSlotContext, openReviewAtom } from '~/components/Notes/Review/state';
 import UndockedArtifacts from '~/components/Artifacts/UndockedArtifacts';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { ArtifactsProvider, EditorProvider } from '~/Providers';
@@ -19,6 +20,8 @@ import { getLatestText } from '~/utils';
 import store from '~/store';
 
 const Artifacts = lazyWithRecovery(() => import('~/components/Artifacts/Artifacts'));
+
+const ReviewPanel = lazyWithRecovery(() => import('~/components/Notes/Review/Panel'));
 
 const DEFAULT_ARTIFACT_PANEL_SIZE = 40;
 const SHARE_ARTIFACT_PANEL_STORAGE_KEY = 'share:artifacts-panel-size';
@@ -127,7 +130,37 @@ export function ShareArtifactsContainer({
   const paneContext = shouldRenderArtifacts ? artifactsContextValue : null;
   const pane = paneContext != null ? <ShareArtifactsPanel contextValue={paneContext} /> : null;
   const overlay = paneContext != null ? <ShareArtifactsOverlay contextValue={paneContext} /> : null;
-  const showDockedPanel = pane != null && !isUndocked && !isSmallScreen;
+
+  /* A code review of the note and an artifact share the panel, and the one opened last has it. */
+  const [review, setReview] = useAtom(openReviewAtom);
+  const closeReview = useCallback(() => setReview(null), [setReview]);
+  const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
+  const setArtifactsVisible = useSetRecoilState(store.artifactsVisibility);
+  const reviewId = review?.reviewId;
+  /* Read when a review opens, not watched: an artifact docked again later is opened last. */
+  const undocked = useRef(isUndocked);
+  undocked.current = isUndocked;
+  useEffect(() => {
+    if (reviewId != null && !undocked.current) {
+      resetCurrentArtifactId();
+      setArtifactsVisible(false);
+    }
+  }, [reviewId, resetCurrentArtifactId, setArtifactsVisible]);
+  const isArtifactDocked = pane != null && !isUndocked;
+  useEffect(() => {
+    if (isArtifactDocked) {
+      closeReview();
+    }
+  }, [isArtifactDocked, currentArtifactId, closeReview]);
+  useEffect(() => closeReview, [closeReview]);
+
+  const reviewPane = review && (
+    <Suspense fallback={null}>
+      <ReviewPanel key={review.reviewId} {...review} onClose={closeReview} />
+    </Suspense>
+  );
+  const dockedPane = reviewPane ?? (isUndocked ? null : pane);
+  const showDockedPanel = dockedPane != null && !isSmallScreen;
   const direction = useDocumentDirection();
   const reversed = direction === 'rtl';
 
@@ -142,7 +175,7 @@ export function ShareArtifactsContainer({
       id="share-content"
       {...(reversed ? { dir: direction } : {})}
     >
-      {mainContent}
+      <ReviewSlotContext.Provider value>{mainContent}</ReviewSlotContext.Provider>
     </ResizablePanel>,
     /* The separator binds to its neighbours when it mounts, so it remounts with the order. */
     showDockedPanel && (
@@ -157,7 +190,7 @@ export function ShareArtifactsContainer({
         id="share-artifacts"
         {...(reversed ? { dir: direction } : {})}
       >
-        {pane}
+        {dockedPane}
       </ResizablePanel>
     ),
   ];
@@ -179,7 +212,8 @@ export function ShareArtifactsContainer({
         {reversed ? panels.reverse() : panels}
       </ResizablePanelGroup>
       {pane != null && isUndocked && <UndockedArtifacts>{pane}</UndockedArtifacts>}
-      {pane != null && !isUndocked && isSmallScreen && overlay}
+      {pane != null && !isUndocked && !reviewPane && isSmallScreen && overlay}
+      {reviewPane && isSmallScreen && <div className="fixed inset-0 z-40">{reviewPane}</div>}
     </EditorProvider>
   );
 }

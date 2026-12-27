@@ -960,10 +960,20 @@ describe('Chat Projects config', () => {
 });
 
 describe('notes config', () => {
-  it('defaults to R cells and no bound servers', () => {
+  const reviews = {
+    enabled: true,
+    maxFiles: 60,
+    maxFileBytes: 300000,
+    maxTotalBytes: 2000000,
+    maxComments: 200,
+    answerChars: 60000,
+  };
+
+  it('defaults to R cells, no bound servers and code reviews within limits', () => {
     expect(configSchema.parse({ version: '1.2.1' }).notes).toEqual({
       languages: ['r'],
       boundServers: [],
+      reviews,
     });
   });
 
@@ -972,7 +982,23 @@ describe('notes config', () => {
       version: '1.2.1',
       notes: { languages: ['r', 'python'], boundServers: ['scverse'] },
     });
-    expect(configured.notes).toEqual({ languages: ['r', 'python'], boundServers: ['scverse'] });
+    expect(configured.notes).toEqual({
+      languages: ['r', 'python'],
+      boundServers: ['scverse'],
+      reviews,
+    });
+  });
+
+  it('takes some review limits and refuses unknown or impossible ones', () => {
+    const parse = (value: Record<string, unknown>) =>
+      configSchema.safeParse({ version: '1.2.1', notes: { reviews: value } });
+    expect(parse({ enabled: false, maxFiles: 5 }).data?.notes?.reviews).toEqual({
+      ...reviews,
+      enabled: false,
+      maxFiles: 5,
+    });
+    expect(parse({ maxFile: 5 }).success).toBe(false);
+    expect(parse({ maxTotalBytes: 20_000_000 }).success).toBe(false);
   });
 
   it('refuses an empty language list and unknown keys', () => {

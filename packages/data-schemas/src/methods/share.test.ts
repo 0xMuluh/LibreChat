@@ -1742,6 +1742,63 @@ describe('Share Methods', () => {
       expect(JSON.stringify(stored?.content)).toContain('agents.internal');
     });
 
+    test('keeps of a call that added code review comments only which review it was', async () => {
+      const userId = new mongoose.Types.ObjectId().toString();
+      const conversationId = `conv_${nanoid()}`;
+      const shareId = `share_${nanoid()}`;
+      const marker = `<!-- noteReview reviewId=${'a'.repeat(24)} added=1 refused=0 -->`;
+      const review = (id: string, output: string) => ({
+        type: 'tool_call',
+        tool_call: {
+          id,
+          type: 'tool_call',
+          name: 'add_review_comments_mcp_notethreads',
+          args: JSON.stringify({ comments: [{ title: 'First wording' }] }),
+          output,
+          progress: 1,
+          approval: { description: 'First wording' },
+        },
+      });
+      const saved = review('call_review', `${marker}\n\nSaved:\n- First wording (a.R, lines 1-2)`);
+      const message = await Message.create({
+        messageId: `msg_${nanoid()}`,
+        conversationId,
+        user: userId,
+        text: '',
+        isCreatedByUser: false,
+        content: [
+          saved,
+          review('call_failed', 'Error: First wording'),
+          {
+            type: 'tool_call',
+            tool_call: { id: 'call_subagent', name: 'subagent', subagent_content: [saved] },
+          },
+        ],
+      });
+      await SharedLink.create({ shareId, conversationId, user: userId, messages: [message._id] });
+
+      const shared = await shareMethods.getSharedMessages(shareId);
+      const fork = await shareMethods.getSharedForkSnapshot(shareId);
+      for (const view of [shared, fork?.share]) {
+        const parts = view?.messages[0]?.content as Array<{ tool_call: Record<string, unknown> }>;
+        const nested = (parts[2].tool_call.subagent_content as typeof parts)[0];
+        for (const part of [parts[0], nested]) {
+          expect(part.tool_call).toEqual({
+            id: 'call_review',
+            type: 'tool_call',
+            name: 'add_review_comments_mcp_notethreads',
+            args: '{}',
+            output: marker,
+            progress: 1,
+          });
+        }
+        expect(parts[1].tool_call).toMatchObject({ args: '{}', output: '' });
+        expect(JSON.stringify(view)).not.toContain('First wording');
+      }
+      const stored = await Message.findById(message._id).lean();
+      expect(JSON.stringify(stored?.content)).toContain('First wording');
+    });
+
     describe('artifacts', () => {
       const SECRET = 'SECRET';
       const call = (name: string, output: unknown, args: unknown = { title: SECRET }) => ({

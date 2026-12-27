@@ -97,6 +97,55 @@ const noteExecutionEventSchema = new mongoose.Schema(
 
 noteExecutionEventSchema.index({ executionId: 1, sequence: 1 }, { unique: true });
 
+/** The scripts of a GitHub repository at one commit, which the agent and people comment on. */
+const noteReviewSchema = new mongoose.Schema(
+  {
+    conversationId: { type: String, required: true, index: true },
+    user: { type: String, required: true, index: true },
+    repository: { type: String, required: true },
+    url: { type: String, required: true },
+    ref: { type: String, required: true },
+    commit: { type: String, required: true },
+    files: [
+      {
+        _id: false,
+        path: { type: String, required: true },
+        language: { type: String, required: true },
+        content: { type: String, default: '' },
+        lines: { type: Number, required: true },
+      },
+    ],
+    skipped: [{ _id: false, path: { type: String }, reason: { type: String } }],
+  },
+  { timestamps: true },
+);
+
+const noteReviewCommentSchema = new mongoose.Schema(
+  {
+    reviewId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
+    conversationId: { type: String, required: true, index: true },
+    user: { type: String, required: true, index: true },
+    author: { type: String, enum: ['agent', 'person'], required: true },
+    type: { type: String, enum: ['fix', 'mia', 'check', 'gap'], required: true },
+    path: { type: String, default: null },
+    fromLine: { type: Number, default: null },
+    toLine: { type: Number, default: null },
+    quote: { type: String, default: null },
+    title: { type: String, required: true },
+    why: { type: String, required: true },
+    replacement: { type: String, default: null },
+    link: { type: String, default: null },
+    linkTitle: { type: String, default: null },
+    mark: { type: String, enum: ['right', 'wrong', 'not_worth_saying', null], default: null },
+    markedAt: { type: Date, default: null },
+    /** A removed comment stays, so it can be put back. */
+    removed: { type: Boolean, default: false },
+    /** What the agent wrote, once a person changed it. */
+    original: { type: mongoose.Schema.Types.Mixed, default: null },
+  },
+  { timestamps: true },
+);
+
 function getModel(name, schema) {
   return mongoose.models[name] || mongoose.model(name, schema);
 }
@@ -108,4 +157,6 @@ module.exports = {
   NoteCellExecution: getModel('NoteCellExecution', noteCellExecutionSchema),
   NoteExecutionArtifact: getModel('NoteExecutionArtifact', noteExecutionArtifactSchema),
   NoteExecutionEvent: getModel('NoteExecutionEvent', noteExecutionEventSchema),
+  NoteReview: getModel('NoteReview', noteReviewSchema),
+  NoteReviewComment: getModel('NoteReviewComment', noteReviewCommentSchema),
 };

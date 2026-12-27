@@ -145,3 +145,67 @@ export interface NoteEngineStartInput {
   /** Whose cell it is, for the engine's events. */
   userId: string;
 }
+
+/**
+ * `fix`: the code does something wrong. `mia`: a step the mia packages do better. `check`: a
+ * person has to look. `gap`: something the packages cannot do here.
+ */
+export type ReviewCommentType = 'fix' | 'mia' | 'check' | 'gap';
+/** What a person says of a comment. */
+export type ReviewMark = 'right' | 'wrong' | 'not_worth_saying';
+export interface ReviewFile {
+  path: string;
+  language: string;
+  /** The text with `\n` line ends, so a line has one number everywhere. */
+  content: string;
+  lines: number;
+}
+export interface SkippedFile {
+  path: string;
+  reason: string;
+}
+/** The scripts of a GitHub repository at one commit, kept with a note to be commented on. */
+export interface NoteReview {
+  conversationId: string;
+  user: string;
+  /** `owner/name`. */
+  repository: string;
+  url: string;
+  /** The branch, tag or commit asked for; `HEAD` for the default branch. */
+  ref: string;
+  commit: string;
+  files: ReviewFile[];
+  skipped: SkippedFile[];
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+/** The part of a comment a person can change. */
+export interface ReviewCommentContent {
+  type: ReviewCommentType;
+  title: string;
+  why: string;
+  /** Code that takes the place of the commented lines. */
+  replacement: string | null;
+  link: string | null;
+  linkTitle: string | null;
+  fromLine: number | null;
+  toLine: number | null;
+}
+export interface NoteReviewComment extends ReviewCommentContent {
+  reviewId: Types.ObjectId;
+  conversationId: string;
+  user: string;
+  author: 'agent' | 'person';
+  /** Null for a comment on the whole repository. */
+  path: string | null;
+  /** The text of the first commented line. */
+  quote: string | null;
+  mark: ReviewMark | null;
+  markedAt: Date | null;
+  /** A removed comment stays, so it can be put back. */
+  removed: boolean;
+  /** What the agent wrote, once a person changed it. */
+  original: ReviewCommentContent | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+}

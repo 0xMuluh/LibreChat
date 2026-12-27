@@ -674,8 +674,8 @@ function applyShareFileRoute(
   return next;
 }
 
-/** What a call to an artifact tool keeps: which call it was, how it ended and where it stands. */
-const ARTIFACT_CALL_FIELDS = [
+/** What a call that is put together anew keeps: which it was, how it ended and where it stands. */
+const PUBLIC_CALL_FIELDS = [
   'id',
   'type',
   'name',
@@ -689,7 +689,7 @@ const ARTIFACT_CALL_FIELDS = [
 
 function pickFields(source: Record<string, unknown>): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
-  for (const field of ARTIFACT_CALL_FIELDS) {
+  for (const field of PUBLIC_CALL_FIELDS) {
     if (source[field] !== undefined) {
       picked[field] = source[field];
     }
@@ -715,6 +715,27 @@ function toPublicArtifactCall(
       ? includeArtifactResult(shown)
       : lockArtifactResult(call.output);
   return { ...pickFields(part), tool_call: { ...pickFields(call), args: '{}', output } };
+}
+
+/** The first line of a code review tool's output, by which the page and copies know the review. */
+const REVIEW_MARKER = /^\s*<!-- noteReview reviewId=[0-9a-f]{24}[ \w=]*-->/;
+
+const addsReviewComments = (toolName: unknown): boolean =>
+  typeof toolName === 'string' && toolName.includes('add_review_comments');
+
+/**
+ * The call holds each code review comment as the agent first wrote it, also those the owner changed
+ * or removed. The page reads the comments from the review, so only its marker stays.
+ */
+function toPublicReviewCall(
+  part: Record<string, unknown>,
+  call: Record<string, unknown>,
+): Record<string, unknown> {
+  const marker = typeof call.output === 'string' ? REVIEW_MARKER.exec(call.output) : null;
+  return {
+    ...pickFields(part),
+    tool_call: { ...pickFields(call), args: '{}', output: marker?.[0] ?? '' },
+  };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -751,7 +772,7 @@ function shownArtifacts(messages: readonly t.IMessage[]): ArtifactVersionRef[] {
  * Calls as everyone with the link may see them. A skill call's `skillId` names a record in the
  * author's library, which a shared view never opens, so a link (and a copy continued from it)
  * carries only the output the call recorded. The step of a remote agent does not say where that
- * agent runs. For artifacts see `toPublicArtifactCall`.
+ * agent runs. For artifacts see `toPublicArtifactCall`, for code reviews `toPublicReviewCall`.
  * Subagent transcripts nest calls of their own. Returns the same array when nothing changes.
  */
 function toPublicCalls(content: unknown[], included?: ReadonlySet<string>): unknown[] {
@@ -771,6 +792,11 @@ function toPublicCalls(content: unknown[], included?: ReadonlySet<string>): unkn
     if (holdsArtifactContent(rest.name)) {
       result ??= [...content];
       result[i] = toPublicArtifactCall(part, rest, included);
+      continue;
+    }
+    if (addsReviewComments(rest.name)) {
+      result ??= [...content];
+      result[i] = toPublicReviewCall(part, rest);
       continue;
     }
     if (rest.name === A2A_STEP_TOOL) {

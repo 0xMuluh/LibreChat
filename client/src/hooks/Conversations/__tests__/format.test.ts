@@ -205,6 +205,35 @@ describe('formatMessageContent', () => {
     ).toEqual(['Assistant', 'Thinking:\nCheck assumptions']);
   });
 
+  it('names the repository of a code review, and never shows the line for the app', () => {
+    const commit = 'abcdef0123456789abcdef0123456789abcdef01';
+    const exported = (name: string, output: string) =>
+      formatMessageContent({
+        sender: 'Assistant',
+        content: {
+          type: ContentTypes.TOOL_CALL,
+          tool_call: { id: name, name, args: '{"title":"Zeros"}', output },
+        } as unknown as ExportableContentPart,
+        format: 'md',
+        localize,
+      })[1];
+    expect(
+      exported(
+        'start_code_review',
+        `<!-- noteReview reviewId=r1 -->\nRepository: owner/paper (url)\n\nCommit: ${commit} (HEAD)`,
+      ),
+    ).toBe(
+      `Code review of [owner/paper](https://github.com/owner/paper/tree/${commit}) at commit abcdef0.`,
+    );
+    const added = exported(
+      'add_review_comments',
+      '<!-- noteReview reviewId=r1 added=1 refused=0 -->\n1 comment saved',
+    );
+    expect(added).toContain('1 comment saved');
+    expect(added).toContain('Zeros');
+    expect(added).not.toContain('noteReview');
+  });
+
   it('concatenates summary chunks without inserted paragraphs', () => {
     expect(
       formatMessageContent({

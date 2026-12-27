@@ -1,8 +1,12 @@
+import { notesConfigSchema } from 'librechat-data-provider';
 import type { TNotesConfig } from 'librechat-data-provider';
 import { NoteError } from './errors';
 
 /** The MCP server that runs notes. */
 export const NOTES_MCP_SERVER = 'notethreads';
+
+/** The code review tools, which OmicsBase answers from what it keeps with the note. */
+const REVIEW_TOOLS = ['start_code_review', 'read_review_file', 'add_review_comments'];
 
 /** Tools that act on the note the request comes from. */
 const NOTE_BOUND_TOOLS = new Set([
@@ -10,15 +14,24 @@ const NOTE_BOUND_TOOLS = new Set([
   'read_cell',
   'search_bioc_books',
   'search_literature',
+  ...REVIEW_TOOLS,
 ]);
 
-const DEFAULT_NOTES_CONFIG: TNotesConfig = { languages: ['r'], boundServers: [] };
+/** Limits of a code review, `notes.reviews`. */
+export type ReviewLimits = TNotesConfig['reviews'];
+type NotesSettings = Omit<TNotesConfig, 'reviews'> & { reviews?: ReviewLimits };
+
+const DEFAULT_NOTES_CONFIG: NotesSettings = { languages: ['r'], boundServers: [] };
 
 /** `notes` from librechat.yaml; set once at startup, before the MCP servers are inspected. */
 let notesConfig = DEFAULT_NOTES_CONFIG;
 
-export function setNotesConfig(config: TNotesConfig | undefined): void {
+export function setNotesConfig(config: NotesSettings | undefined): void {
   notesConfig = config ?? DEFAULT_NOTES_CONFIG;
+}
+
+export function reviewLimits(): ReviewLimits {
+  return notesConfig.reviews ?? notesConfigSchema.parse({}).reviews;
 }
 
 /**
@@ -109,6 +122,11 @@ export function isAgentCellTool(server: string, tool: string): boolean {
 /** The cell check reads a cell of the note through OmicsBase rather than the engine. */
 export function isAgentCellReadTool(server: string, tool: string): boolean {
   return server === NOTES_MCP_SERVER && tool === 'read_cell';
+}
+
+/** A code review tool, answered by OmicsBase rather than the engine. */
+export function isAgentReviewTool(server: string, tool: string): boolean {
+  return server === NOTES_MCP_SERVER && REVIEW_TOOLS.includes(tool);
 }
 
 /**

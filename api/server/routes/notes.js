@@ -94,7 +94,7 @@ function hiddenByShare(req, cellId) {
   return req.noteShare != null && !req.noteShare.cellIds.has(String(cellId));
 }
 
-/** A share shows only the cells its messages reference, up to its target message. */
+/** A share shows only the cells and reviews its messages reference, up to its target message. */
 async function loadShareScope(req, res, next) {
   const scope = await noteCells.getShareScope(req.params.conversationId);
   if (!scope) {
@@ -422,6 +422,68 @@ authed.get(
         logger.warn(`[NoteCells] file download stopped: ${err.message}`);
       }
     });
+  }),
+);
+
+/** Code reviews. A share's viewer sees those it refers to, without marks or removed comments. */
+authed.param('reviewId', (req, res, next, reviewId) => {
+  if (req.noteShare != null && !req.noteShare.reviewIds?.has(String(reviewId).toLowerCase())) {
+    return res.status(404).json({ error: 'Review not found' });
+  }
+  return next();
+});
+
+authed.get(
+  '/reviews',
+  asyncHandler(async (req, res) => {
+    const reviews = await noteCells.listReviews(
+      req.noteConversationId,
+      req.noteUserId,
+      req.noteShare,
+    );
+    res.json({ reviews });
+  }),
+);
+
+authed.get(
+  '/reviews/:reviewId',
+  asyncHandler(async (req, res) => {
+    const review = await noteCells.getReview(
+      req.noteConversationId,
+      req.noteUserId,
+      req.params.reviewId,
+      { forViewer: req.noteIsShared },
+    );
+    res.json(review);
+  }),
+);
+
+authed.post(
+  '/reviews/:reviewId/comments',
+  guardNoteWrite('note.revise'),
+  asyncHandler(async (req, res) => {
+    const comment = await noteCells.addReviewComment(
+      req.noteConversationId,
+      req.noteUserId,
+      req.params.reviewId,
+      req.body,
+    );
+    res.status(201).json(comment);
+  }),
+);
+
+authed.patch(
+  '/reviews/:reviewId/comments/:commentId',
+  guardNoteWrite('note.revise'),
+  asyncHandler(async (req, res) => {
+    const comment = await noteCells.updateReviewComment(
+      req.noteConversationId,
+      req.noteUserId,
+      req.params.reviewId,
+      req.params.commentId,
+      req.body,
+    );
+    res.json(comment);
   }),
 );
 
