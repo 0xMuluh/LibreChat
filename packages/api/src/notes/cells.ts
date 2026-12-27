@@ -100,12 +100,14 @@ export function createCellStore(
     }
 
     if (messageId && blockKey) {
+      // An agent's cell is saved without a message id. A stopped answer does not say which cell it
+      // ran, so the cell is found by its tool call here; the one with the latest run comes first.
       const existing = await NoteCell.findOne({
         conversationId,
         user: userId,
-        messageId,
+        messageId: { $in: [messageId, null] },
         blockKey,
-      });
+      }).sort({ latestExecutionId: -1 });
       if (existing) {
         const revision = existing.latestRevisionId
           ? await NoteCellRevision.findById(existing.latestRevisionId)
