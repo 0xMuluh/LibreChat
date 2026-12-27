@@ -202,6 +202,29 @@ describe('SearchContent', () => {
     );
   });
 
+  it('shows one card for the calls of one code review', () => {
+    const id = '0123456789abcdef01234567';
+    const call = (name: string, output: string) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: { id: name, name: `${name}_mcp_notethreads`, args: '{}', progress: 1, output },
+      }) as TMessageContentParts;
+    render(
+      <RecoilRoot>
+        <SearchContent
+          message={message({
+            content: [
+              call('start_code_review', `<!-- noteReview reviewId=${id} -->`),
+              call('add_review_comments', `<!-- noteReview reviewId=${id} added=5 refused=1 -->`),
+            ],
+          })}
+        />
+      </RecoilRoot>,
+    );
+
+    expect(screen.getAllByTestId('note-review-card')).toHaveLength(1);
+  });
+
   it('publishes MediaContext filesByName for message attachments', () => {
     const deck = {
       filename: 'deck.pptx',
