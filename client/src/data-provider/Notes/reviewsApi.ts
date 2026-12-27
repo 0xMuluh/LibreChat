@@ -3,7 +3,7 @@ import { request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 
-export type ReviewCommentType = 'fix' | 'mia' | 'check' | 'gap';
+export type ReviewCommentType = 'fix' | 'mia' | 'bioc' | 'check' | 'gap';
 export type ReviewMark = 'right' | 'wrong' | 'not_worth_saying';
 
 export type ReviewFile = {

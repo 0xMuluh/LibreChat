@@ -9,7 +9,7 @@ import { TYPE_LABELS, safeLink } from './text';
 import { failureText } from './failure';
 import { useLocalize } from '~/hooks';
 
-const FILE_TYPES: ReviewCommentType[] = ['fix', 'mia', 'check', 'gap'];
+const FILE_TYPES: ReviewCommentType[] = ['fix', 'mia', 'bioc', 'check', 'gap'];
 /** What a comment without lines can be. */
 const WHOLE_TYPES: ReviewCommentType[] = ['check', 'gap'];
 

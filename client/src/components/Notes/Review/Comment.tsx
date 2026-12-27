@@ -24,6 +24,7 @@ import Form from './Form';
 const TONES: Record<ReviewCommentType, string> = {
   fix: 'bg-status-error-subtle text-status-error',
   mia: 'bg-status-info-subtle text-status-info',
+  bioc: 'bg-status-info-subtle text-status-info',
   check: 'bg-status-warning-subtle text-status-warning',
   gap: 'bg-status-neutral-subtle text-text-primary',
 };
