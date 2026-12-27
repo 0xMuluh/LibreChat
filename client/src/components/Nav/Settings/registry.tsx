@@ -25,6 +25,7 @@ import {
 import { EngineSTTSetting, EngineTTSSetting, SpeechInputPresetSetting } from './SpeechControls';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import NotificationPosition from '../SettingsTabs/General/NotificationPosition';
+import { TokenCredits, AutoRefill, AutoRefillResult } from './BillingControls';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
@@ -36,6 +37,7 @@ import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
 import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import { sessionRailAutoOpen } from '~/components/Chat/Session/state';
+import HandsFreeSwitch from '../SettingsTabs/Speech/HandsFreeSwitch';
 import Integrations from '../SettingsTabs/Integrations/Integrations';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
@@ -53,7 +55,6 @@ import { smoothStreamingAtom } from '~/store/smoothStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
-import { TokenCredits, AutoRefill } from './BillingControls';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
 import ImageResize from '../SettingsTabs/Chat/ImageResize';
@@ -638,6 +639,14 @@ export const registry: SettingEntry[] = [
     keywords: ['conversation', 'voice', 'speech', 'input', 'preset'],
     Component: SpeechInputPresetSetting,
   },
+  {
+    id: 'handsFreeConversation',
+    tab: SPEECH,
+    section: 'stt',
+    labelKey: 'com_nav_hands_free',
+    keywords: ['conversation mode', 'voice', 'microphone'],
+    Component: HandsFreeSwitch,
+  },
 
   // Speech · Text-to-speech
   {
@@ -919,6 +928,7 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_settings_label_auto_refill',
     show: (ctx) => ctx.balanceEnabled,
     Component: AutoRefill,
+    Result: AutoRefillResult,
   },
   // Account · Danger zone
   {

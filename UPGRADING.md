@@ -1,5 +1,18 @@
 # Upgrading LibreChat
 
+## Slack channels and the `users:read` scope
+
+After v0.9.0-rc1, a Slack channel with its own bot token answers only once Slack
+has confirmed which app the token belongs to, which needs the bot scope
+`users:read`. Apps set up without it are affected, such as those from a manifest
+that LibreChat generated before v0.9.0-rc1. Shared workspace apps are not.
+
+An affected channel stops answering and shows **Needs attention** in the agent's
+channel list. Add the scope in Slack, before or after the upgrade, and install
+the app again: Slack grants a new scope only then. See
+[Manage a manual connection](https://www.librechat.ai/docs/features/agent_channels/slack/manual_setup#manage-a-manual-connection).
+LibreChat keeps asking Slack, so the channel does not have to be activated again.
+
 ## Amazon DocumentDB and secondary reads
 
 As of v0.8.9, conversation saves can use transactions on DocumentDB. A missing
@@ -108,6 +121,41 @@ there. The second command refuses to run without `--writers-upgraded`, which
 confirms that no older server is left; it cannot check that itself. It records
 which tenant owns each Slack app, then removes only `slack_active_app`. Running it
 again is harmless. Do not start an older server on this database afterwards.
+
+## Shared agents with MCP servers created in the UI (agents from v0.8.9 and earlier)
+
+You need this if a shared agent uses an MCP server created in the UI. Servers from
+`librechat.yaml` keep working without it. The server logs a warning at startup
+until the migration has run, also when agents only use servers from that file.
+
+An agent now passes a server on only while its owner can use that server. To check
+this, the agent has to record exactly which server it means and not only its name.
+Agents saved by earlier versions hold only the name. The migration looks up the
+server, checks the owner's access and adds the record, called a grant.
+
+Without a grant, LibreChat cannot tell that the owner may share the server, so it
+does not pass it on. People who reach such a server only through a shared agent,
+admins included, cannot use it until you run this migration. An agent with no
+other MCP tools stops with "configured to use MCP tools, but none are available".
+Saving the agent again does not fix it.
+
+Upgrade every server first, then back up the database. The servers can keep
+running. From the project root (`/app` in the Docker image), with the
+deployment's `MONGO_URI`:
+
+```sh
+npm run migrate:agent-mcp-grants:dry-run
+npm run migrate:agent-mcp-grants
+```
+
+The dry run changes nothing. It shows how many agents get a grant and how many
+are left with a server their owner cannot use, with up to 20 agent ids for each
+(add `-- --max-ids=200` for more). For the agents that are left, give the owner
+access to the server and run the migration again. Running it again is harmless.
+
+The script does not read `librechat.yaml`. It lists agents that name a server it
+cannot find separately: a server defined in that file needs nothing, and a deleted
+one stays unavailable.
 
 ## Tenant index migration (v0.8.7 and earlier databases)
 

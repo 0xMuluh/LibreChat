@@ -93,6 +93,16 @@ import type {
   ChannelLinkRevoked,
 } from './types/providerLinks';
 import type {
+  UsageComparison,
+  ToolResultsPage,
+  ToolResultsParams,
+  UsageSection,
+  UsagePeriod,
+  UsageDetail,
+  UsagePage,
+  UsageKind,
+} from './types/usage';
+import type {
   ResponseReviewView,
   ResponseCancelReceipt,
   ResponseReviewDecision,
@@ -111,14 +121,6 @@ import type {
   TPublishPreview,
   TPublishListingResponse,
 } from './marketplace';
-import type {
-  UsageComparison,
-  UsageSection,
-  UsagePeriod,
-  UsageDetail,
-  UsagePage,
-  UsageKind,
-} from './types/usage';
 import type {
   DeadLetterDismissed,
   DeadLetterRequeued,
@@ -142,6 +144,7 @@ import {
   responseCancelReceiptSchema,
 } from './types/responseReview';
 import { handoffProposalSchema, handoffConfirmationSchema, handoffReceiptSchema } from './handoff';
+import { parseAppRevision, reportAppRevision, APP_REVISION_HEADER } from './revision';
 import { codeSetupAttemptSchema, codeSetupApprovalRequestSchema } from './codeSetup';
 import { TOOL_CALL_PREVIEWS_PARAM, TOOL_CALL_PREVIEWS_VERSION } from './previews';
 import * as permissions from './accessPermissions';
@@ -574,6 +577,7 @@ function insightsQuery(
   params:
     | TInsightsConversationsParams
     | UsageComparison
+    | ToolResultsParams
     | (UsagePeriod & { kind: UsageKind; itemId: string }),
 ): string {
   const query = new URLSearchParams();
@@ -602,6 +606,10 @@ export function getUsageComparison(params: UsageComparison): Promise<UsagePage> 
 
 export function getUsageSections(period: UsagePeriod): Promise<UsageSection[]> {
   return request.get(`${endpoints.usage()}/sections${insightsQuery(period)}`);
+}
+
+export function getToolResults(params: ToolResultsParams): Promise<ToolResultsPage> {
+  return request.get(`${endpoints.usage()}/tools${insightsQuery(params)}`);
 }
 
 export function getInsights(params: TInsightsParams = {}): Promise<TInsightsResponse> {
@@ -1022,12 +1030,35 @@ export const getStartupConfig = (
   }
 > => {
   return request
-    .get<config.TStartupConfig>(endpoints.config(options?.context))
-    .then((startupConfig) => {
+    .getResponse<config.TStartupConfig>(endpoints.config(options?.context))
+    .then(({ data: startupConfig, headers }) => {
       setClientLimits(startupConfig?.clientLimits);
+      if (options?.context == null) {
+        reportAppRevision(headers?.[APP_REVISION_HEADER], true);
+      }
       return startupConfig;
     });
 };
+
+/** What the server would send now and the settings it was made from. */
+export interface SettingsPeek<T> {
+  data: T;
+  settings?: string;
+}
+
+/** Reads a settings route to compare: nothing in the app starts using the reply. */
+const peek = async <T>(url: string): Promise<SettingsPeek<T>> => {
+  const { data, headers } = await request.getResponse<T>(url);
+  return { data, settings: parseAppRevision(headers?.[APP_REVISION_HEADER])?.settings };
+};
+
+export const peekStartupConfig = (): Promise<SettingsPeek<config.TStartupConfig>> =>
+  peek(endpoints.config());
+
+export const peekEndpoints = (): Promise<SettingsPeek<t.TEndpointsConfig>> =>
+  peek(endpoints.aiEndpoints());
+
+export const peekModels = (): Promise<SettingsPeek<t.TModelsConfig>> => peek(endpoints.models());
 
 export const getAIEndpoints = (): Promise<t.TEndpointsConfig> => {
   return request.get(endpoints.aiEndpoints());
@@ -1706,8 +1737,13 @@ export function deleteConversation(payload: t.TDeleteConversationRequest) {
   });
 }
 
-export function clearAllConversations(): Promise<unknown> {
-  return request.delete(endpoints.deleteAllConversation());
+export function clearAllConversations(
+  payload: t.TClearConversationsRequest = {},
+): Promise<t.TDeleteConversationResponse> {
+  if (!payload.trashFiles) {
+    return request.delete(endpoints.deleteAllConversation());
+  }
+  return request.deleteWithOptions(endpoints.deleteAllConversation(), { data: { arg: payload } });
 }
 
 export const listConversations = (
@@ -2371,6 +2407,13 @@ export function deleteSchedule(id: string): Promise<{ id: string }> {
   return request.delete(endpoints.schedule(id));
 }
 
+export function decideScheduleWait(
+  id: string,
+  payload: sch.TDecideScheduleWait,
+): Promise<sch.TSchedule> {
+  return request.post(endpoints.scheduleWait(id), payload);
+}
+
 export function runScheduleNow(id: string): Promise<sch.TScheduleRunNowResponse> {
   return request.post(endpoints.runSchedule(id), {});
 }
@@ -2462,6 +2505,14 @@ export function getArtifactLink(id: string): Promise<ex.TArtifactLinkState> {
   return request.get(endpoints.artifactLink(id));
 }
 
+/** The places of a version that visitors would see empty, for people who may share it. */
+export function getArtifactHidden(
+  id: string,
+  version: ex.TArtifactVersionRef,
+): Promise<ex.TArtifactHiddenPlaces> {
+  return request.get(endpoints.artifactHidden(id, version));
+}
+
 export function saveArtifactLink(
   id: string,
   payload: ex.TSaveArtifactLink,
@@ -2491,6 +2542,42 @@ export function getSharedArtifact(
   version: number,
 ): Promise<ex.TPublicArtifact> {
   return request.get(endpoints.sharedArtifact(shareId, artifactId, version));
+}
+
+/** Exchanges the ticket of a place in a page for what this person may see there. */
+export function openArtifactEmbed(ticket: string): Promise<ex.TArtifactSlot> {
+  return request.post(endpoints.artifactEmbeds(), { ticket });
+}
+
+/** The same for a visitor of the public link that shows the page. */
+export function openPublicEmbed(linkId: string, ticket: string): Promise<ex.TArtifactSlot> {
+  return request.post(endpoints.publicArtifactEmbeds(linkId), { ticket });
+}
+
+/** The same for a reader of the shared chat that shows it. */
+export function openSharedEmbed(shareId: string, ticket: string): Promise<ex.TArtifactSlot> {
+  return request.post(endpoints.sharedArtifactEmbeds(shareId), { ticket });
+}
+
+/** A check that takes this long is given up, so that the next one can ask. */
+const CHECK_TIMEOUT_MS = 10_000;
+
+export function checkPublicArtifact(
+  linkId: string,
+  shown: ex.TArtifactCheckRequest,
+): Promise<ex.TArtifactCheck> {
+  return request.post(endpoints.publicArtifactCheck(linkId), shown, { timeout: CHECK_TIMEOUT_MS });
+}
+
+export function checkSharedArtifact(
+  shareId: string,
+  artifactId: string,
+  version: number,
+  shown: ex.TArtifactCheckRequest,
+): Promise<ex.TArtifactCheck> {
+  return request.post(endpoints.sharedArtifactCheck(shareId, artifactId, version), shown, {
+    timeout: CHECK_TIMEOUT_MS,
+  });
 }
 
 export function listArtifactVersions(
@@ -2533,6 +2620,35 @@ export function reportArtifact(
   report: ex.TArtifactReport | ex.TArtifactDecline,
 ): Promise<void> {
   return request.post(endpoints.artifactReport(id, number), report);
+}
+
+export function saveArtifactMarkup(
+  id: string,
+  number: number,
+  markup: ex.TArtifactMarkup,
+): Promise<ex.TSavedArtifactMarkup> {
+  return request.post(endpoints.artifactMarkup(id, number), markup);
+}
+
+export function getArtifactNotes(id: string): Promise<ex.TArtifactNoteList> {
+  return request.get(endpoints.artifactNotes(id));
+}
+
+export function keepArtifactNotes(
+  id: string,
+  number: number,
+  notes: ex.TKeepArtifactNotes,
+): Promise<ex.TArtifactNoteList> {
+  return request.post(endpoints.artifactVersionNotes(id, number), notes);
+}
+
+/** Whether notes on the artifact show who wrote them. */
+export function nameArtifactNotes(id: string, isNamed: boolean): Promise<ex.TArtifact> {
+  return request.put(endpoints.artifactNoteNames(id), { isNamed });
+}
+
+export function deleteArtifactNote(id: string, noteId: string): Promise<void> {
+  return request.delete(endpoints.artifactNote(id, noteId));
 }
 
 export function getArtifactFile(id: string, number: number, path: string): Promise<Blob> {
@@ -2873,6 +2989,15 @@ export function getBanner(): Promise<t.TBannerResponse> {
   return request.get(endpoints.banner());
 }
 
+/** Keeps with the message that its reader finds a tool call's result fine. */
+export function acceptRating(
+  conversationId: string,
+  messageId: string,
+  payload: t.TAcceptRatingRequest,
+): Promise<void> {
+  return request.put(endpoints.toolRating(conversationId, messageId), payload);
+}
+
 export function updateFeedback(
   conversationId: string,
   messageId: string,
@@ -3084,10 +3209,12 @@ export function getGraphApiToken(params: q.GraphTokenParams): Promise<q.GraphTok
 /* Active Jobs */
 export interface ActiveJobsResponse {
   activeJobIds: string[];
+  /** Of the chat asked about. Absent when none was, or when it cannot be read at the moment. */
+  scheduled?: sch.TScheduledChat;
 }
 
-export const getActiveJobs = (): Promise<ActiveJobsResponse> => {
-  return request.get(endpoints.activeJobs());
+export const getActiveJobs = (params?: { scheduled?: string }): Promise<ActiveJobsResponse> => {
+  return request.get(endpoints.activeJobs(params));
 };
 
 export function getScheduleMCPConsent(id: string): Promise<RunGrantView> {
@@ -3153,6 +3280,9 @@ export function deleteAgentEventSubscription(id: string): Promise<void> {
 }
 export function getAgentEventWatches(conversationId: string): Promise<WatchesResponse> {
   return request.get(endpoints.agentEventWatches(conversationId));
+}
+export function getAgentEventSubscriptionWatches(subscription: string): Promise<WatchesResponse> {
+  return request.get(endpoints.agentEventSubscriptionWatches(subscription));
 }
 export function deleteAgentEventWatch(id: string): Promise<void> {
   return request.delete(endpoints.agentEventWatch(id));
@@ -3268,6 +3398,9 @@ export function dismissAgentEventDeadLetter(id: string): Promise<DeadLetterDismi
 }
 export function getAgentEventSubscriptionGrant(id: string): Promise<RunGrantView> {
   return request.get(endpoints.agentEventSubscriptionGrant(id));
+}
+export function getAgentEventSubscriptionOffer(agentId: string): Promise<RunGrantView> {
+  return request.post(endpoints.agentEventSubscriptionOffer(), { agentId });
 }
 export function getAgentEventSubscriptionGrants(): Promise<SubscriptionGrantStates> {
   return request.get(endpoints.agentEventSubscriptionGrants());

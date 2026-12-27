@@ -12,22 +12,25 @@ jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   const replaced = {
     getArtifactLink: jest.fn(),
+    getArtifactHidden: jest.fn(),
     saveArtifactLink: jest.fn(),
     withdrawArtifactLink: jest.fn(),
   };
   return { ...actual, dataService: { ...actual.dataService, ...replaced } };
 });
 let mockMayPublish = true;
+const mockShowToast = jest.fn();
 jest.mock('~/hooks/Roles/useHasAccess', () => ({
   __esModule: true,
   default: () => mockMayPublish,
 }));
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
 }));
 
 const read = jest.mocked(dataService.getArtifactLink);
+const hidden = jest.mocked(dataService.getArtifactHidden);
 const save = jest.mocked(dataService.saveArtifactLink);
 const withdraw = jest.mocked(dataService.withdrawArtifactLink);
 
@@ -178,9 +181,90 @@ it('asks before it withdraws the link, and then offers to make one again', async
   expect(screen.queryByRole('textbox', { name: 'Public address' })).not.toBeInTheDocument();
 });
 
+it('keeps the keyboard focus on a control beside the one used', async () => {
+  show();
+  const press = async (name: string) => {
+    screen.getByRole('button', { name }).focus();
+    await userEvent.keyboard('{Enter}');
+  };
+  await screen.findByRole('button', { name: 'Make public link' });
+  await press('Make public link');
+  const address = await screen.findByRole('textbox', { name: 'Public address' });
+  await waitFor(() => expect(address).toHaveFocus());
+
+  await press('Replace address');
+  await waitFor(() => expect(address).toHaveFocus());
+  expect(mockShowToast).toHaveBeenCalledWith({
+    status: 'success',
+    message: 'The link has a new address.',
+  });
+
+  await press('Withdraw link');
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  await press('Cancel');
+  expect(screen.getByRole('button', { name: 'Withdraw link' })).toHaveFocus();
+
+  await press('Withdraw link');
+  await press('Withdraw');
+  const make = await screen.findByRole('button', { name: 'Make public link' });
+  await waitFor(() => expect(make).toHaveFocus());
+});
+
 it('says when too many links were changed', async () => {
   save.mockRejectedValue(failure(429, { code: 'too_many_links' }));
   show();
   await userEvent.click(await screen.findByRole('button', { name: 'Make public link' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Try again in a minute');
+});
+
+describe('for a page that shows other artifacts', () => {
+  beforeEach(() => {
+    read.mockResolvedValue({ link: null, hasEmbeds: true });
+    hidden.mockResolvedValue({
+      places: [
+        { name: 'costs', title: 'Costs\u202E', reason: 'no_link' },
+        { name: 'wages', reason: 'not_shared' },
+        { name: 'sales', title: 'Sales', reason: 'other_version' },
+      ],
+    });
+  });
+  const items = async () =>
+    (await screen.findAllByRole('listitem')).map(({ textContent }) => textContent);
+
+  it('names what visitors will not see, before and after there is a link', async () => {
+    show();
+    const lines = [
+      'CostsU+202E: has no public link',
+      'wages: you cannot make it public',
+      'Sales: its public link shows another version',
+    ];
+    expect(await items()).toEqual(lines);
+    expect(save).not.toHaveBeenCalled();
+    expect(hidden.mock.calls).toEqual([['one', 3]]);
+    await userEvent.click(radio('Always the newest'));
+    await waitFor(() => expect(hidden).toHaveBeenLastCalledWith('one', 'live'));
+    await userEvent.click(screen.getByRole('button', { name: 'Make public link' }));
+    await screen.findByRole('textbox', { name: 'Public address' });
+    expect(await items()).toEqual(lines);
+  });
+
+  it('says so when it cannot tell, and nothing when visitors see everything', async () => {
+    hidden.mockRejectedValueOnce(failure(500, { code: 'server_error' }));
+    const { unmount } = show();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Could not check/);
+    expect(screen.getByRole('button', { name: 'Make public link' })).toBeEnabled();
+    unmount();
+    hidden.mockResolvedValue({ places: [] });
+    show();
+    await screen.findByRole('button', { name: 'Make public link' });
+    await waitFor(() => expect(hidden).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/With your link, visitors will not see/)).not.toBeInTheDocument();
+  });
+
+  it('asks nothing where pages can show no others', async () => {
+    read.mockResolvedValue({ link: null });
+    show();
+    await screen.findByRole('button', { name: 'Make public link' });
+    expect(hidden).not.toHaveBeenCalled();
+  });
 });

@@ -73,6 +73,7 @@ import { resolveCapabilityTools } from './Tools/items/capabilities';
 import { useSaveShortcut } from '~/components/Workspace/Page/guard';
 import { useModelCatalog } from '~/data-provider/Endpoints/models';
 import ResetApprovals from '~/components/Agents/ResetApprovals';
+import { canWriteAccountStorage } from '~/utils/storageOwner';
 import { Section } from '~/components/Workspace/Page/Section';
 import Failed from '~/components/Workspace/Page/Failed';
 import { LoadError } from './InstructionsPromptFields';
@@ -87,7 +88,13 @@ import Leaving from './Page/Leaving';
 import Back from './Page/Back';
 import '~/components/Workspace/Page/page.css';
 import './Page/page.css';
-import { CLEARED_FIELDS, getRemoteChoice, showsLocalTools, composeRuntimePayload } from './remote';
+import {
+  CLEARED_FIELDS,
+  isRemoteChoice,
+  getRemoteChoice,
+  showsLocalTools,
+  composeRuntimePayload,
+} from './remote';
 import { getSupportContactErrors } from './Advanced/SupportContact';
 import AdvancedPanel from './Advanced/AdvancedPanel';
 import { Panel, isEphemeralAgent } from '~/common';
@@ -268,7 +275,8 @@ export function composeAgentUpdatePayload(
     avatarActionState === 'reset' && Boolean(agent_id) && !isEphemeralAgent(agent_id);
   const model = _model ?? '';
   const provider =
-    (typeof _provider === 'string' ? _provider : (_provider as StringOption).value) ?? '';
+    (typeof _provider === 'string' ? _provider : (_provider as StringOption | undefined)?.value) ??
+    '';
   /** Pruning reads the complete schema, not the rendered subset, so a role-gated
    *  parameter is preserved rather than deleted when someone without the
    *  permission saves an unrelated edit. `webSearchAllowed` narrows only
@@ -873,11 +881,13 @@ export default function AgentPanel() {
       models,
     });
 
-    if (storedSelection.provider !== storedProvider) {
-      localStorage.removeItem(LocalStorageKeys.LAST_AGENT_PROVIDER);
-      localStorage.removeItem(LocalStorageKeys.LAST_AGENT_MODEL);
-    } else if (storedSelection.model !== storedModel) {
-      localStorage.removeItem(LocalStorageKeys.LAST_AGENT_MODEL);
+    if (canWriteAccountStorage()) {
+      if (storedSelection.provider !== storedProvider) {
+        localStorage.removeItem(LocalStorageKeys.LAST_AGENT_PROVIDER);
+        localStorage.removeItem(LocalStorageKeys.LAST_AGENT_MODEL);
+      } else if (storedSelection.model !== storedModel) {
+        localStorage.removeItem(LocalStorageKeys.LAST_AGENT_MODEL);
+      }
     }
 
     if (
@@ -1126,7 +1136,7 @@ export default function AgentPanel() {
         });
         return 'stopped';
       }
-      if (!remote.picked && !isProviderReady(provider)) {
+      if (!isRemoteChoice(remote) && !isProviderReady(provider)) {
         showToast({
           message: localize('com_error_models_not_loaded'),
           status: 'error',
@@ -1134,7 +1144,7 @@ export default function AgentPanel() {
         return 'stopped';
       }
       if (
-        !remote.picked &&
+        !isRemoteChoice(remote) &&
         !(models[resolveModelCatalogKey(provider, models)] ?? []).includes(model)
       ) {
         showToast({
@@ -1430,7 +1440,7 @@ export default function AgentPanel() {
       createMutation={create}
       updateMutation={update}
       isAvatarUploading={isAvatarUploadInFlight || uploadAvatarMutation.isLoading}
-      remote={binding != null}
+      remote={isRemoteChoice(remote)}
       activePanel={activePanel}
       setActivePanel={setActivePanel}
       setCurrentAgentId={setCurrentAgentId}

@@ -28,6 +28,7 @@ jest.mock('@librechat/api', () => ({
   createSessionStartAuthorization:
     jest.requireActual('@librechat/api').createSessionStartAuthorization,
   isEnabled: jest.requireActual('@librechat/api').isEnabled,
+  bindEventRunSettings: jest.fn(() => jest.fn()),
   createAgentTriggerService: (...args) => mockCreateAgentTriggerService(...args),
   createManualActivity: jest.fn(() => jest.fn()),
   createDeadLetters: (...args) => mockCreateDeadLetters(...args),
@@ -105,6 +106,7 @@ describe('agent trigger service composition', () => {
     expect(mockCreateDeadLetters).toHaveBeenCalledWith({
       methods: require('~/models'),
       requeue: service.requeue,
+      onRecord: expect.any(Function),
     });
     expect(composition.agentTriggerDeadLetters).toBe(mockCreateDeadLetters.mock.results[0].value);
   });

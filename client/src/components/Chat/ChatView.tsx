@@ -22,6 +22,7 @@ import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesConte
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { FIXED_RUN_PARAM } from '~/components/Automations/fixed/route';
 import { ConversationFilesProvider } from '~/Providers/MediaContext';
+import useHandsFreeSetting from '~/hooks/Input/useHandsFreeSetting';
 import FixedRunReview from '~/components/Automations/fixed/Review';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
@@ -31,6 +32,7 @@ import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import StartStrip from '~/components/Discover/StartStrip';
 import { TargetContext } from '~/Providers/TargetContext';
+import useScheduledAnswer from '~/hooks/Chat/scheduled';
 import PlaygroundHost from './Playground/Host';
 import { branchMemory } from '~/utils/branch';
 import useTarget from '~/hooks/Chat/target';
@@ -73,6 +75,15 @@ function renderFooter(placement: 'full' | 'composer' | 'band') {
 function warmMessages() {
   preloadMessages().catch(() => undefined);
 }
+
+/** On its own, so that what it reads does not draw the pane again. */
+const ScheduledAnswer = memo(function ScheduledAnswer({
+  conversationId,
+  isSubmitting,
+}: Pick<ChatViewScreenProps, 'conversationId' | 'isSubmitting'>) {
+  useScheduledAnswer(conversationId, isSubmitting);
+  return null;
+});
 
 type ChatViewScreenProps = Required<Pick<ChatViewProps, 'index' | 'routePending'>> &
   Pick<ChatViewProps, 'project'> & {
@@ -203,6 +214,8 @@ function ChatViewPane({
   const speechToText = useRecoilValue(store.speechToText);
   const textToSpeech = useRecoilValue(store.textToSpeech);
   const automaticPlayback = useRecoilValue(store.automaticPlayback);
+  const { enabled, missing } = useHandsFreeSetting();
+  const handsFree = enabled && missing.length === 0;
   const maximizeChatSpace = useRecoilValue(store.maximizeChatSpace);
   const slashCommand = useRecoilValue(store.slashCommand);
   const atCommand = useRecoilValue(store.atCommand);
@@ -245,6 +258,7 @@ function ChatViewPane({
       speechToText,
       textToSpeech,
       automaticPlayback,
+      handsFree,
       maximizeChatSpace,
       slashCommand,
       atCommand,
@@ -257,6 +271,7 @@ function ChatViewPane({
       speechToText,
       textToSpeech,
       automaticPlayback,
+      handsFree,
       maximizeChatSpace,
       slashCommand,
       atCommand,
@@ -303,6 +318,10 @@ function ChatViewPane({
                   <ApprovalProvider pendingAction={pendingAction}>
                     <ComposerPreferencesContext.Provider value={composerPreferences}>
                       <Presentation routePending={routePending} helix={isLandingPage}>
+                        <ScheduledAnswer
+                          conversationId={conversationId}
+                          isSubmitting={chat.isSubmitting}
+                        />
                         <TraceSurface conversationId={conversationId}>
                           <ChatViewScreen
                             index={index}

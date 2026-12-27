@@ -3,9 +3,11 @@ import { Types } from 'mongoose';
 import { Constants, ToolEndHandler } from '@librechat/agents';
 import {
   logger,
+  escapeRegExp,
   validateSkillBody,
   validateSkillFrontmatter,
   validateSkillDescription,
+  inferSkillFileCategory,
   normalizeSkillFrontmatterKeys,
   deriveStructuredFrontmatterFields,
 } from '@librechat/data-schemas';
@@ -47,6 +49,7 @@ import type {
 } from '@librechat/data-schemas';
 import type { StructuredToolInterface } from '@librechat/agents/langchain/tools';
 import type { CodeEnvFile, CodeSessionContext } from '@librechat/agents';
+import type { ToolCause } from 'librechat-data-provider';
 import type {
   WorkspaceAdmissionOptions,
   WorkspaceEditResult,
@@ -82,6 +85,7 @@ import type { RunFileSession } from './files/session';
 import type { SkillCallRecord } from './aggregation';
 import type { CodeApiUploadRegistry } from '~/utils';
 import type { TurnUsage } from '~/insights/record';
+import type { CallTrack } from '~/insights/tools';
 import type { ServerRequest } from '~/types';
 import type { TextEdit } from './edits';
 import {
@@ -131,6 +135,7 @@ import {
 import {
   resolveAttachedWorkspaceReadFileLines,
   WorkspaceToolHttpError,
+  workspaceCause,
   workspaceErrorKind,
   resolveAttachedWorkspaceAdmissionOptions,
   WORKSPACE_EDIT_MAX_COUNT,
@@ -147,6 +152,15 @@ import {
   markAutomaticWriteApplied,
 } from '~/skills/learning';
 import {
+  createCodeApiRateLimitBudget,
+  isAbortError,
+  isOwnedAbortError,
+  logAxiosError,
+  truncateMiddle,
+  runOutsideTracing,
+  getSafeErrorMetadata,
+} from '~/utils';
+import {
   noteToolApprovalDispatch,
   bindToolApprovalInvocation,
   finishToolApprovalDispatch,
@@ -157,14 +171,6 @@ import {
   BACKGROUND_TASK_SHUTDOWN_MESSAGE,
   BACKGROUND_TOOL_PRODUCER_HEARTBEAT_MS,
 } from './backgroundCompletion';
-import {
-  createCodeApiRateLimitBudget,
-  isAbortError,
-  logAxiosError,
-  truncateMiddle,
-  runOutsideTracing,
-  getSafeErrorMetadata,
-} from '~/utils';
 import {
   isAttachedWorkspaceBashTool,
   resolveAttachedWorkspaceQueueWaitMs,
@@ -181,13 +187,18 @@ import {
   stripIntentLabelsFromToolDefinitions,
   INTENT_ARG,
 } from './intent';
+import {
+  keepsSkillReferences,
+  storesSkillReferences,
+  selectCodeEnvSkillFiles,
+} from '~/skills/codeEnv';
 import { editConflictExcerptText, formatEditConflict, parseEditConflict } from '~/code/edits';
 import { skillEditTitle, withSkillRevision, storeSkillSuggestion } from '~/skills/revisions';
 import { runWithDetachedTelemetry, withDetachedTelemetry } from '~/protection/detached';
 import { buildSkillPrimeMessage, isSkillFilePath, SKILL_FILE_PREFIX } from './skills';
+import { explainWorkspacePathRejection, toWorkspaceRelativePath } from '~/code/paths';
 import { CODE_FILE_CONTEXT_ROOTS, getCodeFileLocation } from '~/files/code/priming';
 import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities';
-import { keepsSkillReferences, selectCodeEnvSkillFiles } from '~/skills/codeEnv';
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
 import { getProvisionedCodeFileNotice } from '~/files/provision/callback';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from './invocation';
@@ -195,7 +206,7 @@ import { bindCalculatorLoader } from '~/protection/calculator';
 import { mergeCodeFilesIntoContext } from './codeFilesSession';
 import { DEFAULT_SKILL_IMPORT_LIMITS } from '~/skills/limits';
 import { toolValidationFeedback } from './validationFeedback';
-import { explainWorkspacePathRejection } from '~/code/paths';
+import { trackCalls, bindCallTrack } from '~/insights/tools';
 import { isTemporaryTurn } from '~/conversations/retention';
 import { captureTrigger } from '~/agents/authority/trigger';
 import { unknownArgumentsMessage } from '~/code/arguments';
@@ -1016,7 +1027,7 @@ function toolFailureResult(
   errorMessage: string,
   error: unknown,
 ): ToolExecuteResult {
-  const result: ToolExecuteResult & { errorKind?: ToolErrorKind } = {
+  const result: ToolExecuteResult & { errorKind?: ToolErrorKind; cause?: ToolCause } = {
     toolCallId: tc.id,
     status: 'error',
     content: '',
@@ -1024,6 +1035,8 @@ function toolFailureResult(
   };
   const kind = workspaceErrorKind(error);
   if (kind != null) result.errorKind = kind;
+  const cause = workspaceCause(error);
+  if (cause != null) result.cause = cause;
   return result;
 }
 
@@ -1337,6 +1350,16 @@ const MIME_MAP: Readonly<Record<string, string>> = Object.freeze({
   '.ini': 'text/ini',
   '.svg': 'image/svg+xml',
 });
+
+/** The file tools this handler runs itself, so their names are not in a loaded tool map. */
+const HOST_FILE_TOOLS = [
+  Constants.SKILL_TOOL,
+  Constants.READ_FILE,
+  CREATE_FILE_TOOL_NAME,
+  EDIT_FILE_TOOL_NAME,
+  SEARCH_WORKSPACE_TOOL_NAME,
+  LIST_WORKSPACE_FILES_TOOL_NAME,
+];
 
 function errorResult(tc: ToolCallRequest, errorMessage: string): ToolExecuteResult {
   return {
@@ -1695,10 +1718,12 @@ function splitSkillFrontmatter(content: string):
   | {
       block: string;
       body: string;
+      /** Each fence stands alone on its line, so every reader finds the same block. */
+      isFenced: boolean;
     }
   | { error: string }
   | null {
-  const trimmed = content.trim();
+  const trimmed = content.trimStart();
   if (!trimmed.startsWith('---')) {
     return null;
   }
@@ -1710,18 +1735,58 @@ function splitSkillFrontmatter(content: string):
   const afterClosing = afterOpening.slice(closingIdx + '\n---'.length);
   return {
     block: afterOpening.slice(0, closingIdx),
-    body: afterClosing.startsWith('\n') ? afterClosing.slice(1) : afterClosing,
+    body: afterClosing.replace(/^[ \t]*\r?\n/, ''),
+    isFenced: /^[ \t]*\r?\n/.test(afterOpening) && /^[ \t]*(?:\r?\n|\r?$)/.test(afterClosing),
   };
+}
+
+/**
+ * `content` with the front matter text of `stored`, fences included. An automatic edit passes when
+ * both blocks read the same as data, which comments and formatting do not show, so the edited text
+ * of the block is never stored. A stored block with a malformed fence cannot be kept either: it is
+ * written again from its values.
+ */
+function keepStoredFrontmatter(stored: string, content: string): string {
+  const before = splitSkillFrontmatter(stored);
+  const after = splitSkillFrontmatter(content);
+  if (before == null || after == null || 'error' in before || 'error' in after) {
+    return content;
+  }
+  if (!before.isFenced) {
+    const { frontmatter } = parseStructuredSkillFrontmatter(content);
+    return frontmatter ? buildSkillMdContent(frontmatter, after.body) : content;
+  }
+  const head = stored.slice(0, stored.length - before.body.length);
+  const gap = after.body === '' || head.endsWith('\n') ? '' : '\n';
+  return `${head}${gap}${after.body}`;
 }
 
 function buildSkillMdContent(frontmatter: Record<string, unknown>, body: string): string {
   const dumped = yaml.dump(frontmatter, { lineWidth: -1 }).trimEnd();
-  const normalizedBody = body.trimStart();
-  return `---\n${dumped}\n---\n${normalizedBody}`;
+  return `---\n${dumped}\n---\n${body}`;
 }
 
 function skillNameMismatchError(frontmatterName: string, skillName: string): string {
   return `${SKILL_MD} frontmatter name "${frontmatterName}" must match path skill name "${skillName}". edit_file cannot rename skills; keep the name unchanged or create a new skills/{newName}/SKILL.md.`;
+}
+
+/**
+ * Whether each boolean setting stands on a plain `key: true` line. Some readers look for the line
+ * instead of parsing the YAML, and miss a quoted key, a value on the next line or a `{ }` mapping.
+ */
+function hasPlainFlags(block: string, frontmatter: Record<string, unknown>): boolean {
+  return Object.entries(frontmatter).every(([key, value]) => {
+    const flag =
+      typeof value === 'boolean' || typeof value === 'string' ? `${value}`.toLowerCase() : '';
+    if (flag !== 'true' && flag !== 'false') {
+      return true;
+    }
+    const line = new RegExp(
+      `^\\s*${escapeRegExp(key)}\\s*:\\s*(["']?)${flag}\\1\\s*(?:#.*)?$`,
+      'i',
+    );
+    return block.split('\n').some((candidate) => line.test(candidate.trimEnd()));
+  });
 }
 
 function normalizeSkillMdContent(
@@ -1740,7 +1805,7 @@ function normalizeSkillMdContent(
         name: skillName,
         description: deriveSkillDescription(content, skillName),
       },
-      content,
+      content.trimStart(),
     );
   } else {
     const structured = parseStructuredSkillFrontmatter(content);
@@ -1757,14 +1822,25 @@ function normalizeSkillMdContent(
         error: skillNameMismatchError(frontmatterName, skillName),
       };
     }
-    frontmatter.name = skillName;
-    const frontmatterDescription =
-      typeof frontmatter.description === 'string'
-        ? frontmatter.description
-        : parsed.description || undefined;
-    frontmatter.description =
-      frontmatterDescription || deriveSkillDescription(split.body, skillName);
-    normalizedContent = buildSkillMdContent(frontmatter, split.body);
+    /** A block that names and describes the skill, and that every reader can read, is kept as
+     *  written: writing it again from its parsed values would change quoting, comments and spacing
+     *  the edit never touched. */
+    const isComplete =
+      split.isFenced &&
+      typeof frontmatter.name === 'string' &&
+      typeof frontmatter.description === 'string' &&
+      frontmatter.description !== '' &&
+      hasPlainFlags(split.block, frontmatter);
+    if (!isComplete) {
+      frontmatter.name = skillName;
+      const frontmatterDescription =
+        typeof frontmatter.description === 'string'
+          ? frontmatter.description
+          : parsed.description || undefined;
+      frontmatter.description =
+        frontmatterDescription || deriveSkillDescription(split.body, skillName);
+      normalizedContent = buildSkillMdContent(frontmatter, split.body);
+    }
   }
 
   const parsed = parseFrontmatter(normalizedContent);
@@ -2198,15 +2274,49 @@ function looksBinary(content: string): boolean {
  * sandbox failures; the rate-limit wording is the one `readSandboxImage`
  * throws when the Code API limiter turns a chunk away.
  */
-function buildImageReadError(filePath: string, reason: string): string {
-  const detail = reason.replace(/\.$/, '');
+type ImageReadFailureKind = 'missing' | 'rate_limit' | 'truncated' | 'failed';
+
+function classifyImageReadFailure(reason: string): ImageReadFailureKind {
   if (isMissingSandboxPathError(reason)) {
-    return `"${filePath}" was not found in the code-execution sandbox (${detail}). List the directory with \`bash_tool\` (e.g. \`ls /mnt/data\`) to find the correct path.`;
+    return 'missing';
   }
   if (/rate limit/i.test(reason)) {
-    return `Could not read image "${filePath}": ${detail}. Wait for the sandbox to accept requests again, then read it once more.`;
+    return 'rate_limit';
   }
-  return `Could not read image "${filePath}" from the code-execution sandbox: ${detail}. Retry the read; if it keeps failing, inspect the file with \`bash_tool\` (e.g. \`file ${filePath}\`).`;
+  return 'failed';
+}
+
+function isMissingStorageFileError(error: unknown): boolean {
+  if (error != null && typeof error === 'object') {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'ENOENT' || code === 'NoSuchKey' || code === 'NotFound') {
+      return true;
+    }
+    const status =
+      (error as { status?: unknown; statusCode?: unknown }).status ??
+      (error as { statusCode?: unknown }).statusCode;
+    if (status === 404) {
+      return true;
+    }
+  }
+  return isMissingSandboxPathError(getThrownValueMessage(error));
+}
+
+function buildImageReadError(
+  filePath: string,
+  kind: ImageReadFailureKind,
+  detail?: string,
+): string {
+  if (kind === 'missing') {
+    return `"${filePath}" was not found in the code-execution sandbox. List the directory with \`bash_tool\` (e.g. \`ls /mnt/data\`) to find the correct path.`;
+  }
+  if (kind === 'rate_limit') {
+    return `Could not read image "${filePath}": sandbox rate limit reached. Wait for the sandbox to accept requests again, then read it once more.`;
+  }
+  if (kind === 'truncated' && detail) {
+    return `Could not read image "${filePath}" from the code-execution sandbox: ${detail}. Retry the read; if it keeps failing, inspect the file with \`bash_tool\` (e.g. \`file ${filePath}\`).`;
+  }
+  return `Image "${filePath}" could not be read from the code-execution sandbox. Retry the read; if it keeps failing, inspect the file with \`bash_tool\` (e.g. \`file ${filePath}\`).`;
 }
 
 /**
@@ -2241,11 +2351,11 @@ async function handleSandboxImageRead(
     content: '',
     errorMessage: buildBinaryFileError(filePath, ext),
   });
-  const readFailure = (reason: string): ToolExecuteResult => ({
+  const readFailure = (kind: ImageReadFailureKind, detail?: string): ToolExecuteResult => ({
     toolCallId: tc.id,
     status: 'error',
     content: '',
-    errorMessage: buildImageReadError(filePath, reason),
+    errorMessage: buildImageReadError(filePath, kind, detail),
   });
   if (!readSandboxImage) {
     return binaryHint();
@@ -2268,8 +2378,8 @@ async function handleSandboxImageRead(
     });
   } catch (error) {
     const message = getThrownValueMessage(error);
-    logger.warn(`[handleReadFileCall] Sandbox image read failed for "${filePath}": ${message}`);
-    return readFailure(message);
+    logger.warn('[handleReadFileCall] Sandbox image read failed', getSafeErrorMetadata(error));
+    return readFailure(classifyImageReadFailure(message));
   }
 
   if (!read) {
@@ -2302,6 +2412,7 @@ async function handleSandboxImageRead(
       `[handleReadFileCall] Sandbox image byte mismatch for "${filePath}" (decoded ${buffer.length} != reported ${read.bytes})`,
     );
     return readFailure(
+      'truncated',
       `the sandbox returned ${buffer.length} of ${read.bytes} bytes (truncated transfer)`,
     );
   }
@@ -2347,6 +2458,10 @@ async function handleSandboxFileFallback(
   onSuccess?: () => void,
   signal?: AbortSignal,
 ): Promise<ToolExecuteResult> {
+  /** An attached machine has no managed sandbox behind it, so a relative path is a workspace path. */
+  if (codeExecutionContext?.environmentType === 'attached' && !filePath.startsWith('/')) {
+    return handleWorkspaceFileRead(tc, filePath, options, req, codeExecutionContext, signal);
+  }
   const ext = lowercaseExtension(filePath);
   if (SANDBOX_IMAGE_EXTENSIONS.has(ext)) {
     return handleSandboxImageRead(
@@ -2461,13 +2576,15 @@ async function handleSandboxFileFallback(
     };
   } catch (error) {
     if (signal?.aborted === true && isAbortError(error)) throw error;
-    const message = error instanceof Error ? error.message : String(error);
     logger.warn('[handleReadFileCall] Sandbox fallback failed', getSafeErrorMetadata(error));
+    const errorMessage = isMissingSandboxPathError(getThrownValueMessage(error))
+      ? `"${filePath}" was not found in the code-execution sandbox. List the directory with \`bash_tool\` (e.g. \`ls /mnt/data\`) to find the correct path.`
+      : `"${filePath}" could not be read from the code-execution sandbox. Try \`bash_tool\` (e.g. \`cat ${filePath}\`).`;
     return {
       toolCallId: tc.id,
       status: 'error',
       content: '',
-      errorMessage: `Error reading "${filePath}" from the code-execution sandbox: ${message}. Try \`bash_tool\` (e.g. \`cat ${filePath}\`).`,
+      errorMessage,
     };
   }
 }
@@ -2601,6 +2718,7 @@ async function handleWorkspaceSearchCall(
   ) {
     return errorResult(tc, 'query, path, or max_results is invalid for workspace search.');
   }
+  const path = toWorkspaceRelativePath(args.path ?? '');
 
   try {
     const result = await options.searchWorkspace({
@@ -2610,7 +2728,7 @@ async function handleWorkspaceSearchCall(
         ? { workspace_instance_id: codeExecutionContext.codeWorkspace.workspaceInstanceId }
         : {}),
       ...(codeExecutionContext.codeWorkspace?.linkedWorktrees ? { linked_worktrees: true } : {}),
-      ...(typeof args.path === 'string' && args.path.length > 0 ? { path: args.path } : {}),
+      ...(path.length > 0 ? { path } : {}),
       max_results: Number(maxResults),
       codeApiBaseUrl: codeExecutionContext.baseUrl,
       ...attachedWorkspaceRequestLimits(codeExecutionContext),
@@ -2648,11 +2766,7 @@ async function handleWorkspaceSearchCall(
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {
-      throw explainWorkspacePathRejection(
-        error,
-        'search',
-        `workspace/${typeof args.path === 'string' ? args.path : ''}`,
-      );
+      throw explainWorkspacePathRejection(error, 'search', `workspace/${path}`);
     }
     if (signal?.aborted === true && isAbortError(error)) throw error;
     logger.warn(
@@ -2697,6 +2811,7 @@ async function handleWorkspaceListCall(
       'path, after_path, or max_results is invalid for workspace file listing.',
     );
   }
+  const path = toWorkspaceRelativePath(args.path ?? '');
 
   try {
     const result = await options.listWorkspaceFiles({
@@ -2705,7 +2820,7 @@ async function handleWorkspaceListCall(
         ? { workspace_instance_id: codeExecutionContext.codeWorkspace.workspaceInstanceId }
         : {}),
       ...(codeExecutionContext.codeWorkspace?.linkedWorktrees ? { linked_worktrees: true } : {}),
-      ...(typeof args.path === 'string' && args.path.length > 0 ? { path: args.path } : {}),
+      ...(path.length > 0 ? { path } : {}),
       ...(typeof args.after_path === 'string' && args.after_path.length > 0
         ? { after_path: args.after_path }
         : {}),
@@ -2764,11 +2879,7 @@ async function handleWorkspaceListCall(
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {
-      throw explainWorkspacePathRejection(
-        error,
-        'list',
-        `workspace/${typeof args.path === 'string' ? args.path : ''}`,
-      );
+      throw explainWorkspacePathRejection(error, 'list', `workspace/${path}`);
     }
     if (signal?.aborted === true && isAbortError(error)) throw error;
     logger.warn(
@@ -3925,6 +4036,7 @@ async function writeSkillMd({
       suggested = allowed.reason;
     } else {
       parsedContent = stored;
+      content = keepStoredFrontmatter(skill.body, content);
     }
   }
   if (reviewed && revisions && userId && suggested != null) {
@@ -4229,10 +4341,10 @@ function attachedWorkspaceAuthoringPath(
   tc: ToolCallRequest,
   filePath: string,
 ): { filePath: string } | ToolExecuteResult {
-  if (!filePath.startsWith('workspace/')) {
+  if (filePath.startsWith('/')) {
     return errorResult(tc, 'Attached environment file paths must use "workspace/{relativePath}".');
   }
-  const relativePath = filePath.slice('workspace/'.length);
+  const relativePath = toWorkspaceRelativePath(filePath);
   const pathError = invalidSandboxAuthoringPath(relativePath);
   return pathError ? errorResult(tc, pathError) : { filePath: relativePath };
 }
@@ -5351,14 +5463,19 @@ async function handleReadFileCall(
    * model addressed the file with or without the explicit prefix. Use this
    * canonical path in the bash-fallback hints below so they never echo a
    * prefix-less `args.path` that points nowhere on disk. A file that stays in
-   * skill storage has no such path, so its hints name none. */
+   * skill storage has no such path, so its hints name none, or name it with the
+   * condition when only the skill's file list, not loaded here, could tell. */
   const sandboxFilePath = `/mnt/data/${SKILL_FILE_PREFIX}${skillName}/${relativePath}`;
-  const stored = selectCodeEnvSkillFiles(skill, [{ relativePath }], req?.config).length === 0;
+  const stored =
+    inferSkillFileCategory(relativePath) === 'reference' &&
+    storesSkillReferences(skill, req?.config);
   const storedNote =
-    'Files under references/ are not in the code environment, so bash cannot open it either.';
+    stored === 'scriptless'
+      ? `Files under references/ are in the code environment only if the skill has files under scripts/. If it has, invoke the skill first, then use bash to process: ${sandboxFilePath}`
+      : 'Files under references/ are not in the code environment, so bash cannot open it either.';
   const { start_line, max_lines } = tc.args as ReadFileRangeArguments;
-  /** A stored file has no bash route for its size, so it can be read in parts instead. */
-  const paged = stored && (start_line !== undefined || max_lines !== undefined);
+  /** A stored file may have no bash route for its size, so it can be read in parts instead. */
+  const paged = stored !== false && (start_line !== undefined || max_lines !== undefined);
   const pagingHint = `Call read_file again with start_line and max_lines to read it in parts.`;
 
   if (!getSkillFileByPath) {
@@ -5575,11 +5692,14 @@ async function handleReadFileCall(
       `File: ${args.path} (${buffer.length} bytes)\n\n`,
     );
   } catch (error) {
+    logger.warn('[handleReadFileCall] Skill file read failed', getSafeErrorMetadata(error));
     return {
       toolCallId: tc.id,
       status: 'error',
       content: '',
-      errorMessage: `Failed to read file: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      errorMessage: isMissingStorageFileError(error)
+        ? `File not found: "${relativePath}" in skill "${skillName}"`
+        : `"${args.path}" could not be read from skill storage.`,
     };
   }
 }
@@ -6089,6 +6209,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
   } = handlerOptions;
   /** Kept by each task this run sends to the background, for the turn that reports it. */
   const trigger = captureTrigger(runContext);
+  const callTrack: CallTrack = { causes: new Map(), usage: handlerOptions.turnUsage };
 
   const handler: EventHandler = {
     handle: async (_event: string, data: ToolExecuteBatchRequest) => {
@@ -6150,6 +6271,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
        * {@link createSkillFilesHandoff}); `undefined` leaves every other batch
        * fully concurrent. */
       let skillFilesHandoff: SkillFilesHandoff | undefined;
+      const calls = trackCalls(callTrack, toolCalls, runSignal);
       /** Reports a settled result so the agent graph can emit that call's
        * completion immediately instead of waiting for the whole batch;
        * `resolve` below remains the authoritative batch outcome. */
@@ -6158,6 +6280,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
          * the one place that observes a `skill` call settling whatever path
          * produced its result, including the filtered and error paths. */
         skillFilesHandoff?.record(result);
+        calls.report(result);
         try {
           onResult?.(result);
         } catch (callbackError) {
@@ -6193,6 +6316,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
               return;
             }
             const toolNames = [...new Set(allowedToolCalls.map((tc) => tc.name))];
+            calls.know(loadTools.given?.(toolNames, agentId, executionContext) ?? []);
 
             const runFileSharingActive = runFiles?.isActive() === true;
             if (runFileSharingActive) {
@@ -6279,6 +6403,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
               );
             }
             const toolMap = new Map(loadedTools.map((t) => [t.name, t]));
+            calls.know([...toolMap.keys(), ...(mcpSignIns?.keys() ?? []), ...HOST_FILE_TOOLS]);
             const loadedConfigurable = toolConfigurable as Record<string, unknown> | undefined;
             const authoredScopeKey = JSON.stringify(authoredScope);
             let resumedSkillConfigurable = resumedSkillConfigurables.get(authoredScopeKey);
@@ -6456,9 +6581,9 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             };
             /** Provenance is the resolved tool instance, never the output. */
             const recordAttachedCommand = (tc: ToolCallRequest, tool: unknown): void => {
-              if (tc.stepId && isAttachedWorkspaceBashTool(tool)) {
-                attachedCommandStepIds?.add(tc.stepId);
-              }
+              if (!isAttachedWorkspaceBashTool(tool)) return;
+              calls.command(tc.id);
+              if (tc.stepId) attachedCommandStepIds?.add(tc.stepId);
             };
             const authoringQueues = new Map<string, Promise<void>>();
             const sandboxAuthoringContexts = new Map<string, SandboxSessionContext>();
@@ -6558,6 +6683,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                   ? undefined
                   : backgroundTaskRegistry.reserveCapacity(registration);
               if (capacityAdmission != null && 'atCapacity' in capacityAdmission) {
+                calls.refuse(tc.id);
                 return {
                   toolCallId: tc.id,
                   status: 'success' as const,
@@ -6596,6 +6722,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                 };
               }
               if (detachedReservation?.status === 'terminal') {
+                calls.skip(tc.id);
                 if (capacityPermit != null) {
                   backgroundTaskRegistry.releaseCapacity(capacityPermit);
                 }
@@ -6618,6 +6745,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                 if (capacityPermit != null) {
                   backgroundTaskRegistry.releaseCapacity(capacityPermit);
                 }
+                calls.skip(tc.id);
                 return {
                   toolCallId: tc.id,
                   status: 'success' as const,
@@ -6651,6 +6779,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                 if (detachedReservation?.status === 'reserved') {
                   throw new Error('Detached Event Actor lost its pre-admitted background capacity');
                 }
+                calls.refuse(tc.id);
                 return {
                   toolCallId: tc.id,
                   status: 'success' as const,
@@ -6658,6 +6787,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                 };
               }
               const { task, isNew } = created;
+              if (!isNew) calls.skip(tc.id);
               let completionPreregistered = task.completionWakeup === true;
               let completionAdmission: BackgroundToolWakeupAdmission | undefined;
               if (isNew) {
@@ -7125,6 +7255,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                 invokePromise = invokePromise.finally(() =>
                   finishToolApprovalDispatch(approvalDispatch),
                 );
+                calls.settle(tc.id, invokePromise, () => backgroundAbortSource);
                 const persistDetachedTerminal = async (
                   input:
                     | { status: 'succeeded'; result: unknown }
@@ -7879,6 +8010,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                   const signIn = mcpSignIns?.get(tc.name);
                   if (signIn) {
                     try {
+                      calls.start(tc.id);
                       const { content, toolAdditions } = await observeToolExecution(
                         toolTelemetryIdentity(tc, 'foreground'),
                         () =>
@@ -7892,6 +8024,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                       return { toolCallId: tc.id, status: 'success', content, toolAdditions };
                     } catch {
                       /** It only rejects when the run was stopped while the user was asked. */
+                      calls.stop(tc.id);
                       return runSignal?.reason instanceof SteerToolInterrupt
                         ? interruptedToolResult(tc.id)
                         : errorResult(tc, 'The sign-in was stopped.');
@@ -7943,6 +8076,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                     }
                     let handlerResult: ToolExecuteResult;
                     try {
+                      calls.start(tc.id);
                       handlerResult = await observeToolExecution(
                         toolTelemetryIdentity(tc, 'foreground'),
                         async () => {
@@ -8009,6 +8143,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                         { signal: runSignal },
                       );
                     } catch (toolError) {
+                      if (isOwnedAbortError(toolError, runSignal)) calls.stop(tc.id);
                       if (toolError instanceof ContentFilterError) {
                         logger.error(`[ON_TOOL_EXECUTE] Tool ${tc.name} error`, {
                           name: toolError.name,
@@ -8311,6 +8446,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                     if (filtered != null) {
                       return filtered;
                     }
+                    calls.start(tc.id);
                     const result = await observeToolExecution(
                       toolTelemetryIdentity(tc, 'foreground'),
                       () =>
@@ -8427,6 +8563,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                       }),
                     };
                   } catch (toolError) {
+                    if (isOwnedAbortError(toolError, runSignal)) calls.stop(tc.id);
                     if (toolError instanceof ContentFilterError) {
                       logger.error(`[ON_TOOL_EXECUTE] Tool ${tc.name} error`, {
                         name: toolError.name,
@@ -8527,6 +8664,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             resolve(results);
           } catch (error) {
             logger.error('[ON_TOOL_EXECUTE] Fatal error:', error);
+            calls.drop();
             reject(error as Error);
           }
         });
@@ -8537,6 +8675,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
     },
   };
   authoredSkills.bind(handler);
+  bindCallTrack(handler, callTrack);
   bindCalculatorLoader(handler, loadTools, (call, req, content) =>
     content === undefined
       ? filteredToolArgumentsResult(call, req, call.args) != null

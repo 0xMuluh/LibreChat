@@ -206,7 +206,7 @@ it('searches once after typing, keeps the search in the address and can clear it
   await screen.findByRole('link', { name: 'Garden' });
   listed.mockResolvedValue({ data: [], nextCursor: null });
   await userEvent.type(screen.getByRole('textbox', { name: 'Search artifacts' }), ' rose ');
-  expect(await screen.findByText('No artifact has this in its title.')).toBeInTheDocument();
+  expect(await screen.findByText('No artifact has this in its title')).toBeInTheDocument();
   expect(listed).toHaveBeenCalledTimes(2);
   expect(asked()).toEqual({ scope: 'mine', archived: false, query: 'rose' });
   expect(address).toBe('/workspace/artifacts?q=rose');
@@ -234,7 +234,7 @@ it('explains an empty library', async () => {
 it('can try again when the list does not load', async () => {
   listed.mockRejectedValueOnce(refusal(500));
   open();
-  expect(await screen.findByText('The artifacts could not be loaded')).toBeInTheDocument();
+  expect(await screen.findByText("Couldn't load your artifacts")).toBeInTheDocument();
   expect(screen.queryByText('No artifacts yet')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('link', { name: 'Garden' })).toBeInTheDocument();
@@ -249,7 +249,7 @@ it('repeats only the page that did not load, and shows an artifact that moved on
   listed.mockResolvedValueOnce({ data: [entry('Garden'), entry('Plan')], nextCursor: 'next' });
   listed.mockRejectedValueOnce(refusal(500));
   open();
-  expect(await screen.findByText('The artifacts could not be loaded')).toBeInTheDocument();
+  expect(await screen.findByText("Couldn't load your artifacts")).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Plan' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('link', { name: 'Roof' })).toBeInTheDocument();

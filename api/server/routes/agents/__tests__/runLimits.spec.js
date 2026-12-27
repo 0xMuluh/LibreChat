@@ -31,15 +31,28 @@ jest.mock('@librechat/api', () => ({
   }),
   createAgentTriggerIngressHandlers: () => ({ enqueueEvent: jest.fn(), getEvent: jest.fn() }),
   createMessageFilterPii: () => mockStep('pii'),
+  rejectImageArea: (_req, _res, next) => next(),
   createRunAdmission: (...args) => jest.requireActual('@librechat/api').createRunAdmission(...args),
+  createRunIngress: (...args) => jest.requireActual('@librechat/api').createRunIngress(...args),
+  createRunGrantReader: () => jest.fn(),
+  createEventRowReader: () => jest.fn(),
+  createTurnSignInReader: () => jest.fn(),
+  createQueuedSessionReader: () => jest.fn(),
+  createRunSignInSwitch: () => ({
+    use: jest.fn(),
+    client: jest.fn(),
+    exchangeVia: (local) => local,
+  }),
   createRemoteModeration: () => mockStep('moderation'),
   createStoredToolContinuation: () => mockStep('continue'),
   createStoredChatReader: () => mockStep('stored'),
+  createChatContinuationCheck: () => (_req, _res, next) => next(),
   keyRunContext: (_req, _res, next) => next(),
   restoreResponseToolSchemas: (_req, _res, next) => next(),
   reportLocatorTraversalFailure: jest.fn(),
 }));
 jest.mock('@librechat/data-schemas', () => ({ logger: { error: jest.fn() } }));
+jest.mock('~/server/services/Config', () => ({ getAppConfig: jest.fn() }));
 jest.mock('~/server/services/BackgroundSignIn', () => ({
   attach: (_req, _res, next) => next(),
 }));
@@ -71,7 +84,8 @@ jest.mock('~/server/middleware', () => {
     jest.requireActual('@librechat/api');
   return {
     checkBan: (_req, _res, next) => next(),
-    configMiddleware: (_req, _res, next) => next(),
+    strictConfigMiddleware: (req, _res, next) =>
+      next(req.get('x-test-no-config') ? new Error('override lookup failed') : undefined),
     requireTermsAcceptance: (_req, _res, next) => next(),
     agentEventUserLimiter: (_req, _res, next) => next(),
     agentRunLimiters: createAgentRunRateLimiters({
@@ -222,6 +236,22 @@ describe('agent run route limits', () => {
       await post(path, { 'x-test-user': user }).expect(200);
 
       expect(mockOrder.at(-1)).toBe(run);
+    },
+  );
+
+  it.each([
+    ['post', paths.completion],
+    ['post', paths.response],
+    ['post', '/api/agents/v1/events'],
+    ['get', '/api/agents/v1/models'],
+    ['get', '/api/agents/v1/responses/models'],
+    ['post', '/api/agents/a2a/v1/agent'],
+  ])(
+    "%s %s does nothing while the caller's own configuration is unavailable",
+    async (method, path) => {
+      const headers = { 'x-test-user': fresh('user'), 'x-test-no-config': '1' };
+      await request(app)[method](path).set(headers).send().expect(500);
+      expect(mockOrder).toEqual([]);
     },
   );
 

@@ -1580,8 +1580,8 @@ describe('MCPManager', () => {
         enabled: true,
         user: mockUser,
         secret: 'test',
-        write: async ({ itemId, failed }) => {
-          if (failed) failures.push(itemId);
+        write: async (...uses) => {
+          for (const { itemId, failed } of uses) if (failed) failures.push(itemId);
         },
       });
       const stop = new AbortController();
@@ -2110,7 +2110,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
-        identify: jest.fn(() => 'identity'),
+        identify: jest.fn(() => ['identity']),
         readScope: jest.fn(),
       });
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -2194,7 +2194,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
-        identify: jest.fn(() => 'identity'),
+        identify: jest.fn(() => ['identity']),
         readScope: jest.fn(),
       });
       const request = jest.fn(async ({ method }: { method: string }) => {
@@ -2350,7 +2350,7 @@ describe('MCPManager', () => {
       const manager = new MCPManager(undefined, undefined, {
         create: jest.fn(() => 'binding'),
         verify: jest.fn(() => true),
-        identify: jest.fn(() => 'identity'),
+        identify: jest.fn(() => ['identity']),
         readScope: jest.fn(),
       });
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -4772,7 +4772,7 @@ describe('MCPManager', () => {
 
       expect(mockResolveOboToken).toHaveBeenCalledWith(
         mockUser,
-        serverConfig.obo,
+        { ...serverConfig.obo, mcpServer: serverName },
         mockOboTokenResolver,
         mockUpstreamTokenProvider,
         undefined,
@@ -4854,7 +4854,7 @@ describe('MCPManager', () => {
       );
       expect(mockResolveOboToken).toHaveBeenCalledWith(
         mockUser,
-        serverConfig.obo,
+        { ...serverConfig.obo, mcpServer: serverName },
         mockOboTokenResolver,
         expect.any(Function),
         undefined,
@@ -5163,7 +5163,7 @@ describe('MCPManager', () => {
       expect(mockResolveOboToken).toHaveBeenNthCalledWith(
         2,
         mockUser,
-        serverConfig.obo,
+        { ...serverConfig.obo, mcpServer: serverName },
         mockOboTokenResolver,
         mockUpstreamTokenProvider,
         undefined,
@@ -5988,7 +5988,7 @@ describe('MCPManager', () => {
     const appBindingCodec = {
       create: jest.fn(() => 'binding'),
       verify: jest.fn(() => true),
-      identify: jest.fn(() => 'identity'),
+      identify: jest.fn(() => ['identity']),
       readScope: jest.fn(),
     };
     const createAppManager = (configs: t.MCPServers) =>

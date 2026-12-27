@@ -1,16 +1,23 @@
 import { logger } from '@librechat/data-schemas';
 import type { createMethods } from '@librechat/data-schemas';
+import type { ToolCause } from 'librechat-data-provider';
 import type { ServerRequest } from '~/types';
 
 import { createAgentUsage } from './runs';
 
 export type UsageWriter = ReturnType<typeof createMethods>['recordItemUsage'];
+type Uses = Parameters<UsageWriter>;
 
 export type TurnUsage = {
-  agents: ReturnType<typeof createAgentUsage>;
+  /** Absent on a resumed turn, whose first part already counted its agents. */
+  agents?: ReturnType<typeof createAgentUsage>;
   skill(id: string): void;
   prompt(id: string): void;
   mcp(id: string, failed: boolean): void;
+  /** One call of a tool, with the cause when it gave no result. */
+  tool(name: string, cause?: ToolCause): void;
+  /** The cause a background call ended with. The call itself was counted when it was sent. */
+  settle(name: string, cause: ToolCause | undefined, sent: Date): void;
 };
 
 type Options = {
@@ -18,7 +25,7 @@ type Options = {
   retentionDays?: number;
   user?: { id?: string; tenantId?: string } | null;
   isResume?: boolean;
-  secret?: string;
+  secret?: string | Buffer;
   write?: UsageWriter;
 };
 
@@ -32,7 +39,7 @@ export function createTurnUsage({
   write,
 }: Options): TurnUsage | undefined {
   const userId = user?.id;
-  if (enabled !== true || isResume || !userId) {
+  if (enabled !== true || !userId) {
     return;
   }
   if (!secret || !write) {
@@ -42,28 +49,48 @@ export function createTurnUsage({
 
   const tenantId = user?.tenantId;
   const skills = new Set<string>();
-  const record = (kind: 'agent' | 'skill' | 'prompt' | 'mcp', itemId: string, failed = false) => {
-    const at = new Date();
-    setImmediate(() => {
-      void Promise.resolve()
-        .then(() => write({ kind, itemId, userId, tenantId, secret, at, retentionDays, failed }))
-        .catch(() => logger.warn('[usage] Dropped item usage write', { kind }));
-    });
+  const actor = { userId, tenantId, secret, retentionDays };
+  let due: Uses = [];
+  /** Uses recorded in the same moment, such as an MCP call and its tool, share one write. */
+  const flush = () => {
+    const uses = due;
+    due = [];
+    void Promise.resolve()
+      .then(() => write(...uses))
+      .catch(() => {
+        const kind = [...new Set(uses.map((use) => use.kind))].join();
+        logger.warn('[usage] Dropped item usage write', { kind });
+      });
   };
+  const record = (use: Omit<Uses[number], keyof typeof actor>) => {
+    if (due.length === 0) setImmediate(flush);
+    due.push({ at: new Date(), failed: false, ...use, ...actor });
+  };
+  /** Each call is made once, before or after an approval, so a resumed turn counts its own. */
+  const calls = {
+    mcp(id: string, failed: boolean) {
+      record({ kind: 'mcp', itemId: id, failed });
+    },
+    tool(name: string, cause?: ToolCause) {
+      record({ kind: 'tool', itemId: name, cause });
+    },
+    settle(name: string, cause: ToolCause | undefined, sent: Date) {
+      if (cause) record({ kind: 'tool', itemId: name, cause, at: sent, uses: 0 });
+    },
+  };
+  if (isResume) return { ...calls, skill() {}, prompt() {} };
 
   return {
-    agents: createAgentUsage((id, failed) => record('agent', id, failed)),
+    ...calls,
+    agents: createAgentUsage((itemId, failed) => record({ kind: 'agent', itemId, failed })),
     skill(id) {
       if (!skills.has(id)) {
         skills.add(id);
-        record('skill', id);
+        record({ kind: 'skill', itemId: id });
       }
     },
-    mcp(id, failed) {
-      record('mcp', id, failed);
-    },
     prompt(id) {
-      record('prompt', id);
+      record({ kind: 'prompt', itemId: id });
     },
   };
 }
@@ -74,7 +101,7 @@ type UsageSettings = { usageStats?: boolean; usageStatsRetentionDays?: number };
 export function createConfiguredTurnUsage(
   settings: UsageSettings | undefined,
   { user, isResume }: Pick<Options, 'user' | 'isResume'>,
-  { getSecret, write }: { getSecret: () => string | undefined; write?: UsageWriter },
+  { getSecret, write }: { getSecret: () => string | Buffer | undefined; write?: UsageWriter },
 ): TurnUsage | undefined {
   return createTurnUsage({
     enabled: settings?.usageStats,
@@ -89,14 +116,14 @@ export function createConfiguredTurnUsage(
 /** Bind collection to the foreground turn, before any agents or tools are initialized. */
 export function withTurnUsage<T extends { req: ServerRequest; isResume?: boolean }, R>(
   initialize: (params: T & { turnUsage?: TurnUsage }) => R,
-  storage: Pick<Options, 'secret' | 'write'>,
+  storage: { getSecret: () => string | Buffer | undefined; write?: UsageWriter },
 ): (params: T) => R {
   return (params: T) => {
     const { req, isResume } = params;
     const turnUsage = createConfiguredTurnUsage(
       req.config?.interfaceConfig,
       { user: req.user, isResume },
-      { getSecret: () => storage.secret, write: storage.write },
+      storage,
     );
     return initialize({ ...params, turnUsage });
   };

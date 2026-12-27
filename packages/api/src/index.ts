@@ -40,6 +40,7 @@ export * from './mcp/signin';
 export * from './mcp/selection';
 export * from './mcp/oauth';
 export * from './mcp/oauth/routes';
+export { limitExchanges } from './mcp/oauth/exchange';
 export * from './mcp/auth';
 export * from './mcp/zod';
 export * from './mcp/errors';
@@ -72,6 +73,7 @@ export * from './mcp/reinitialize';
 export * from './mcp/readiness';
 export * from './mcp/saved';
 export * from './mcp/connect';
+export * from './mcp/publish';
 export * from './mcp/icons';
 /* Utilities */
 export * from './mcp/utils';
@@ -111,6 +113,7 @@ export type { SearchPolicy } from './search/evidence';
 /* Imports */
 export * from './imports';
 export * from './import/file';
+export { extractLibreChatMessages, flattenLibreChatMessages } from './import/json';
 export * from './import/importers';
 export * from './import/routes';
 /* Memory */
@@ -216,6 +219,7 @@ export * from './channels/discord/ingress';
 export * from './channels/discord/execution';
 export { applyDiscordAskMemoryPolicy } from './channels/discord/ask';
 export { applyTurnMemoryPolicy } from './agents/chat/policy';
+export { createTurnSteps } from './agents/chat/steps';
 export { createDiscordAskSender } from './channels/discord/commandAuthority';
 export {
   normalizeDiscordInteraction,
@@ -258,6 +262,7 @@ export * from './channels/artifacts';
 export * from './channels/artifactStorage';
 export * from './channels/inboundFiles';
 export * from './channels/cleanup';
+export * from './channels/appCheck';
 export * from './channels/summary';
 export * from './tracking/request';
 

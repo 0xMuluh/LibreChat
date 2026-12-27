@@ -219,7 +219,7 @@ export default function ActionsInput({
 
   const getButtonContent = () => {
     if (updateAgentAction.isLoading) {
-      return <Spinner className="icon-md" />;
+      return <Spinner className="size-4" />;
     }
 
     if (action?.action_id != null && action.action_id) {
@@ -279,7 +279,7 @@ export default function ActionsInput({
       </div>
       {(data || showSkeleton) && (
         <div className="mt-4 flex min-h-0 flex-1 flex-col">
-          <h3 className={cn(labelVariants(), 'mb-1 shrink-0 font-medium')}>
+          <h3 className={cn(labelVariants({ variant: 'field' }), 'mb-1 shrink-0')}>
             {localize('com_ui_available_actions')}
           </h3>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -306,9 +306,7 @@ export default function ActionsInput({
       <OGDialog open={isSchemaDialogOpen} onOpenChange={setIsSchemaDialogOpen}>
         <OGDialogContent className="flex h-[85vh] max-h-[85vh] w-11/12 max-w-5xl flex-col gap-3">
           <OGDialogHeader className="space-y-0 pe-10">
-            <OGDialogTitle className="text-start text-sm font-medium">
-              {localize('com_ui_schema')}
-            </OGDialogTitle>
+            <OGDialogTitle className="text-start">{localize('com_ui_schema')}</OGDialogTitle>
             <OGDialogDescription className="sr-only">
               {localize('com_ui_enter_openapi_schema')}
             </OGDialogDescription>

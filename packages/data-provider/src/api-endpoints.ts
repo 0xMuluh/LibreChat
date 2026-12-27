@@ -282,6 +282,12 @@ export const chatArtifacts = (conversationId: string, targetMessageId?: string) 
   `${getSharedLink(encodeURIComponent(conversationId))}/artifacts${buildQuery({ targetMessageId })}`;
 export const sharedArtifact = (shareId: string, artifactId: string, version: number) =>
   `${shareMessages(encodeURIComponent(shareId))}/artifacts/${encodeURIComponent(artifactId)}/versions/${version}`;
+/** What a page shows in one of its places, for a person, a visitor or a reader of a chat. */
+export const sharedArtifactEmbeds = (shareId: string) =>
+  `${shareMessages(encodeURIComponent(shareId))}/artifacts/embeds`;
+/** What an open artifact of a shared chat asks about what it shows. */
+export const sharedArtifactCheck = (shareId: string, artifactId: string, version: number) =>
+  `${sharedArtifact(shareId, artifactId, version)}/check`;
 /** Files of a shared chat, opened by what opens the chat: its link, or the project it is shared
  *  with, where `shareId` is the id of the shared chat. */
 export const sharedFile = (shareId: string, fileId: string, projectId?: string) =>
@@ -670,7 +676,9 @@ export const fixedScheduleStream = (conversationId: string) =>
 
 export const liveCompaction = () => `${BASE_URL}/api/agents/chat/compact`;
 
-export const activeJobs = () => `${BASE_URL}/api/agents/chat/active`;
+/** With the id of a chat as `scheduled`, the answer also says what schedules plan for it. */
+export const activeJobs = (params: { scheduled?: string } = {}) =>
+  `${BASE_URL}/api/agents/chat/active${buildQuery(params)}`;
 
 const agentQueuedTurnsRoot = `${BASE_URL}/api/agents/chat/queued-turns`;
 export const agentQueuedTurns = (protocolVersion?: 2 | 3) =>
@@ -823,6 +831,7 @@ export const scheduleMCPConsent = (id: string) => `${schedule(id)}/mcp-consent`;
 /** What a schedule of an agent could be allowed, asked before the schedule exists. */
 export const scheduleMCPOffer = () => `${schedules()}/mcp-consent/offer`;
 export const runSchedule = (id: string) => `${schedule(id)}/run`;
+export const scheduleWait = (id: string) => `${schedule(id)}/wait`;
 
 /* Agent event subscriptions */
 export const agentEvents = () => `${BASE_URL}/api/agents/events`;
@@ -832,9 +841,13 @@ export const agentEventSubscriptions = (agentId?: string) =>
 export const agentEventSubscription = (id: string) =>
   `${agentEvents()}/subscriptions/${encodeURIComponent(id)}`;
 export const agentEventSubscriptionGrant = (id: string) => `${agentEventSubscription(id)}/grant`;
+/** What a subscription of an agent could be allowed, asked before the subscription exists. */
+export const agentEventSubscriptionOffer = () => `${agentEvents()}/subscriptions/offer`;
 export const agentEventSubscriptionGrants = () => `${agentEvents()}/subscriptions/grants`;
 export const agentEventWatches = (conversationId: string) =>
   `${agentEvents()}/watches${buildQuery({ conversationId })}`;
+export const agentEventSubscriptionWatches = (subscription: string): string =>
+  `${agentEvents()}/watches${buildQuery({ subscription })}`;
 export const agentEventWatch = (id: string) => `${agentEvents()}/watches/${encodeURIComponent(id)}`;
 export const agentEventSubscriptionRuns = (id: string, limit?: number) =>
   `${agentEventSubscription(id)}/runs${buildQuery({ limit })}`;
@@ -918,19 +931,33 @@ export const approveSkillSuggestion = (id: string, suggestionId: string) =>
 export const artifacts = (params: TArtifactListParams = {}) =>
   `${BASE_URL}/api/artifacts${buildQuery({ ...params })}`;
 export const artifact = (id: string) => `${artifacts()}/${encodeURIComponent(id)}`;
+export const artifactEmbeds = () => `${artifacts()}/embeds`;
 export const artifactArchive = (id: string) => `${artifact(id)}/archive`;
 export const artifactCopy = (id: string) => `${artifact(id)}/copy`;
 export const artifactLink = (id: string) => `${artifact(id)}/link`;
 export const publicArtifact = (linkId: string) =>
   `${BASE_URL}/api/share/artifact/${encodeURIComponent(linkId)}`;
+export const publicArtifactEmbeds = (linkId: string) => `${publicArtifact(linkId)}/embeds`;
+export const publicArtifactCheck = (linkId: string) => `${publicArtifact(linkId)}/check`;
 export const artifactVersions = (id: string, params: TArtifactVersionListParams = {}) =>
   `${artifact(id)}/versions${buildQuery({ ...params })}`;
 export const artifactVersion = (id: string, version: TArtifactVersionRef) =>
   `${artifactVersions(id)}/${version}`;
 export const artifactView = (id: string, version: TArtifactVersionRef) =>
   `${artifactVersion(id, version)}/view`;
+export const artifactHidden = (id: string, version: TArtifactVersionRef) =>
+  `${artifactVersion(id, version)}/embeds`;
 export const artifactReport = (id: string, number: number) =>
   `${artifactVersion(id, number)}/report`;
+
+export const artifactMarkup = (id: string, number: number) =>
+  `${artifactVersion(id, number)}/markup`;
+export const artifactNotes = (id: string) => `${artifact(id)}/notes`;
+export const artifactNoteNames = (id: string) => `${artifact(id)}/note-names`;
+export const artifactNote = (id: string, noteId: string) =>
+  `${artifactNotes(id)}/${encodeURIComponent(noteId)}`;
+export const artifactVersionNotes = (id: string, number: number) =>
+  `${artifactVersion(id, number)}/notes`;
 export const artifactCalls = (id: string, number: number) => `${artifactVersion(id, number)}/calls`;
 export const artifactQuestion = (id: string, number: number) =>
   `${artifactVersion(id, number)}/consent`;
@@ -1048,6 +1075,10 @@ export const banner = () => `${BASE_URL}/api/banner`;
 // Message Feedback
 export const feedback = (conversationId: string, messageId: string) =>
   `${BASE_URL}/api/messages/${conversationId}/${messageId}/feedback`;
+
+// Rating of a tool call
+export const toolRating = (conversationId: string, messageId: string) =>
+  `${BASE_URL}/api/messages/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}/rating`;
 
 // Two-Factor Endpoints
 export const enableTwoFactor = () => `${BASE_URL}/api/auth/2fa/enable`;

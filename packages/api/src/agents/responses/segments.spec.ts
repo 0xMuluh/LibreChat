@@ -1,8 +1,15 @@
 import { ContentTypes } from '@librechat/agents';
 import { ContentTypes as PartTypes } from 'librechat-data-provider';
-import type { SubagentIdentity, TMessageContentParts } from 'librechat-data-provider';
+import type {
+  ToolCause,
+  ToolRating,
+  SubagentIdentity,
+  TMessageContentParts,
+} from 'librechat-data-provider';
 import type { Response, OutputItem, RunSummary, Usage } from './types';
 import {
+  responseCauses,
+  responseRatings,
   responseSummary,
   responseSubagents,
   responseContextMeta,
@@ -228,6 +235,12 @@ it.each([undefined, '', '{}', 'null', '{"output":1}', 'not json'])(
   },
 );
 
+it('keeps what the part before a pause went without', () => {
+  const skipped = [{ server: 'files', status: 'mcp_reauth_required' as const }];
+  const before = { ...response([], 1, '1'), mcp: skipped };
+  expect(combineResponseSegments(before, response([], 1, '1'), 'intent').mcp).toEqual(skipped);
+});
+
 it('keeps output IDs unique even when independent segments generate the same message ID', () => {
   const combined = combineResponseSegments(
     response([message('same', 'Before')], 1, '0.1'),
@@ -451,6 +464,53 @@ describe('how a run counted and shortened its context', () => {
   it('is refused when what was stored is something else', () => {
     const stored = JSON.parse('{"contextMeta":{"calibrationRatio":"high"}}');
     expect(() => readResponseProjectionState(reply(), stored)).toThrow(RangeError);
+  });
+});
+
+describe('how the calls of a run ended', () => {
+  const reply = (id: string, cause?: ToolCause, rating?: ToolRating) => {
+    const value = response([call(id + '-item', id), result(id + '-result', id, '[]')], 1, '0.1');
+    if (cause) value[responseCauses] = new Map([[id, cause]]);
+    if (rating) value[responseRatings] = new Map([[id, rating]]);
+    return value;
+  };
+  const restore = (from: Response) => {
+    const value: Response = JSON.parse(JSON.stringify(from));
+    const state = JSON.stringify(captureResponseProjectionState(from) ?? {});
+    readResponseProjectionState(value, JSON.parse(state));
+    return value;
+  };
+  const causes = (from: Response) =>
+    projectResponseMessage(from).content.map((part) =>
+      'tool_call' in part ? part.tool_call?.cause : undefined,
+    );
+
+  it('is stored with each call, before and after a pause, and shown to no caller', () => {
+    const paused = restore(reply('first', 'empty'));
+    expect(causes(paused)).toEqual(['empty']);
+    const whole = combineResponseSegments(paused, reply('second', 'timeout'), 'resume');
+    expect(causes(whole)).toEqual(['empty', 'timeout']);
+    expect(JSON.stringify(whole)).not.toContain('timeout');
+  });
+
+  it('keeps the ratings with their calls in the same way', () => {
+    const paused = restore(reply('first', undefined, { verdict: 'yes', probability: 0.9 }));
+    const resumed = reply('second', undefined, { verdict: 'no', reason: 'wrong_target' });
+    const whole = combineResponseSegments(paused, resumed, 'resume');
+    const ratings = projectResponseMessage(whole).content.map((part) =>
+      'tool_call' in part ? part.tool_call?.rating : undefined,
+    );
+    expect(ratings).toEqual([
+      { verdict: 'yes', probability: 0.9 },
+      { verdict: 'no', reason: 'wrong_target' },
+    ]);
+    expect(JSON.stringify(whole)).not.toContain('verdict');
+  });
+
+  it('is absent for a call that gave one', () => {
+    const [part] = projectResponseMessage(reply('first')).content;
+    expect(part).toHaveProperty('tool_call');
+    expect(part).not.toHaveProperty('tool_call.cause');
   });
 });
 

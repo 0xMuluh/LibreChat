@@ -25,35 +25,28 @@ const {
   createAgentEventBindingHandlers,
   createAgentTriggerIngressHandlers,
   createMessageFilterPii,
-  createRemoteModeration,
-  admitChatCompletionOutputProtection,
   createStoredChatReader,
 } = require('@librechat/api');
-const {
-  OpenAIChatCompletionController,
-  ListModelsController,
-  GetModelController,
-} = require('~/server/controllers/agents/openai');
+const { ListModelsController, GetModelController } = require('~/server/controllers/agents/openai');
 const {
   checkBan,
   agentRunLimiters,
-  configMiddleware,
-  agentRunConcurrency,
   agentEventUserLimiter,
   requireTermsAcceptance,
+  strictConfigMiddleware,
 } = require('~/server/middleware');
 const {
   enqueueAgentTrigger,
   getAgentTriggerDeliveryStatus,
 } = require('~/server/services/Agents/triggers');
 const {
-  checkAgentPermission,
   checkAgentTriggerPermission,
   preAuthTenantMiddleware,
   requireRemoteAgentAuth,
   checkRemoteAgentsFeature,
 } = require('./middleware');
-const backgroundSignIn = require('~/server/services/BackgroundSignIn');
+const runIngress = require('~/server/services/Agents/host');
+const { chatCompletion } = require('./execution');
 const db = require('~/models');
 
 const router = express.Router();
@@ -66,6 +59,7 @@ const eventBindingHandlers = createAgentEventBindingHandlers({
   getConvo: db.getConvo,
   getBinding: db.getAgentEventBinding,
   getMessage: db.getMessage,
+  findKeyAnswer: db.findKeyAnswer,
   deleteConvos: db.deleteConvos,
   reserveThread: db.reserveSubagentThread,
 });
@@ -74,7 +68,7 @@ router.use(preAuthTenantMiddleware);
 router.use(requireRemoteAgentAuth);
 router.use(checkBan);
 router.use(requireTermsAcceptance);
-router.use(configMiddleware);
+router.use(strictConfigMiddleware);
 router.use(checkRemoteAgentsFeature);
 router.use(keyRunContext);
 
@@ -138,12 +132,8 @@ router.get('/events/:id', eventHandlers.getEvent);
 router.post(
   '/chat/completions',
   ...agentRunLimiters,
-  admitChatCompletionOutputProtection,
-  checkAgentPermission,
-  backgroundSignIn.attach,
-  createRemoteModeration('chat.completions', process.env),
-  agentRunConcurrency.admit,
-  agentRunConcurrency.run(OpenAIChatCompletionController),
+  runIngress.handOver('chat.completions'),
+  ...chatCompletion,
 );
 
 const storedChat = { getMessages: db.getMessages, getConvo: db.getConvo };

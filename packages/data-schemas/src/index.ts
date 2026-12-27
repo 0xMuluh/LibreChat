@@ -14,6 +14,7 @@ export * from './roles/changes';
 export { createModels } from './models';
 export { isArtifactCursor } from './methods/exhibit/read';
 export { renameNote, sharedFileIds } from './methods/share';
+export { deriveUsageKey } from './methods/usage';
 export { hasLiveEmbed, isSafeArtifactPath, NO_ARTIFACT_CALLS } from './methods/exhibit/manifest';
 export { ARTIFACT_TITLE_MAX_LENGTH, ARTIFACT_BUNDLE_ENTRY } from './schema/exhibit';
 export {
@@ -107,13 +108,17 @@ export {
   createAgentKeyMCPConsentStorage,
   createScheduleMCPConsentStorage,
 } from './methods/runGrant';
-export type { OwnedRunGrant, SubscriptionGrantStorage } from './methods/runGrant';
+export type {
+  OwnedRunGrant,
+  RunGrantExtension,
+  SubscriptionGrantStorage,
+} from './methods/runGrant';
 export {
   fixedOccurrenceToken,
   withFixedScheduleWriter,
   FixedScheduleConflict,
 } from './methods/fixedSchedule';
-export { createTriggerRuns } from './methods/triggerRun';
+export { createTriggerRuns, stoppedByPerson } from './methods/triggerRun';
 export type { TriggerRuns, TriggerRunAnswering, TriggerRunStopping } from './methods/triggerRun';
 export { createConnections } from './methods/connection';
 export type {
@@ -158,6 +163,7 @@ export type {
   SubscriptionDraft,
   SubscriptionPatch,
   SubscriptionWrite,
+  SubscriptionRenewal,
 } from './methods/subscription';
 export { createWatches } from './methods/watch';
 export type {
@@ -351,6 +357,7 @@ export {
   isReservedTenantId,
 } from './config/tenantContext';
 export type { TenantContext, KeySpend } from './config/tenantContext';
+export { isTenantIsolationStrict, resetTenantStrictCache } from './tenant/policy';
 export {
   MCPServerNameMigrationError,
   createMCPAuthorityLookupIndexes,
@@ -362,6 +369,8 @@ export {
   warnOnMissingSearchTokens,
   backfillAgentFavoriteCounts,
   migrateAgentMCPGrants,
+  formatAgentMCPGrantReport,
+  warnOnUnmigratedAgentMCPGrants,
   migrateAzureBlobURLs,
   warnOnUnbackfilledAgentFavoriteCounts,
 } from './migrations';

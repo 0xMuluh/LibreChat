@@ -586,6 +586,36 @@ describe('spend admission', () => {
     }
   });
 
+  test("an event's turn that could not be checked is answered as what is tried again", async () => {
+    const event = () =>
+      Object.assign(request({ conversationId: 'c1' }), asTurn({ triggered: true }));
+    const fails = () => {
+      throw new Error('no store');
+    };
+    hooks.runAdmissions.push({ name: 'budgets', fn: fails });
+    hooks.writeGuards.push({ name: 'signoff', fn: fails });
+    const run = response();
+    const write = response();
+
+    expect(await refuseRun(event(), run)).toBe(true);
+    expect(await refuseConversationWrite(event(), write, 'c1', 'message.create')).toBe(true);
+    expect(run.status).toHaveBeenCalledWith(503);
+    expect(write.status).toHaveBeenCalledWith(503);
+  });
+
+  test("an add-on's refusal of an event's run stays final", async () => {
+    hooks.runAdmissions.push({
+      name: 'budgets',
+      fn: () => ({ allowed: false, reason: 'Budget spent' }),
+    });
+    const res = response();
+    const req = Object.assign(request(), asTurn({ triggered: true }));
+
+    expect(await refuseRun(req, res)).toBe(true);
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({ error: 'Budget spent' });
+  });
+
   test("the audit entry carries the requester's tenant", async () => {
     const audit = jest.fn(async () => undefined);
     setAddonAuditRecorder(audit);

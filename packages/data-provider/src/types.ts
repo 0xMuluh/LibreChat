@@ -14,6 +14,7 @@ import type {
   CodeEnvironmentUserConfigSchema,
   CodeEnvironmentUserSettings,
   ResolvedSkillLearningConfig,
+  TAutomationLimits,
   TAgentsEndpoint,
 } from './config';
 import type {
@@ -372,6 +373,8 @@ export type TAgentApiKeyCreateRequest = {
   expiresAt?: string | null;
   /** Refuse this key's runs when an MCP server does not load; unset follows the deployment. */
   mcpStrict?: boolean;
+  /** The key reaches only chats in which it received an answer, up to that answer. */
+  ownChatsOnly?: boolean;
 };
 
 export type TAgentApiKeyCreateResponse = {
@@ -382,6 +385,8 @@ export type TAgentApiKeyCreateResponse = {
   createdAt: string;
   expiresAt?: string;
   mcpStrict?: boolean;
+  /** The key reaches only chats in which it received an answer, up to that answer. */
+  ownChatsOnly?: boolean;
 };
 
 export type TAgentApiKeyListItem = {
@@ -395,6 +400,8 @@ export type TAgentApiKeyListItem = {
   createdAt: string;
   /** The key's own choice whether its runs need every MCP server; absent when unset. */
   mcpStrict?: boolean;
+  /** The key reaches only chats in which it received an answer, up to that answer. */
+  ownChatsOnly?: boolean;
 };
 
 export type TAgentApiKeyListResponse = {
@@ -485,7 +492,11 @@ export type TDeleteConversationRequest = {
   conversationId?: string;
   endpoint?: string;
   source?: string;
+  /** Also moves the person's files that only this chat used to Trash. */
+  trashFiles?: boolean;
 };
+
+export type TClearConversationsRequest = Pick<TDeleteConversationRequest, 'trashFiles'>;
 
 export type TDeleteConversationResponse = {
   acknowledged: boolean;
@@ -494,6 +505,8 @@ export type TDeleteConversationResponse = {
     acknowledged: boolean;
     deletedCount: number;
   };
+  /** The files asked to move to Trash are still moving. */
+  filesPending?: boolean;
 };
 
 export type TArchiveConversationRequest = {
@@ -734,6 +747,9 @@ export type TCodeControlPlane = {
 export type TCodeEnvironmentsResponse = {
   environments: TCodeEnvironmentSummary[];
   controlPlanes: TCodeControlPlane[];
+  /** The address `lc-code setup` takes, when this user may approve a computer in the browser
+   *  and Code API can finish it. */
+  setupInstance?: string;
 };
 
 export type TCodeEnvironmentPairingResponse = {
@@ -841,6 +857,10 @@ export type TConfig = {
   /** Effective subagents-per-agent cap served from `endpoints.agents.maxSubagents`. */
   maxSubagents?: number;
   fileSharing?: TAgentsEndpoint['fileSharing'];
+  /** The operator's limits on schedules agents make, which the Builder shows. */
+  schedule?: TAutomationLimits;
+  /** The operator's limits on what agents follow from a chat, which the Builder shows. */
+  subscribe?: TAutomationLimits;
   /** Rollout switches served to the Builder from `endpoints.agents.linkedInstructions`. */
   linkedInstructions?: {
     langfuse?: { enabled?: boolean };
@@ -1505,6 +1525,12 @@ export type TUpdateFeedbackResponse = {
   messageId: string;
   conversationId: string;
   feedback?: TMinimalFeedback;
+};
+
+/** Names one tool call of a message. A provider may repeat a call id, so its step belongs to it. */
+export type TAcceptRatingRequest = {
+  toolCallId: string;
+  stepId?: string;
 };
 
 export type TBalanceResponse = {

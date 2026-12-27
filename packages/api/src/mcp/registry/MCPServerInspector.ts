@@ -49,6 +49,7 @@ export class MCPServerInspector {
     private readonly useSSRFProtection: boolean = false,
     private readonly allowedDomains?: string[] | null,
     private readonly allowedAddresses?: string[] | null,
+    private readonly programs?: t.ProgramStarter,
   ) {}
 
   /**
@@ -58,6 +59,7 @@ export class MCPServerInspector {
    * @param rawConfig - The raw server configuration
    * @param connection - The MCP connection
    * @param allowedDomains - Optional list of allowed domains for remote transports
+   * @param programs - Starts the program of a `stdio` server somewhere else than in this process
    * @returns A fully processed and enriched configuration with server metadata
    */
   public static async inspect(
@@ -66,6 +68,7 @@ export class MCPServerInspector {
     connection?: MCPConnection,
     allowedDomains?: string[] | null,
     allowedAddresses?: string[] | null,
+    programs?: t.ProgramStarter,
   ): Promise<t.ParsedServerConfig> {
     warnOnIneffectiveOptional(serverName, rawConfig);
     // Validate domain against allowlist BEFORE attempting connection
@@ -94,6 +97,7 @@ export class MCPServerInspector {
       useSSRFProtection,
       allowedDomains,
       allowedAddresses,
+      programs,
     );
     await inspector.inspectServer();
     inspector.config.initDuration = Date.now() - start;
@@ -131,6 +135,7 @@ export class MCPServerInspector {
           useSSRFProtection: this.useSSRFProtection,
           allowedDomains: this.allowedDomains,
           allowedAddresses: this.allowedAddresses,
+          ...(this.programs && { programs: this.programs }),
         });
       }
 

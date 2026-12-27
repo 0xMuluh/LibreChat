@@ -39,6 +39,9 @@ const EDIT_SKILL_TITLE_MARKER = 'E2E_EDIT_SKILL_TITLE:';
 /** Followed by JSON, `{"name","args","repair"?}`, up to the end of the message: the call to make, and
  *  what to change if the result says that the artifact displays with errors. */
 const ARTIFACT_CALL_MARKER = 'E2E_ARTIFACT_CALL:';
+/** Followed by JSON, `{"name","args"}`, up to the end of the message: one call of a tool that is
+ *  found through the tool search first. */
+const DEFERRED_CALL_MARKER = 'E2E_DEFERRED_CALL:';
 const ASSERT_SKILLS_MARKER = 'E2E_ASSERT_SKILLS:';
 const ASSERT_MANUAL_SKILL_MARKER = 'E2E_ASSERT_MANUAL_SKILL:';
 const INVOKE_SKILL_MARKER = 'E2E_INVOKE_SKILL:';
@@ -187,6 +190,8 @@ const FLUX_IMAGE_MARKER = 'E2E_FLUX_IMAGE:';
  *  the same turn, `code` only runs bash_tool, for a turn after the image was generated. */
 const IMAGE_CODE_MARKER = 'E2E_IMAGE_CODE:';
 const FLUX_TOOL_NAME = 'flux';
+/** `E2E_OAI_IMAGE:<generate|edit>:<url|foreign>:<label>` calls an OpenAI image tool. */
+const OAI_IMAGE_MARKER = 'E2E_OAI_IMAGE:';
 const INVALID_TOOL_ARGS_MARKER = 'E2E_INVALID_TOOL_ARGS:';
 /** `E2E_WATCH:<owner/repo#number>` calls the agent events `watch` tool on that pull request and
  *  `E2E_UNWATCH:<owner/repo#number>` calls `unwatch`. The reply says the tool was not offered
@@ -3303,6 +3308,36 @@ function fluxImageResponses(value, toolNames) {
   };
 }
 
+/**
+ * Calls the real `image_gen_oai` or `image_edit_oai` tool against the image endpoints of
+ * `e2e/setup/fake-flux-server.js`, which answer with a URL. An edit takes the image ID the
+ * conversation's generation returned, and the reply says whether the download failed.
+ */
+function oaiImageResponses(value, toolNames) {
+  const [action, mode, label] = value.split(':');
+  const name = action === 'edit' ? 'image_edit_oai' : 'image_gen_oai';
+  if (!toolNames.has(name)) {
+    return { responses: [`E2E image unavailable: ${name} was not advertised.`] };
+  }
+  const id = `call_e2e_oai_${action}_${label}`;
+  return {
+    responses: [''],
+    resolveInvocation: async (messages) => {
+      const result = findLastToolMessage(messages, id);
+      if (result) {
+        const failed = getContentText(result.content).includes('could not be downloaded');
+        return { response: `E2E image ${action} ${failed ? 'refused' : 'done'} for ${label}.` };
+      }
+      const args = { prompt: `oai-e2e:${mode}:${label}` };
+      if (action === 'edit') {
+        const source = findLastToolMessageText(messages, 'generated_image_id');
+        args.image_ids = [/generated_image_id: \\?"([0-9a-f-]{36})/.exec(source)?.[1] ?? ''];
+      }
+      return { response: '', toolCalls: [{ id, name, args, type: 'tool_call' }] };
+    },
+  };
+}
+
 function approvalToolResponses(label, toolNames, review) {
   if (!toolNames.has(APPROVAL_TOOL_NAME)) {
     return {
@@ -3931,6 +3966,32 @@ function deferredOAuthInvocationResponse(messages) {
         type: 'tool_call',
       },
     ],
+  };
+}
+
+/** Finds one deferred tool, calls it, and repeats its result as the reply. */
+function deferredCallInvocationResponse(messages) {
+  const text = getLatestUserText(messages);
+  const start = text.indexOf(DEFERRED_CALL_MARKER);
+  if (start < 0) {
+    return null;
+  }
+
+  const { name, args } = JSON.parse(text.slice(start + DEFERRED_CALL_MARKER.length));
+  const turn = messages.slice(messages.findLastIndex((message) => message.getType() === 'human'));
+  const results = turn.filter((message) => message.getType() === 'tool');
+  const answer = results.find((message) => message.name === name);
+  if (answer) {
+    return { response: `E2E ${name}: ${getContentText(answer.content)}` };
+  }
+
+  const call =
+    results.length > 0
+      ? { name, args }
+      : { name: TOOL_SEARCH_NAME, args: { query: name, max_results: 1 } };
+  return {
+    response: '',
+    toolCalls: [{ ...call, id: `call_e2e_${call.name}_${Date.now()}`, type: 'tool_call' }],
   };
 }
 
@@ -4582,6 +4643,11 @@ function resolveResponses({ graph, messages, text, toolNames, conversationId }) 
     return fluxImageResponses(fluxImage, toolNames);
   }
 
+  const oaiImage = getMarkerValue(text, OAI_IMAGE_MARKER);
+  if (oaiImage) {
+    return oaiImageResponses(oaiImage, toolNames);
+  }
+
   const approvalLabel = getMarkerValue(text, TOOL_APPROVAL_MARKER);
   if (approvalLabel) {
     return approvalToolResponses(approvalLabel, toolNames);
@@ -5019,6 +5085,7 @@ module.exports = function fakeModelHook(run, context) {
         runManager,
       }) ??
       deferredOAuthInvocationResponse(streamMessages) ??
+      deferredCallInvocationResponse(streamMessages) ??
       subagentTaskInvocationResponse(streamMessages) ??
       signInToolInvocationResponse({
         graph,

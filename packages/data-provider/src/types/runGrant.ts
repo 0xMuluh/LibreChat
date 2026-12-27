@@ -93,6 +93,10 @@ export type RunGrantCredentialMode = RunGrantResource['credentialMode'];
 
 const MAX_AGENT_TOOLS = 256;
 const MAX_SERVER_AGENTS = 100;
+/** The most of an agent's other tools a grant lists for it. */
+export const MAX_RUN_GRANT_ITEMS = MAX_AGENT_TOOLS;
+/** The most agents a grant lists other tools for. */
+export const MAX_RUN_GRANT_AGENTS = MAX_SERVER_AGENTS;
 /**
  * The most distinct tools one server can hold across the agents that select them. Lists kept
  * per server, not per agent, are sized by it, so they can always represent a valid offer.
@@ -306,9 +310,13 @@ const consentChoice = z.object({
     .optional(),
   /**
    * Of the offered tools that are not MCP tools, the ones the owner allows. Left out, the
-   * stored grant's choice is kept for the tools still on offer.
+   * stored grant's choice is kept for the tools still on offer. One list for every agent, so it
+   * holds what a grant can list for all of them.
    */
-  tools: z.array(identifier).max(MAX_AGENT_TOOLS).optional(),
+  tools: z
+    .array(identifier)
+    .max(MAX_RUN_GRANT_ITEMS * MAX_RUN_GRANT_AGENTS)
+    .optional(),
   /**
    * The whole agent, including what is added to it later. Nothing is chosen one by one with
    * it, so `allow` is empty and `tools` is left out; `ask` may still name tools on offer.
@@ -363,12 +371,32 @@ export const scheduleOfferRequestSchema = z
   })
   .strict();
 
+/**
+ * Sent with an edit whose Save renews the grant the subject already holds. It chooses nothing:
+ * it names the offer and the grant the owner was shown, and the server renews what that grant
+ * allows and is still on offer.
+ */
+export const renewRunGrantSchema = consentChoice
+  .pick({ offerDigest: true, workspaceDigest: true })
+  .extend({ expectedRevision: identifier })
+  .strict();
+export type RenewRunGrant = z.infer<typeof renewRunGrantSchema>;
+
+/** What a Save would renew: never more than the stored grant allows, or for longer. */
+export interface RunGrantRenewal {
+  lifetimeHours: number;
+  /** As `tools.allowed`. */
+  tools: string[];
+}
+
 export const revokeRunGrantSchema = z.object({ expectedRevision: identifier }).strict();
 
 export interface RunGrantView {
   state: 'missing' | 'active' | 'expired' | 'revoked' | 'changed' | 'unsupported';
   revision: string | null;
   expiresAtMs: number | null;
+  /** The end moves on by itself each time the owner signs in, while nothing it allows changed. */
+  renewsOnSignIn?: true;
   /** With an offer, every server and tool the owner may choose from; otherwise the stored grant. */
   targets: RunGrantTarget[];
   /** The tools the stored grant allows, by server. Empty when there is none. */
@@ -384,6 +412,11 @@ export interface RunGrantView {
   tools: {
     offered: string[];
     allowed: string[];
+    /**
+     * Where a grant names its tools: the ones on offer it allows every agent that has them. One
+     * that another agent took up since is left out, as choosing it by name allows it for both.
+     */
+    kept?: string[];
     /**
      * The MCP servers the agents use, by name. An MCP tool listed in `offered` comes as the
      * key the agent has it by; these say where the tool's name ends and its server's begins,
@@ -403,8 +436,12 @@ export interface RunGrantView {
   offer: {
     digest: string;
     maxLifetimeHours: number;
+    /** A grant made for at least this long is renewed at sign-in. Absent where none is. */
+    renewsFromHours?: number;
     everything?: true;
     workspaceDigest?: string;
   } | null;
+  /** What saving the subject renews. Absent where a Save renews nothing. */
+  renewal?: RunGrantRenewal;
   codeWorkspaces?: import('../code/workspace').CodeWorkspaceSelection[] | null;
 }

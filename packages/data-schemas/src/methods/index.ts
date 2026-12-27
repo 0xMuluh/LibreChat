@@ -87,7 +87,7 @@ import { createUserMethods, DEFAULT_SESSION_EXPIRY, type UserMethods } from './u
 import { createTokenMethods, type TokenMethods } from './token';
 import { createTokenListMethods, type TokenListMethods } from './tokenList';
 import { createRoleMethods, RoleConflictError, RoleDeletionError } from './role';
-import { createKeyMethods, type KeyMethods } from './key';
+import { createKeyMethods, type KeyDeps, type KeyMethods } from './key';
 import { createFileStorageMethods } from './fileStorage';
 import { createFileMethods } from './file';
 export { createFileStorageMethods } from './fileStorage';
@@ -231,7 +231,8 @@ import {
   premiumTokenValues,
   defaultRate,
 } from './tx';
-import { createTransactionMethods, type TransactionMethods } from './transaction';
+import { createRunStorageMethods, type RunStorageMethods } from './runStorage';
+import { createTransactionMethods, type ChargeDeps, type TransactionMethods } from './transaction';
 import { createSpendTokensMethods, type SpendTokensMethods } from './spendTokens';
 import {
   createPromptMethods,
@@ -265,7 +266,11 @@ import {
   type DeleteSkillCleanupStep,
   type DeleteSkillResult,
 } from './skill';
-import { createScheduleMethods, type ScheduleMethods } from './schedule';
+import {
+  createScheduleMethods,
+  type ScheduleMethods,
+  type UpdateScheduleOptions,
+} from './schedule';
 import {
   createAgentQueuedTurnMethods,
   AgentQueuedTurnCapacityError,
@@ -441,6 +446,7 @@ export type AllMethods = {
   ProjectChatMethods &
   TxMethods &
   TransactionMethods &
+  RunStorageMethods &
   SpendTokensMethods &
   PromptMethods &
   SkillMethods &
@@ -464,7 +470,7 @@ export type AllMethods = {
   SessionReadStorage;
 
 /** Dependencies injected from the api layer into createMethods */
-export interface CreateMethodsDeps extends FixedScheduleWrites {
+export interface CreateMethodsDeps extends FixedScheduleWrites, KeyDeps, ChargeDeps {
   toolFavorites?: ToolFavoriteMethods;
   getChannelStorageConfig?: () => Promise<Partial<ChannelStorageConfig>>;
   /** Matches a model name to a canonical key. From @librechat/api. */
@@ -507,11 +513,15 @@ export function createMethods(
   const txMethods = createTxMethods(mongoose, txDeps);
 
   // Tier 3: transaction methods need tx's getMultiplier/getCacheMultiplier
-  const transactionMethods = createTransactionMethods(mongoose, {
-    getMultiplier: txMethods.getMultiplier,
-    getCacheMultiplier: txMethods.getCacheMultiplier,
-    onTransaction: deps.onTransaction,
-  });
+  const transactionMethods = createTransactionMethods(
+    mongoose,
+    {
+      getMultiplier: txMethods.getMultiplier,
+      getCacheMultiplier: txMethods.getCacheMultiplier,
+      onTransaction: deps.onTransaction,
+    },
+    deps,
+  );
 
   // Tier 3: spendTokens methods need transaction methods
   const spendTokensMethods = createSpendTokensMethods(mongoose, {
@@ -703,7 +713,7 @@ export function createMethods(
     ...createPasskeyMethods(mongoose),
     withRoleRecovery,
     ...roleMethods,
-    ...createKeyMethods(mongoose),
+    ...createKeyMethods(mongoose, deps),
     ...createFileMethods(mongoose),
     ...createFileStorageMethods(mongoose),
     ...createMemoryMethods(mongoose),
@@ -745,6 +755,7 @@ export function createMethods(
     /* Tier 3 */
     ...txMethods,
     ...transactionMethods,
+    ...createRunStorageMethods(mongoose),
     ...spendTokensMethods,
     ...promptMethods,
     ...skillMethods,
@@ -901,6 +912,7 @@ export type {
   ProjectChatMethods,
   TxMethods,
   TransactionMethods,
+  RunStorageMethods,
   SpendTokensMethods,
   PromptMethods,
   SkillMethods,
@@ -930,6 +942,7 @@ export type {
   AgentEventItemDelivery,
   AgentEventActorReceiptStorageMetrics,
   ScheduleMethods,
+  UpdateScheduleOptions,
   AgentMethods,
   AgentGraphNode,
   AgentGraphAccess,

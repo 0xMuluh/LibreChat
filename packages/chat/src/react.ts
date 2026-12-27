@@ -61,6 +61,7 @@ export {
   useAgentBuilderAccess,
 } from './react/errors';
 export {
+  clearSteerState,
   resetSteerFamilies,
   escalatingSteerFamily,
   pendingSteersByConvoId,
@@ -77,6 +78,7 @@ export type { RevealedQueuedTurn } from './react/steer/atoms';
 export { useCompactionPhase, recordCompactionAtom } from './react/stream/compaction';
 export {
   runEndByIndex,
+  clearQueueState,
   resetQueueFamilies,
   detachFirstQueue,
   settleFirstQueue,
@@ -98,12 +100,22 @@ export { ComposerRestoreProvider, useComposerRestoreHost } from './react/steer/r
 export type { RestoreToComposer, RewakeDrain, ComposerRestoreHost } from './react/steer/restore';
 export {
   getReasoningStateKey,
+  replyDraftsByConvoId,
   pendingQuotesByConvoId,
+  pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
+  pendingComposerTextByConvoId,
   clearPendingComposerContext,
   pendingReasoningOverrideFamily,
   clearPendingReasoningOverrides,
 } from './react/composer';
+export {
+  stagePassage,
+  countPassages,
+  canStagePassage,
+  replyTargetByConvoId,
+} from './react/replies';
+export type { Anchor, ReplyTarget, StageOutcome } from './react/replies';
 export {
   submissionByIndex,
   clearSubmissions,
@@ -182,6 +194,8 @@ export {
   sideChatRequestAtom,
   sideChatAvailableAtom,
 } from './react/side/state';
+export { requestSideChat } from './react/side/request';
+export type { SideChatRequest } from './react/side/request';
 export type { SideChatBeside } from './react/side/state';
 export type { SideChat } from './react/side/state';
 export { useSideChatHost, SideChatHostProvider } from './react/side/host';
@@ -220,6 +234,7 @@ export type {
   MarkdownVariant,
   MessageCopyInput,
   MessageFeedbackWrite,
+  RatingAccept,
   MessageFeedbackEvents,
   ForkPreferences,
   ForkConversation,
@@ -235,6 +250,7 @@ export type {
   MessageAudioButtonProps,
   MessageSlotProps,
   WakeupSlotProps,
+  EventNoticeSlotProps,
   EventSubscriptionSlotProps,
   MessageBodySlotProps,
 } from './react/messages/host';
@@ -351,6 +367,7 @@ export {
   expandedAskActionsAtom,
   releasedComposerTextAtom,
 } from './react/parts/ask';
+export { approvalTextAtom, takePauseCardText } from './react/parts/unsent';
 export type {
   LiveAskPauses,
   AskAnswerStatus,

@@ -3,6 +3,8 @@ const {
   createSessionStartAuthorization,
   createSessionRunBudgetReader,
   isEnabled,
+  onPlaceFreed,
+  bindEventRunSettings,
   createManualActivity,
   createDeadLetters,
   createCheckpointDeletionReclaimer,
@@ -75,6 +77,7 @@ const backgroundToolCompletionAdapter = createBackgroundToolCompletionWakeupReso
 const watchContinueAdapter = createWatchContinueResolver({
   watches: createWatches(mongoose),
   subscriptions,
+  people: { allowed: (...args) => require('../Events/people').allowed(...args) },
   getMessages: methods.getMessages,
   recovery: {
     runs: createTriggerRuns(mongoose),
@@ -84,6 +87,7 @@ const watchContinueAdapter = createWatchContinueResolver({
     getEpoch: (id) => GenerationJobManager.getGenerationEpoch(id),
   },
   getGenerationJob: (conversationId) => GenerationJobManager.getJob(conversationId),
+  getLast: methods.getLastAgentTriggerLaneDelivery,
 });
 const eventActorAdapter = createAgentEventContinueResolver({
   methods,
@@ -131,6 +135,12 @@ service = createAgentTriggerService({
     record: createEventLogs(mongoose).recordManual,
   }),
   skipForBalance: (...args) => require('../Events/subject').skipForBalance(...args),
+  settleGivenUp: (...args) => require('../Events/subject').giveUp(...args),
+  authorizeKey: (...args) => require('../Responses').authorizeKey(...args),
+  subscribePlaceFreed: (listener) => onPlaceFreed(listener),
+  getEventRuns: bindEventRunSettings((options) =>
+    require('~/server/services/Config/app').getAppConfig(options),
+  ),
   reclaimCheckpointDeletions: createCheckpointDeletionReclaimer((userId, tenantId) =>
     GenerationJobManager.getAccountCleanupJobIdsForUser(userId, tenantId),
   ),
@@ -153,6 +163,8 @@ service = createAgentTriggerService({
 const initializeAgentTriggerService = async (options) => {
   ephemeralRunAccess.bind(options?.getAccessibleMCPServers);
   await service.initialize(options);
+  /** Turns are queued and taken up where work is delivered, never where runs only execute. */
+  if (options?.producer) return;
   await queuedTurnLifecycle.initialize({
     maxIdleIntervalMs: options?.idlePolling?.queuedTurnMaxIntervalMs,
     idleCeilingMs: options?.idleCeilingMs,
@@ -180,7 +192,11 @@ module.exports = {
   getAgentTriggerDelivery: service.getDelivery,
   getAgentTriggerDeliveryStatus: service.getDeliveryStatus,
   getAgentTriggerDeadLetters: service.getDeadLetters,
-  agentTriggerDeadLetters: createDeadLetters({ methods, requeue: service.requeue }),
+  agentTriggerDeadLetters: createDeadLetters({
+    methods,
+    requeue: service.requeue,
+    onRecord: createTriggerRuns(mongoose).onRecord,
+  }),
   requeueAgentTrigger: service.requeue,
   retireAgentTrigger: service.retire,
   renewAgentTriggerProducerLease: service.renewProducerLease,

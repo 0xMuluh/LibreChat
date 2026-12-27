@@ -8,8 +8,14 @@
  * @see https://openresponses.org/specification
  */
 
+import type {
+  ResponseAccounting,
+  ScheduleMCPOutcome,
+  ChannelRunFailureCode,
+  ToolCause,
+  ToolRating,
+} from 'librechat-data-provider';
 import type { IAgentEventActorContextMeta, StoredResponseRecord } from '@librechat/data-schemas';
-import type { ResponseAccounting, ScheduleMCPOutcome } from 'librechat-data-provider';
 import type { SummaryContentBlock } from '@librechat/agents';
 import type { SubagentBuffer } from '../aggregation';
 
@@ -535,6 +541,14 @@ export const responseSummary: unique symbol = Symbol('responseSummary');
  *  reply. Omitted by JSON serialization: no caller sees it. */
 export const responseSubagents: unique symbol = Symbol('responseSubagents');
 
+/** Why the run's tool calls gave no result, by call, for the message that stores the reply.
+ *  Omitted by JSON serialization: no caller sees it. */
+export const responseCauses: unique symbol = Symbol('responseCauses');
+
+/** Whether the results of the run's tool calls deliver, by call, for the message that stores the
+ *  reply. Omitted by JSON serialization: no caller sees it. */
+export const responseRatings: unique symbol = Symbol('responseRatings');
+
 /** How the run counted and shortened its context, for the next turn. Omitted by JSON serialization:
  *  no caller sees it. */
 export const responseContextMeta: unique symbol = Symbol('responseContextMeta');
@@ -544,6 +558,8 @@ export interface Response {
   [responseContextMeta]?: IAgentEventActorContextMeta;
   [responseSummary]?: RunSummary;
   [responseSubagents]?: ReadonlyMap<string, SubagentBuffer>;
+  [responseCauses]?: ReadonlyMap<string, ToolCause>;
+  [responseRatings]?: ReadonlyMap<string, ToolRating>;
   /** Null disables partial private reasoning for the rest of an interrupted generation. */
   [responsePrivateReasoning]?: ResponseReasoningReceipt[] | null;
   /** Nonterminal warning: do not infer completion, cancellation or permission to replay work. */
@@ -563,6 +579,8 @@ export interface Response {
    * run went without them (each `skipped`); on a failed one, why it was refused.
    */
   mcp?: ScheduleMCPOutcome[];
+  /** LibreChat extension, on a failed channel run only: why it failed, for the gateway to word. */
+  reason?: ChannelRunFailureCode;
   /** Response ID */
   id: string;
 

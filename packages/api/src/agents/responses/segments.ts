@@ -3,6 +3,7 @@ import type { IncompleteDetails, OutputItem, Response, Usage, UsageTotals } from
 import type { EarlyEnding } from '../remote/ending';
 import type { ResponseAggregator } from './service';
 import {
+  composeResponseCalls,
   composeResponseSummary,
   composeResponseReasoning,
   composeResponseSubagents,
@@ -174,6 +175,15 @@ function callKey(item: OutputItem): string | undefined {
     : undefined;
 }
 
+/** What either part of a paused run went without, each agent's server once. */
+function composeResponseMCP(previous: Response, current: Response, result: Response): void {
+  if (!previous.mcp?.length) return;
+  const key = ({ agentId, server }: NonNullable<Response['mcp']>[number]) =>
+    JSON.stringify([agentId, server]);
+  const later = new Set(current.mcp?.map(key));
+  result.mcp = [...previous.mcp.filter((item) => !later.has(key(item))), ...(current.mcp ?? [])];
+}
+
 /** Compose a new provider segment once with its saved prefix; never send old usage back to billing. */
 export function combineResponseSegments(
   previous: Response,
@@ -236,6 +246,8 @@ export function combineResponseSegments(
   composeResponseReasoning(previous, current, result);
   composeResponseSummary(previous, current, result);
   composeResponseSubagents(previous, current, result);
+  composeResponseCalls(previous, current, result);
+  composeResponseMCP(previous, current, result);
   /** The later part started from the state of the one before it. */
   const contextMeta = current[responseContextMeta] ?? previous[responseContextMeta];
   if (contextMeta) result[responseContextMeta] = contextMeta;

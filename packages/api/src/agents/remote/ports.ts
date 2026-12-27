@@ -4,7 +4,7 @@ import type {
   ToolEndCallback as GraphToolEndCallback,
 } from '@librechat/agents';
 import type { Agent, ResourceType, TAttachment, TFile } from 'librechat-data-provider';
-import type { AppConfig, UserMethods } from '@librechat/data-schemas';
+import type { AppConfig, MessageMethods, UserMethods } from '@librechat/data-schemas';
 import type {
   RemoteRunAgents,
   RemoteHandoffDeps,
@@ -59,6 +59,7 @@ import type { buildAgentScopedContext } from '../attachments';
 import type { ToolRoleGrants } from '~/tools/rolePermissions';
 import type { CheckAccessParams } from '~/middleware/access';
 import type { resolveCallerParameters } from './parameters';
+import type { TextKey } from '~/protection/private/crypto';
 import type { maybePrewarmCodeSandbox } from '../prewarm';
 import type { ProjectGrantDeps } from '~/projects/access';
 import type { PreparedTools, ToolBatch } from '../batch';
@@ -93,7 +94,7 @@ export interface RemoteToolDefinitionsParams
   > {
   agent: Pick<
     DefinitionRequest,
-    'tools' | 'model' | 'provider' | 'tool_options' | 'repositoryInstructions'
+    'tools' | 'actions' | 'model' | 'provider' | 'tool_options' | 'repositoryInstructions'
   > & { id: string };
   agentResourceType: ResourceType.REMOTE_AGENT;
   definitionsOnly: boolean;
@@ -186,6 +187,7 @@ export interface RemoteRunDb
     Pick<LoadSkillStatesParams, 'getUserById'>,
     Pick<CheckAccessParams, 'getRoleByName'>,
     Pick<UserMethods, 'isSubagentOwnerAdmissible'>,
+    Pick<MessageMethods, 'addToolRating'>,
     Pick<FileInputHost, 'getOwnedFiles'>,
     Pick<RecordUsageDeps, 'spendTokens' | 'spendStructuredTokens'>,
     Pick<ResponsePersistenceDependencies, 'saveConvo' | 'saveMessage'>,
@@ -232,8 +234,10 @@ export interface RemoteAgentDeps
   getLinkedInstructionsResolver(): NonNullable<InitializeAgentParams['resolveLinkedInstructions']>;
   getTokenConfigStore(): TokenConfigStore | undefined;
   getMCPManager(): OpenAIRunContextParams['mcpManager'];
-  /** The deployment's key for what a run stores encrypted. */
-  getKey(): string | undefined;
+  /** The key for the private text a run stores encrypted. */
+  getTextKey(): TextKey | undefined;
+  /** The key that hides who used an item in the usage records. */
+  getUsageKey(): string | Buffer | undefined;
   agentLogHandler: EventHandler;
   /** Names the model, provider and agent a model call's usage belongs to. */
   contextualizeModelUsage(
@@ -370,7 +374,10 @@ export interface RemoteChatOutput extends RemoteOutput<OpenAIWriter> {
   executionError(error: unknown, message: string): void;
   /** The projection behind both wire modes and the stored copy. */
   createCompletion(
-    options: Omit<Parameters<typeof createChatCompletionOutput>[0], 'req' | 'writer' | 'storage'>,
+    options: Omit<
+      Parameters<typeof createChatCompletionOutput>[0],
+      'req' | 'writer' | 'storage' | 'keyId'
+    >,
   ): ReturnType<typeof createChatCompletionOutput>;
 }
 
@@ -389,7 +396,7 @@ export interface RemoteResponsesOutput extends RemoteOutput<StreamHandlerConfig[
   createRuntime(
     options: Pick<
       Parameters<typeof createResponseExecutionRuntime>[2],
-      'generateResponseId' | 'describeFailure'
+      'generateResponseId' | 'describeFailure' | 'failureReason'
     >,
   ): ResponseExecutionRuntime;
   /** The tool end callback of a stream, which reports attachments as events of this protocol. */

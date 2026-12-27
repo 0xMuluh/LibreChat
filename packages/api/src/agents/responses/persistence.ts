@@ -9,7 +9,13 @@ import type { Agents } from 'librechat-data-provider';
 import type { FunctionCallOutputItem, Response } from './types';
 import type { CitationReceipt } from './annotations';
 import type { InternalMessage } from './service';
-import { responseSubagents, responseSummary, responseToolRound } from './types';
+import {
+  responseCauses,
+  responseRatings,
+  responseSubagents,
+  responseSummary,
+  responseToolRound,
+} from './types';
 import { attachSubagentContent, copySubagentBuffers } from '../aggregation';
 
 const rootParent = String(Constants.NO_PARENT);
@@ -55,6 +61,8 @@ export function projectResponseMessage(
         | 'incomplete_details'
         | typeof responseSummary
         | typeof responseSubagents
+        | typeof responseCauses
+        | typeof responseRatings
       >
     >,
   mcpServerNames?: Readonly<Record<string, string>>,
@@ -94,6 +102,8 @@ export function projectResponseMessage(
       } else if (response.status === 'cancelled' || response.status === 'failed') {
         runStepStatus = response.status;
       }
+      const cause = response[responseCauses]?.get(item.call_id);
+      const rating = response[responseRatings]?.get(item.call_id);
       const rawServerName = !isClientTool ? mcpServerNames?.[item.call_id] : undefined;
       const mcpServerName =
         typeof rawServerName === 'string' && rawServerName.length > 0
@@ -111,6 +121,8 @@ export function projectResponseMessage(
             ? { clientToolCall: true as const }
             : {}),
           ...(runStepStatus ? { runStepStatus } : {}),
+          ...(cause && { cause }),
+          ...(rating && { rating }),
           ...(result !== undefined ? { output: result.output } : {}),
         },
       });
@@ -229,12 +241,17 @@ async function resolveStoredContinuation(
   return { conversationId: previousResponseId, parentMessageId: rootParent };
 }
 
-/** Follow the selected reply's ancestry so continuation cannot replay a later sibling turn. */
+/**
+ * Follow the selected reply's ancestry so continuation cannot replay a later sibling turn.
+ * `ownBranch` follows an answer of any kind; without it only a response ID names a branch.
+ */
 export function selectResponseHistory<T extends StoredResponseMessage>(
   messages: T[],
   previousResponseId?: string,
+  ownBranch?: boolean,
 ): T[] {
-  if (!previousResponseId || !previousResponseId.startsWith('resp_')) return messages;
+  if (!previousResponseId || (!ownBranch && !previousResponseId.startsWith('resp_')))
+    return messages;
   const byId = new Map(messages.map((message) => [message.messageId, message]));
   const anchor = byId.get(previousResponseId);
   if (!anchor || anchor.isCreatedByUser || anchor.isUserSubmitted) return [];

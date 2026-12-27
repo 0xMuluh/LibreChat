@@ -34,6 +34,7 @@ import { getSourceDomains } from './sources';
 import ToolGroupHeader from './group/Header';
 import SearchVerticals from './verticals';
 import ToolGroupBody from './group/Body';
+import { DoubtCount } from './rating';
 import { useFoldParts } from './fold';
 
 export interface ToolCallGroupProps {
@@ -186,6 +187,8 @@ export default function ToolCallGroup({
     let failedCount = 0;
     let cancelledCount = 0;
     let unreportedCount = 0;
+    let emptyCount = 0;
+    let doubtfulCount = 0;
     let preparingCount = 0;
     let executingCount = 0;
 
@@ -214,6 +217,12 @@ export default function ToolCallGroup({
       if (tool.cancelled) {
         cancelledCount++;
       }
+      if (tool.empty) {
+        emptyCount++;
+      }
+      if (tool.doubtful) {
+        doubtfulCount++;
+      }
       if (tool.unreported) {
         unreportedCount++;
       }
@@ -239,6 +248,8 @@ export default function ToolCallGroup({
       failedCount,
       cancelledCount,
       unreportedCount,
+      emptyCount,
+      doubtfulCount,
       preparingCount,
       executingCount,
       toolNameSummary,
@@ -622,6 +633,14 @@ export default function ToolCallGroup({
       ),
     );
   }
+  /** A lone call says so on its own row, so its header adds no count. */
+  const emptyNote =
+    count > 1 && activitySummary.emptyCount > 0
+      ? localize('com_ui_n_actions_empty', { 0: String(activitySummary.emptyCount) })
+      : '';
+  if (emptyNote !== '') {
+    groupDetailParts.push(emptyNote);
+  }
   if (groupDone && count > 1 && activitySummary.unreportedCount > 0) {
     groupDetailParts.push(
       localize(
@@ -633,11 +652,17 @@ export default function ToolCallGroup({
     );
   }
   const groupDetail = groupDetailParts.filter(Boolean).join(' · ');
-  const groupAriaLabel = [groupLabel, groupDetail, hasReasoning ? localize('com_ui_thoughts') : '']
+  const { doubtfulCount } = activitySummary;
+  const groupAriaLabel = [
+    groupLabel,
+    groupDetail,
+    doubtfulCount > 0 && localize('com_ui_rating_look_label', { 0: String(doubtfulCount) }),
+    hasReasoning && localize('com_ui_thoughts'),
+  ]
     .filter(Boolean)
     .join(', ');
   const visibleGroupDetail = groupDetailParts
-    .filter((part) => part && part !== failedNote)
+    .filter((part) => part && part !== failedNote && part !== emptyNote)
     .join(' · ');
   /** Single category glyph for homogeneous groups (else StackedToolIcons). */
   let CategoryIcon = ListChecks;
@@ -679,6 +704,8 @@ export default function ToolCallGroup({
         <ToolGroupHeader
           label={groupLabel}
           detail={visibleGroupDetail}
+          note={emptyNote}
+          doubt={doubtfulCount > 0 && <DoubtCount count={doubtfulCount} />}
           ariaLabel={groupAriaLabel}
           expanded={isExpanded}
           hidden={flattenGroup}

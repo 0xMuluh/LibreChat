@@ -74,9 +74,9 @@ describe('ComposerField', () => {
     const { onFocus } = renderField();
     const textarea = screen.getByRole('textbox', { name: 'Message input' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse note' }));
     expect(textarea).toHaveClass('max-h-13');
-    expect(screen.getByRole('button', { name: 'Expand Note' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Expand note' })).toBeInTheDocument();
 
     fireEvent.focus(textarea);
     expect(onFocus).toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe('ComposerField', () => {
   it('offers no collapse while the draft is short or locked behind a question', () => {
     scrollHeight.mockReturnValue(40);
     const { rerender } = renderField({ value: 'short' });
-    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse note' })).toBeNull();
 
     scrollHeight.mockReturnValue(100);
     rerender(
@@ -101,7 +101,7 @@ describe('ComposerField', () => {
         locked
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse note' })).toBeNull();
     expect(screen.getByRole('textbox')).toHaveAttribute('data-locked', 'true');
   });
 
@@ -123,7 +123,7 @@ describe('ComposerField', () => {
     const textarea = screen.getByRole('textbox', { name: 'Message input' });
 
     expect(textarea.closest('[data-composer-field]')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse note' })).toBeNull();
 
     rerender(
       <ComposerField
@@ -136,7 +136,7 @@ describe('ComposerField', () => {
         locked={false}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Collapse Note' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Collapse note' })).toBeInTheDocument();
 
     rerender(
       <ComposerField
@@ -149,7 +149,7 @@ describe('ComposerField', () => {
         locked={false}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Collapse Note' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Collapse note' })).toBeNull();
   });
 
   it('renders ComposerFieldPlaceholder as a non-interactive spacer without mounting a textarea', () => {

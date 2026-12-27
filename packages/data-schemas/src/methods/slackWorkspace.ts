@@ -9,6 +9,7 @@ import type {
   SlackInstallGeneration,
 } from '~/models/slackWorkspace';
 import type { BotManagerWriteResult, BotManagerUpdate } from './slackBotAccess';
+import type { SlackConnection } from './slackLinks';
 import {
   SLACK_APP_OWNER_PARTITION,
   createSlackInstallModel,
@@ -22,6 +23,7 @@ import { createSlackUserPreferenceModel } from '~/models/slackUserPreference';
 import { createChannelIndexGate } from './channelIndexes';
 import { CONTENTION_ATTEMPTS } from '~/utils/contention';
 import { createAclEntryModel } from '~/models/aclEntry';
+import { endSlackLinks } from './slackLinks';
 import logger from '~/config/winston';
 
 export type SlackWorkspaceMetadata = SlackWorkspace;
@@ -38,6 +40,16 @@ export interface SlackWorkspaceStorage {
   /** Credentials and the OAuth installation fence share the same organization/app revision. */
   app(appId: string): Promise<SlackInstallGeneration | null>;
   apps(cursor?: string, limit?: number): Promise<{ apps: SlackAppRegistration[]; next?: string }>;
+  /**
+   * The saved signing secrets of the current organization, newest saved first: all, one app's, or
+   * those of the apps active in one team.
+   */
+  signingSecrets(
+    appId?: string,
+    teamId?: string,
+  ): Promise<Array<{ appId: string; encryptedSigningSecret: string }>>;
+  /** Records Slack's address check, unless the secret it was signed with has been replaced. */
+  markEventsVerified(appId: string, encryptedSigningSecret: string, at: Date): Promise<void>;
   configureApp(
     input: Required<Pick<SlackInstallGeneration, 'appId' | 'clientId'>> &
       Pick<SlackInstallGeneration, 'name' | 'encryptedClientSecret' | 'encryptedSigningSecret'>,
@@ -110,6 +122,8 @@ function metadata(record: SlackWorkspaceRecord): SlackWorkspaceMetadata {
 }
 
 const OWNER_CLAIM_LEASE_MS = 30_000;
+/** An unsigned-in request can ask for every secret to be tried, so the newest apps bound it. */
+const SIGNER_APP_LIMIT = 100;
 
 /** Another installation already holds the app's place in this Slack team, or legacy `slack_active_app` has not been retired yet. */
 function isOccupied(mongoose: typeof import('mongoose'), error: unknown): boolean {
@@ -142,6 +156,15 @@ export function createSlackWorkspaceStorage(
     if (id === SYSTEM_TENANT_ID) throw new Error('Workspace mutation requires a tenant scope');
     return id || undefined;
   }
+
+  /* The change to the workspace stands either way; the next connection ends whatever is left. */
+  const endLinks = (connection: Omit<SlackConnection, 'tenantId'>) =>
+    endSlackLinks(mongoose, { ...connection, tenantId: tenant() }).catch((error) =>
+      logger.warn('[slackWorkspace] Account links of an ended workspace connection not ended', {
+        workspaceId: connection.workspaceId,
+        error: error instanceof Error ? error.name : 'unknown',
+      }),
+    );
 
   const appKey = (appId: string) => ({
     partition: tenant() || '_',
@@ -370,13 +393,49 @@ export function createSlackWorkspaceStorage(
         .limit(limit + 1)
         .read('primary')
         .lean();
-      const apps = records.slice(0, limit).map(({ appId, clientId, revision, name }) => ({
-        appId,
-        clientId: clientId!,
-        revision,
-        ...(name ? { name } : {}),
-      }));
+      const apps = records
+        .slice(0, limit)
+        .map(({ appId, clientId, revision, name, eventsVerifiedAt }) => ({
+          appId,
+          clientId: clientId!,
+          revision,
+          ...(name ? { name } : {}),
+          ...(eventsVerifiedAt ? { eventsVerifiedAt: eventsVerifiedAt.toISOString() } : {}),
+        }));
       return { apps, ...(records.length > limit ? { next: apps[apps.length - 1].appId } : {}) };
+    },
+    async signingSecrets(appId, teamId) {
+      const installed = teamId
+        ? await workspaces
+            .find({ tenantId: tenant() ?? null, teamId, status: 'active' })
+            .select('appId')
+            .read('primary')
+            .lean()
+        : undefined;
+      const records = await generations
+        .find({
+          partition: tenant() || '_',
+          tenantId: tenant() ?? null,
+          encryptedSigningSecret: { $exists: true },
+          ...(installed ? { appId: { $in: installed.map((record) => record.appId) } } : {}),
+          ...(appId ? { appId } : {}),
+        })
+        /* The row outlives its secrets, so its own age does not say which one Slack checks next. */
+        .sort({ secretSavedAt: -1, _id: -1 })
+        .limit(SIGNER_APP_LIMIT)
+        .select('+encryptedSigningSecret')
+        .read('primary')
+        .lean();
+      return records.map((record) => ({
+        appId: record.appId,
+        encryptedSigningSecret: record.encryptedSigningSecret!,
+      }));
+    },
+    async markEventsVerified(appId, encryptedSigningSecret, at) {
+      await generations.updateOne(
+        { ...appKey(appId), encryptedSigningSecret },
+        { $set: { eventsVerifiedAt: at } },
+      );
     },
     async configureApp(input, userId, expectedRevision) {
       const parsedName = slackAppNameSchema.optional().safeParse(input.name);
@@ -400,6 +459,10 @@ export function createSlackWorkspaceStorage(
         return null;
       const { appId, clientId, encryptedClientSecret, encryptedSigningSecret } = input;
       const revision = nanoid();
+      const unset = {
+        ...(name === '' ? { name: 1 as const } : {}),
+        ...(encryptedSigningSecret ? { eventsVerifiedAt: 1 as const } : {}),
+      };
       const changed = await generations.updateOne(
         { ...appKey(appId), revision: current.revision },
         {
@@ -409,15 +472,30 @@ export function createSlackWorkspaceStorage(
             revision,
             ...(name ? { name } : {}),
             ...(encryptedClientSecret ? { encryptedClientSecret } : {}),
-            ...(encryptedSigningSecret ? { encryptedSigningSecret } : {}),
+            ...(encryptedSigningSecret
+              ? { encryptedSigningSecret, secretSavedAt: new Date() }
+              : {}),
           },
-          ...(name === '' ? { $unset: { name: 1 } } : {}),
+          ...(Object.keys(unset).length ? { $unset: unset } : {}),
           $inc: { writes: 1 },
         },
       );
       if (!changed.matchedCount) return null;
+      /* Messages that arrived under the old secret say nothing about the new one. */
+      if (encryptedSigningSecret && current.clientId)
+        await workspaces.updateMany(
+          { appId, tenantId: tenantId ?? null },
+          { $unset: { lastEventAt: 1 } },
+        );
       const savedName = name === undefined ? current.name : name;
-      return { appId, clientId, revision, ...(savedName ? { name: savedName } : {}) };
+      const verifiedAt = encryptedSigningSecret ? undefined : current.eventsVerifiedAt;
+      return {
+        appId,
+        clientId,
+        revision,
+        ...(savedName ? { name: savedName } : {}),
+        ...(verifiedAt ? { eventsVerifiedAt: verifiedAt.toISOString() } : {}),
+      };
     },
     async removeApp(appId, expectedRevision) {
       await ensureIndexes();
@@ -425,6 +503,7 @@ export function createSlackWorkspaceStorage(
       if (!(await generations.exists({ ...app, revision: expectedRevision }).read('primary')))
         return 'conflict';
       if (await isActive(appId)) return 'workspace_in_use';
+      const endedAt = new Date();
       // No installation that starts or is checked from here on can complete.
       const fence = nanoid();
       const fenced = await generations
@@ -448,12 +527,26 @@ export function createSlackWorkspaceStorage(
         { ...app, revision: fence, writes: fenced.writes },
         {
           $set: { revision: nanoid() },
-          $unset: { clientId: 1, name: 1, encryptedClientSecret: 1, encryptedSigningSecret: 1 },
+          $unset: {
+            clientId: 1,
+            name: 1,
+            encryptedClientSecret: 1,
+            encryptedSigningSecret: 1,
+            eventsVerifiedAt: 1,
+          },
         },
       );
       if (!removed.matchedCount) return 'conflict';
       const myTenant = tenant() || '_';
       await workspaces.updateMany(inactive, { $set: { ...renew(), removedAt: new Date() } });
+      /* What a disconnect could not end, or an older server left, goes with the app. */
+      const left = await workspaces
+        .find(inactive)
+        .select('appId teamId workspaceId')
+        .read('primary')
+        .lean();
+      for (const { appId, teamId, workspaceId } of left)
+        await endLinks({ appId, teamId, workspaceId, endedAt });
       await runAsSystem(() => releaseAppOwner(appId, myTenant));
       return 'removed';
     },
@@ -534,6 +627,7 @@ export function createSlackWorkspaceStorage(
               (await isForeignOwned(appId, tenantId, now)) ? 'workspace_in_use' : 'stale_install',
             );
           }
+          const endedAt = new Date();
           const current = await workspaces.findOne({ appId, teamId }).read('primary').lean();
           if (flow.workspaceId) {
             const target =
@@ -552,6 +646,15 @@ export function createSlackWorkspaceStorage(
             )
               return fail('workspace_changed');
           }
+          /* Nothing of an earlier connection may work again once this one turns active. */
+          if (current && current.status !== 'active')
+            await endSlackLinks(mongoose, {
+              tenantId,
+              appId,
+              teamId,
+              workspaceId: current.workspaceId,
+              endedAt,
+            });
           const ownership = await claimAppOwner(appId, tenantId, now);
           if (ownership.kind === 'retry') continue;
           if (ownership.kind === 'occupied') return fail('workspace_in_use');
@@ -767,6 +870,7 @@ export function createSlackWorkspaceStorage(
           $inc: { writes: 1 },
         });
         const revision = nanoid();
+        const endedAt = new Date();
         const disconnected = await workspaces.updateOne(
           { _id: current._id, revision: current.revision },
           {
@@ -780,6 +884,7 @@ export function createSlackWorkspaceStorage(
           },
         );
         if (!disconnected.matchedCount) continue;
+        await endLinks({ appId: current.appId, teamId: current.teamId, workspaceId, endedAt });
         await settleBotManagers(mongoose, current._id);
         await createSlackUserPreferenceModel(mongoose).deleteMany({
           tenantId: tenant() || '_',
@@ -804,23 +909,27 @@ export function createSlackWorkspaceStorage(
     },
     async remove(workspaceId, expectedRevision) {
       const revision = nanoid();
-      const removed = await workspaces.updateOne(
-        {
-          workspaceId,
-          tenantId: tenant() ?? null,
-          revision: expectedRevision,
-          status: 'disconnected',
-          removedAt: { $exists: false },
-        },
-        { $set: { removedAt: new Date(), revision, managers: { revision, userIds: [] } } },
-      );
-      if (removed.matchedCount === 1) {
-        await createSlackUserPreferenceModel(mongoose).deleteMany({
-          tenantId: tenant() || '_',
-          workspaceId,
-        });
-      }
-      return removed.matchedCount === 1;
+      const endedAt = new Date();
+      const removed = await workspaces
+        .findOneAndUpdate(
+          {
+            workspaceId,
+            tenantId: tenant() ?? null,
+            revision: expectedRevision,
+            status: 'disconnected',
+            removedAt: { $exists: false },
+          },
+          { $set: { removedAt: new Date(), revision, managers: { revision, userIds: [] } } },
+        )
+        .select('appId teamId')
+        .lean();
+      if (!removed) return false;
+      await endLinks({ appId: removed.appId, teamId: removed.teamId, workspaceId, endedAt });
+      await createSlackUserPreferenceModel(mongoose).deleteMany({
+        tenantId: tenant() || '_',
+        workspaceId,
+      });
+      return true;
     },
     async route(appId, teamId) {
       return runAsSystem(async () => {
@@ -828,7 +937,12 @@ export function createSlackWorkspaceStorage(
           .findOne({ appId, teamId, status: 'active' })
           .read('primary')
           .lean();
-        return record ? metadata(record) : null;
+        if (!record) return null;
+        const { lastEventAt } = record;
+        return {
+          ...metadata(record),
+          ...(lastEventAt ? { lastEventAt: lastEventAt.toISOString() } : {}),
+        };
       });
     },
     async markEvent(workspaceId, at, intervalMs) {

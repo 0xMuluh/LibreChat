@@ -6,6 +6,7 @@ import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes'
 import type { ServerRequest } from '~/types/http';
 import type { AddonRunTrigger } from './trigger';
 import { currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
+import { denyEvent } from '~/agents/triggers/denial';
 
 export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
 
@@ -277,7 +278,10 @@ export async function checkConversationWrite(
   return null;
 }
 
-/** Answers 423 and returns true when an add-on refuses this write to the conversation. */
+/**
+ * Answers 423 and returns true when an add-on refuses this write to the conversation. An event's
+ * write that could not be checked is answered as what is tried again.
+ */
 export async function refuseConversationWrite(
   req: ServerRequest,
   res: Response,
@@ -292,6 +296,9 @@ export async function refuseConversationWrite(
   });
   if (reason == null) {
     return false;
+  }
+  if (reason === WRITE_UNCHECKED && denyEvent(req, res, reason)) {
+    return true;
   }
   res.status(423).json({ error: reason });
   return true;
@@ -420,7 +427,10 @@ export async function checkRunAdmission(
   return null;
 }
 
-/** {@link checkRunAdmission} for a route: answers 402 and returns true when the run is refused. */
+/**
+ * {@link checkRunAdmission} for a route: answers 402 and returns true when the run is refused. An
+ * event's run that could not be checked is answered as what is tried again.
+ */
 export async function refuseRun(
   req: ServerRequest,
   res: Response,
@@ -429,6 +439,9 @@ export async function refuseRun(
   const reason = await checkRunAdmission(req, fields);
   if (reason == null) {
     return false;
+  }
+  if (reason === RUN_UNCHECKED && denyEvent(req, res, reason)) {
+    return true;
   }
   res.status(402).json({ error: reason });
   return true;

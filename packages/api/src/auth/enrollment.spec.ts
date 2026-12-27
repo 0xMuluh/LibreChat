@@ -33,7 +33,7 @@ beforeAll(async () => {
   process.env.JWT_REFRESH_SECRET = 'enrollment-spec-refresh-secret';
   process.env.ENFORCE_TWO_FACTOR_AUTHENTICATION = 'true';
   mongoServer = await MongoMemoryServer.create();
-  await mongoose.connect(mongoServer.getUri());
+  await mongoose.connect(mongoServer.getUri(), { autoIndex: false, autoCreate: false });
   createModels(mongoose);
   methods = createMethods(mongoose);
 });
@@ -808,10 +808,12 @@ describe('createEnrollmentControllers authMethod', () => {
       'local',
     );
     const setAuthTokens = jest.fn().mockResolvedValue('jwt-token');
+    const onSignIn = jest.fn();
     const deps = makeDeps({
+      onSignIn,
       getUserById: jest.fn().mockResolvedValue(user),
       getTOTPSecret: jest.fn().mockResolvedValue('plain-secret'),
-      matchTOTPStep: jest.fn().mockResolvedValue(1),
+      matchTOTPStep: jest.fn().mockResolvedValueOnce(null).mockResolvedValue(1),
       setAuthTokens,
     });
     const { verify2FAWithTempToken } = createEnrollmentControllers(deps);
@@ -820,8 +822,12 @@ describe('createEnrollmentControllers authMethod', () => {
     >[0];
     const res = mockResponse();
 
+    await verify2FAWithTempToken(req, mockResponse());
+    expect(onSignIn).not.toHaveBeenCalled();
     await verify2FAWithTempToken(req, res);
 
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+    expect(onSignIn).toHaveBeenCalledWith(user);
     expect(setAuthTokens).toHaveBeenCalledWith(
       user._id,
       res,
@@ -862,7 +868,9 @@ describe('createEnrollmentControllers authMethod', () => {
       pendingBackupCodes: [{ codeHash: 'hash', used: false }],
     });
     const setAuthTokens = jest.fn().mockResolvedValue('jwt-token');
+    const onSignIn = jest.fn();
     const deps = makeDeps({
+      onSignIn,
       getUserById: jest.fn().mockResolvedValue(pendingUser),
       updateTwoFactorEnrollment: jest.fn().mockResolvedValue(promotedUser),
       setAuthTokens,
@@ -876,6 +884,7 @@ describe('createEnrollmentControllers authMethod', () => {
 
     await finalize2FASetup(req, res);
 
+    expect(onSignIn).toHaveBeenCalledWith(promotedUser);
     expect(setAuthTokens).toHaveBeenCalledWith(promotedUser._id, res, null, req, expect.anything());
     expect(setAuthTokens.mock.calls[0][4]).toEqual({ authMethod: undefined });
   });

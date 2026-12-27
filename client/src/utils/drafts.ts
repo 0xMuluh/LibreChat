@@ -4,6 +4,7 @@ import {
   tQueryParamsSchema,
   MAX_FILE_TEXT_PREVIEW_LENGTH,
 } from 'librechat-data-provider';
+import { canWriteAccountStorage } from './storageOwner';
 import { isPasteSubmitted } from './files';
 
 export type PendingTextAttachmentDraft = {
@@ -637,6 +638,9 @@ export const captureComposerDraft = (
 };
 
 const setLocalStorageItem = (key: string, value: string): void => {
+  if (!canWriteAccountStorage()) {
+    return;
+  }
   try {
     const changed =
       key.startsWith(LocalStorageKeys.FILES_DRAFT) && localStorage.getItem(key) !== value;
@@ -648,6 +652,9 @@ const setLocalStorageItem = (key: string, value: string): void => {
 };
 
 const removeLocalStorageItem = (key: string): void => {
+  if (!canWriteAccountStorage()) {
+    return;
+  }
   try {
     const changed =
       key.startsWith(LocalStorageKeys.FILES_DRAFT) && localStorage.getItem(key) != null;
@@ -1519,6 +1526,9 @@ export const releaseComposerDraftTab = (id: string): void => {
 
 /** Moves a text draft between keys, reporting whether there was one to move. */
 export const migrateTextDraft = (fromId: string, toId: string): boolean => {
+  if (!canWriteAccountStorage()) {
+    return false;
+  }
   const key = `${LocalStorageKeys.TEXT_DRAFT}${fromId}`;
   const draftText = getLocalStorageItem(key);
   removeLocalStorageItem(key);
@@ -1537,6 +1547,9 @@ export const migrateTextDraft = (fromId: string, toId: string): boolean => {
  * it can still recover from the key that kept it.
  */
 export const migrateFilesDraft = (fromId: string, toId: string): string => {
+  if (!canWriteAccountStorage()) {
+    return fromId;
+  }
   const key = `${LocalStorageKeys.FILES_DRAFT}${fromId}`;
   const record = getLocalStorageItem(key);
   if (!record) {
@@ -1722,3 +1735,6 @@ export const getAskAnswerDraftId = (actionId: string): string =>
 
 export const isAskAnswerDraftId = (id?: string | null): boolean =>
   typeof id === 'string' && id.startsWith(ASK_ANSWER_DRAFT_PREFIX);
+
+/** Where a chat remembers which pause it last showed, so typed text is found again after it. */
+export const getPauseDraftId = (conversationId: string): string => `ask-pause:${conversationId}`;

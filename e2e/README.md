@@ -142,6 +142,22 @@ modes, across thirty-six memory shards and ten Redis shards. A nightly whose hea
 has a green push run on `dev` runs the Redis shards alone, because that push run passed the same
 memory shards; a manual dispatch always runs both.
 
+### Finding the merge that broke `dev`
+
+Merges to `dev` run the pull request profile at most once an hour, on the newest commit, so one run
+can cover several merges. The summary of its `dev window` job lists every merge since the last green
+run. To narrow a red run down, run the failing spec locally on the commits in that list, or let CI
+test one of them. A manual run takes a branch, not a commit, so give the commit one:
+
+```sh
+git push origin <sha>:refs/heads/check/<sha>
+gh workflow run playwright-mock.yml --ref check/<sha> -f coverage=pr
+git push origin --delete check/<sha>   # once the run is done
+```
+
+A manual run of `dev` itself (`--ref dev -f coverage=pr`) starts at once, so a fix does not have to
+wait for the hour to end.
+
 The mock config runs one worker unless you pass `--workers`:
 
 ```sh
@@ -290,6 +306,13 @@ It also checks in every case, even while recording, that each provider attempt t
 has exactly one usage record. Ids, times and durations are replaced in `normalize.mts`, and only
 there.
 
+`npm run e2e:golden:host` runs the same files with API runs in a process of their own
+(`endpoints.agents.host`) and holds them to the same recordings. It needs Redis. It also fails when
+such a run looks for a header or a field on its request that was not handed over. `host.test.mts`
+ends that process in the middle of a run. Redis also makes the stored rows of some runs note which
+run may write to them; `recordings/redis.json` holds how many rows of each case do. Refresh it with
+`GOLDEN_UPDATE=true npm run e2e:golden:host`, which leaves the other recordings alone.
+
 When a change is meant to alter a run, refresh the recordings and review their diff as part of the
 change:
 
@@ -306,6 +329,8 @@ server's home with its log.
 `first.mts` compares how long a chat run takes to start on two builds: until the model receives its
 request, and until the browser receives the first text. It runs both servers side by side on one
 database and alternates between them in blocks of 10 runs, so a slower moment slows both alike.
+The scripted model ends its answer only once the browser has the first text, as a real model spreads
+its answer: when all of it arrives at once, the first text can wait for the end of the run.
 One server process can be a few percent faster than another of the same build, so the runs are
 spread over 20 rounds, each with a fresh pair of servers, and the 95% range resamples whole rounds.
 

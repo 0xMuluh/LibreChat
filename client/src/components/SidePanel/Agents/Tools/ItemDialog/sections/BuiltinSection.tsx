@@ -20,6 +20,7 @@ import { useVerifyAgentToolAuth } from '~/data-provider';
 import CodeBackground from '../../../Code/Background';
 import CodeSettings from '../../../Code/Settings';
 import SearchAction from '../../../Search/Action';
+import AutomationLimits from './AutomationLimits';
 import FileContext from '../../../FileContext';
 import FileSearch from '../../../FileSearch';
 import CodeFiles from '../../../Code/Files';
@@ -141,8 +142,6 @@ function MemoryUse({ value, onChange }: MemoryUseProps) {
       )}
       <ChoiceCards
         aria-labelledby={titleId}
-        /* Three descriptions side by side do not fit a phone. */
-        className="max-sm:grid-flow-row"
         value={value ?? ''}
         onChange={(next) => {
           if (isMemoryChoice(next)) onChange(next);
@@ -273,6 +272,10 @@ export default function BuiltinSection({
         }}
       />
     );
+  } else if (builtinId === 'schedule') {
+    body = <AutomationLimits capability={AgentCapabilities.schedule} />;
+  } else if (builtinId === 'subscribe') {
+    body = <AutomationLimits capability={AgentCapabilities.subscribe} />;
   } else if (builtinId === 'context') {
     body = <FileContext agent_id={agentId} files={contextFiles} showHeader={false} />;
   } else if (builtinId === 'memory') {

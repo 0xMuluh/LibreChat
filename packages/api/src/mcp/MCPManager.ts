@@ -40,6 +40,7 @@ import type { MCPAppAgent, MCPAppScopeCheck } from './apps/scope';
 import type { MCPClientCapabilityProfile } from './capabilities';
 import type { AuthIdentityContext } from '~/utils/identity';
 import type { AgentReviewer } from '~/notes/reviewTools';
+import type { ExchangedTokens } from './oauth/exchange';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { AgentCellReader } from '~/notes/readCell';
 import type { FlowStateManager } from '~/flow/manager';
@@ -80,6 +81,13 @@ import {
   ScheduledMCPBearerError,
 } from '~/schedules/bearer';
 import {
+  MCPAuthenticationRejectedError,
+  isMCPTransportAuthenticationError,
+  isAuthorizationRequired,
+  isMCPInitializationError,
+  createScheduledMCPTransportError,
+} from './errors';
+import {
   bindNoteThread,
   isAgentCellTool,
   isNamedNoteTool,
@@ -89,28 +97,29 @@ import {
   isNoteBoundServerTool,
 } from '~/notes/mcp';
 import {
-  MCPAuthenticationRejectedError,
-  isMCPTransportAuthenticationError,
-  isMCPInitializationError,
-  createScheduledMCPTransportError,
-} from './errors';
-import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,
   type MCPAppBindingSubject,
   type MCPAppRuntimeTarget,
 } from './apps/binding';
+import {
+  isReplaced,
+  exchangeAll,
+  getServerToken,
+  authorizeHeaders,
+  getExchangedScopes,
+  OboNotTrustedError,
+} from './oauth/exchange';
 import { assertToolApprovalTransportEpoch, getToolApprovalTransportCallId } from '~/tools/approval';
 import { getMCPAppToolsPublicationGeneration, getMCPToolsChangedGeneration } from './toolsChanged';
 import { mcpOptionsContainGraphTokenPlaceholder, preProcessGraphTokens } from '~/utils/graph';
 import { resolveDirectOpenIDBearerConfig, usesDirectOpenIDBearerRecovery } from './openid';
 import { getToolUiResourceUri, isToolHiddenFromApp, isToolHiddenFromModel } from './apps';
-import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
 import { MCPAppOperationBudget, getMCPAppOperationLimits } from './apps/budget';
 import { hasEmptyStringArg, omitEmptyOptionalToolArgs } from './arguments';
 import { formatToolContent, selectResolvedAppResource } from './parsers';
 import { MCPServersInitializer } from './registry/MCPServersInitializer';
-import { OboTokenResolutionError, resolveOboToken } from '~/mcp/oauth';
+import { createLazyOboUpstreamTokenProvider } from '~/mcp/oauth/obo';
 import { MCPServerCatalogRecoveryTracker } from './catalog/recovery';
 import { createMCPAppScope, isToolInAppScope } from './apps/scope';
 import { MCPServerInspector } from './registry/MCPServerInspector';
@@ -120,9 +129,12 @@ import { UserConnectionManager } from './UserConnectionManager';
 import { ConnectionsRepository } from './ConnectionsRepository';
 import { MCPConnectionFactory } from './MCPConnectionFactory';
 import { processMCPEnv, isPluginSourced } from '~/utils/env';
+import { createAuthIdentityContext } from '~/utils/identity';
 import { transferMCPToolResources } from './fileTransfer';
 import { guardUnattendedOAuth } from './oauth/unattended';
+import { OboTokenResolutionError } from '~/mcp/oauth';
 import { OAuthLifecycleRelay } from './oauth/pending';
+import { ListingRefusals } from './catalog/refusal';
 import { getMCPAgentConnectionKey } from './utils';
 import { isOwnedAbortError } from '~/utils/errors';
 import { markMCPToolResultError } from './status';
@@ -133,6 +145,7 @@ import { MCPConnection } from './connection';
 import { isEnabled } from '~/utils/common';
 import { observeToolCall } from './usage';
 import { mcpConfig } from './mcpConfig';
+import { openServer } from './sealed';
 
 function createOboToolCallErrorMessage(
   logPrefix: string,
@@ -166,6 +179,15 @@ interface AppOperationOptions {
   config?: t.ParsedServerConfig;
   capabilityProfile?: MCPClientCapabilityProfile;
   oauthStart?: t.OAuthStartHandler;
+  /** Asked before anything is sent, and once more, past the cache, after the server has refused. */
+  exchange?: {
+    getTokens: (forceRefresh: boolean) => Promise<ExchangedTokens>;
+    /** For the connection itself, if this operation is the one that has to make it. */
+    connect: Pick<
+      Parameters<MCPManager['getConnection']>[0],
+      'oboTokenResolver' | 'oboTrustChecker' | 'oboIdentityContext'
+    >;
+  };
 }
 
 type OAuthReconnectResult =
@@ -200,6 +222,8 @@ function getDiscoveryAuthenticationKind(
 export class MCPManager extends UserConnectionManager {
   private static instance: MCPManager | null;
   private readonly catalogRecoveryTracker: MCPServerCatalogRecoveryTracker;
+  /** Asked once for everybody this manager serves: it describes a server, not a person. */
+  private readonly listingRefusals = new ListingRefusals();
   private readonly recoveryCancellation = new WeakMap<
     Promise<void>,
     { controller: AbortController; waiters: number; connection: MCPConnection }
@@ -805,7 +829,7 @@ export class MCPManager extends UserConnectionManager {
       user,
       customUserVars: args.customUserVars,
       requestBody: args.requestBody,
-      graphTokenResolver: args.graphTokenResolver,
+      graph: { ...args, serverName },
       allowedDomains,
       allowedAddresses,
       logPrefix: '[MCP][Discovery]',
@@ -822,6 +846,8 @@ export class MCPManager extends UserConnectionManager {
       allowedDomains,
       allowedAddresses,
       ...(user && { cycles: this.cycles.for(user.id, serverName) }),
+      listingRefusals: this.listingRefusals,
+      ...(registry.programs && { programs: registry.programs }),
       capabilityProfile,
       ...(capabilityProfile === MCP_APPS_CAPABILITY_PROFILE && {
         operationLimits: mcpApps.operationLimits,
@@ -885,6 +911,7 @@ export class MCPManager extends UserConnectionManager {
       graphTokenResolver: args.graphTokenResolver,
       connectionTimeout: args.connectionTimeout,
       deadlineMs: args.deadlineMs,
+      refusalMaxAgeMs: args.refusalMaxAgeMs,
       onOAuthCredentialsChanged: args.onOAuthCredentialsChanged,
       onOAuthCredentialsAdopted: args.onOAuthCredentialsAdopted,
       onOAuthCredentialsChanging: args.onOAuthCredentialsChanging,
@@ -2097,7 +2124,7 @@ export class MCPManager extends UserConnectionManager {
         /** Folded in before scope detection, Graph preprocessing and
          *  direct-bearer resolution, so this pipeline sees the same single
          *  header map the factory does. */
-        const rawConfig = declaredConfig && applyRequestHeaders(declaredConfig);
+        const rawConfig = declaredConfig && (await openServer(applyRequestHeaders(declaredConfig)));
         if (!rawConfig || !declaredConfig) {
           throw new McpError(
             ErrorCode.InvalidRequest,
@@ -2123,7 +2150,12 @@ export class MCPManager extends UserConnectionManager {
             ? (rawConfig as t.MCPOptions)
             : await preProcessGraphTokens(rawConfig as t.MCPOptions, {
                 user,
+                serverName,
                 graphTokenResolver,
+                oboIdentityContext,
+                upstreamTokenProvider,
+                upstreamTokenProviderResolver,
+                signal: options?.signal,
                 scopes: process.env.GRAPH_API_SCOPES,
               });
         const directBearerRecovery = usesDirectOpenIDBearerRecovery(rawConfig);
@@ -2138,7 +2170,7 @@ export class MCPManager extends UserConnectionManager {
           config:
             scheduledConfig === declaredConfig
               ? graphProcessedConfig
-              : applyRequestHeaders(scheduledConfig),
+              : applyRequestHeaders(await openServer(scheduledConfig)),
           upstreamTokenProvider,
           resolvedConfig: directBearerRecoveryState.resolvedConfig,
           signal: options?.signal,
@@ -2175,49 +2207,30 @@ export class MCPManager extends UserConnectionManager {
               { mcpServer: serverName, scopes: oboConfig.scopes },
             );
           }
-          if (!oboUpstreamTokenProvider) {
-            const missing = new OboTokenResolutionError(
-              'missing_upstream_provider',
-              'No upstream credential provider is configured for this OBO MCP tool.',
-            );
-            throw Object.assign(
-              new McpError(
-                ErrorCode.InternalError,
-                createOboToolCallErrorMessage(logPrefix, toolName, missing),
-              ),
-              { cause: missing },
-            );
-          }
-          const oboTrusted = oboTrustChecker
-            ? await oboTrustChecker({
-                source: rawConfig.source,
-                author: rawConfig.author,
-                dbId: rawConfig.dbId,
-              })
-            : true;
-          if (!oboTrusted) {
-            logger.warn(
-              `${logPrefix} OBO config not trusted (author lacks ${PermissionTypes.MCP_SERVERS}.${Permissions.CONFIGURE_OBO}); refusing to mint a downstream token`,
-            );
-            throw new McpError(
-              ErrorCode.InternalError,
-              `${logPrefix} OBO is not permitted for server "${serverName}". The user who configured it no longer has permission to use OBO.`,
-            );
-          }
           let oboTokens: MCPOAuthTokens;
           try {
-            oboTokens = await awaitOboOperation(
-              resolveOboToken(
-                user,
-                oboConfig,
-                oboTokenResolver,
-                oboUpstreamTokenProvider,
-                oboIdentityContext,
-                forceRefresh,
-              ),
-              options?.signal,
-            );
+            oboTokens = await getServerToken({
+              user,
+              serverName,
+              forceRefresh,
+              server: rawConfig,
+              scopes: oboConfig.scopes,
+              resolver: oboTokenResolver,
+              trustChecker: oboTrustChecker,
+              identityContext: oboIdentityContext,
+              upstreamTokenProvider: oboUpstreamTokenProvider,
+              signal: options?.signal,
+            });
           } catch (error) {
+            if (error instanceof OboNotTrustedError) {
+              logger.warn(
+                `${logPrefix} OBO config not trusted (author lacks ${PermissionTypes.MCP_SERVERS}.${Permissions.CONFIGURE_OBO}); refusing to mint a downstream token`,
+              );
+              throw new McpError(
+                ErrorCode.InternalError,
+                `${logPrefix} OBO is not permitted for server "${serverName}". The user who configured it no longer has permission to use OBO.`,
+              );
+            }
             if (error instanceof OboTokenResolutionError) {
               const failure = new McpError(
                 ErrorCode.InternalError,
@@ -2843,11 +2856,17 @@ export class MCPManager extends UserConnectionManager {
   /** Runs every View callback through the existing connection lease and direct-bearer recovery owner. */
   private async runAppOperation<TResult>(
     context: MCPAppOperationContext,
-    operation: (connection: MCPConnection, options: RequestOptions) => Promise<TResult>,
+    operation: (
+      connection: MCPConnection,
+      options: RequestOptions,
+      /** Sets the headers of this operation again, right before it sends something. */
+      prepare: () => void,
+    ) => Promise<TResult>,
     {
       config = this.getAppServerConfig(context),
       capabilityProfile = MCP_APPS_CAPABILITY_PROFILE,
       oauthStart,
+      exchange,
     }: AppOperationOptions = {},
   ): Promise<TResult> {
     const {
@@ -2867,6 +2886,8 @@ export class MCPManager extends UserConnectionManager {
     const directBearerRecoveryState: t.DirectBearerRecoveryState = { attempted: false };
     let oauthRecoveryAttempted = false;
     let recoveryTakeoverConsumed = false;
+    let tokens = await exchange?.getTokens(false);
+    let hasExchangedAgain = false;
 
     while (true) {
       signal?.throwIfAborted();
@@ -2919,6 +2940,8 @@ export class MCPManager extends UserConnectionManager {
           signal,
           oauthStart,
           capabilityProfile,
+          ...exchange?.connect,
+          graphTokenResolver: tokens?.graph,
         }));
         retain();
 
@@ -2949,7 +2972,12 @@ export class MCPManager extends UserConnectionManager {
         });
         const headers: Record<string, string> =
           'headers' in currentOptions ? { ...(currentOptions.headers || {}) } : {};
-        connection.setRequestHeaders(headers);
+        /** At once: a chat of the same person may send its own request between two steps. */
+        const complete = tokens ? authorizeHeaders(headers, tokens) : headers;
+        connection.setRequestHeaders(complete);
+        if (tokens?.obo) {
+          connection.setOAuthTokens(tokens.obo);
+        }
         this.assertAppServerBinding(
           context,
           connection,
@@ -3049,17 +3077,24 @@ export class MCPManager extends UserConnectionManager {
             await recoverOAuth(connectionError);
             continue;
           }
+          if (exchange && isAuthorizationRequired(connectionError)) {
+            throw connectionError;
+          }
           throw new McpError(ErrorCode.InternalError, `${logPrefix} Connection is not active.`);
         }
 
         let result: TResult;
         try {
           const operationTimeout = getMCPAppOperationLimits(context.operationLimits).timeoutMs;
-          result = await operation(connection, {
-            timeout: Math.min(connection.timeout ?? operationTimeout, operationTimeout),
-            maxTotalTimeout: operationTimeout,
-            ...(signal ? { signal } : {}),
-          });
+          result = await operation(
+            connection,
+            {
+              timeout: Math.min(connection.timeout ?? operationTimeout, operationTimeout),
+              maxTotalTimeout: operationTimeout,
+              ...(signal ? { signal } : {}),
+            },
+            () => connection?.setRequestHeaders(complete),
+          );
         } catch (error) {
           if (directBearerRecovery && isMCPTransportAuthenticationError(error)) {
             await recover(error);
@@ -3081,6 +3116,16 @@ export class MCPManager extends UserConnectionManager {
         if (error instanceof OAuthRecoveryTakeoverRequired) {
           recoveryTakeoverConsumed = true;
           continue;
+        }
+        /** Making a connection has already tried this for the token of `obo`. */
+        const isUntried = !hasExchangedAgain && Boolean(connection || tokens?.graph);
+        if (tokens && exchange && isUntried && !signal?.aborted && isAuthorizationRequired(error)) {
+          hasExchangedAgain = true;
+          const next = await exchange.getTokens(true);
+          if (isReplaced(tokens, next)) {
+            tokens = next;
+            continue;
+          }
         }
         throw error;
       } finally {
@@ -3274,22 +3319,62 @@ export class MCPManager extends UserConnectionManager {
 
   /**
    * Whether a page may use this server for the person at all: they have it themselves, and it needs
-   * nothing that only a chat request or, for now, the company sign-in can give.
+   * nothing that only a chat request can give. One that is given a token made from the company
+   * sign-in has to be the deployment's.
    */
   isDirectServer({ serverConfig }: t.MCPConnectionTarget): boolean {
     return (
       !serverConfig.consumeOnly &&
       !requiresEphemeralUserConnection(serverConfig) &&
-      !serverConfig.obo &&
-      (isUserSourced(serverConfig) ||
-        !mcpOptionsContainGraphTokenPlaceholder(applyRequestHeaders(serverConfig)))
+      getExchangedScopes(serverConfig) !== 'refused'
     );
   }
 
   /** What a person's consent remembers the server by. Undefined without a key to make it with. */
-  identifyServer(target: MCPDirectTarget): string | undefined {
+  identifyServer(target: MCPDirectTarget): readonly string[] | undefined {
     const { serverConfig } = target.connectionTarget;
-    return this.appBindingCodec?.identify(this.getDirectSubject(target, serverConfig));
+    const ids = this.appBindingCodec?.identify(this.getDirectSubject(target, serverConfig));
+    const scopes = getExchangedScopes(serverConfig);
+    /** These are not in the configuration of the server. */
+    const graph = scopes === 'refused' ? undefined : scopes?.graph;
+    return graph ? ids?.map((id) => JSON.stringify([id, graph])) : ids;
+  }
+
+  private getExchange({
+    serverName,
+    user,
+    signal,
+    connectionTarget,
+    ...context
+  }: MCPDirectContext): AppOperationOptions['exchange'] {
+    const { serverConfig } = connectionTarget;
+    const scopes = getExchangedScopes(serverConfig);
+    if (!scopes) {
+      return undefined;
+    }
+    const { oboTokenResolver, oboTrustChecker, upstreamTokenProvider } = context;
+    if (scopes === 'refused' || !oboTokenResolver) {
+      throw new McpError(
+        ErrorCode.InvalidRequest,
+        `[MCP][User: ${user.id}][${serverName}] Server is not available to pages.`,
+      );
+    }
+    const identityContext = createAuthIdentityContext({ user, requestUser: user });
+    return {
+      connect: { oboTokenResolver, oboTrustChecker, oboIdentityContext: identityContext },
+      getTokens: (forceRefresh) =>
+        exchangeAll(scopes, {
+          user,
+          signal,
+          serverName,
+          forceRefresh,
+          identityContext,
+          upstreamTokenProvider,
+          server: serverConfig,
+          resolver: oboTokenResolver,
+          trustChecker: oboTrustChecker,
+        }),
+    };
   }
 
   /**
@@ -3313,9 +3398,10 @@ export class MCPManager extends UserConnectionManager {
     const serverBinding = this.appBindingCodec.create(this.getDirectSubject(context, serverConfig));
     return this.runAppOperation(
       { ...context, serverBinding, signal },
-      async (connection, options) => {
+      async (connection, options, prepare) => {
         const cacheKey = this.cacheScope(serverName, connection, user.id);
         if (!this.isToolCacheFresh(cacheKey, connection)) {
+          prepare();
           await this.populateToolCaches(connection, cacheKey, options.signal);
         }
         const entry = this.toolHintsCache.get(cacheKey);
@@ -3346,19 +3432,21 @@ export class MCPManager extends UserConnectionManager {
               `[MCP][User: ${user.id}][${serverName}] The tool is not available to pages.`,
             );
           }
-          return observeToolCall(context.turnUsage, serverName, serverConfig, signal, () =>
-            connection.client.request(
+          return observeToolCall(context.turnUsage, serverName, serverConfig, signal, () => {
+            prepare();
+            return connection.client.request(
               { method: 'tools/call', params: { name, arguments: args } },
               CallToolResultSchema,
               { ...options, resetTimeoutOnProgress: true },
-            ),
-          );
+            );
+          });
         };
         return operation({ listTools, findTool, callTool });
       },
       {
         config: applyRequestHeaders(serverConfig),
         capabilityProfile: STANDARD_MCP_CAPABILITY_PROFILE,
+        exchange: this.getExchange({ ...context, signal }),
         oauthStart,
       },
     );

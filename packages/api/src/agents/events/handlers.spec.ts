@@ -62,7 +62,7 @@ let app: express.Express;
 function build(
   rules?: number,
   tokens?: TokenUpkeep,
-  projects?: Pick<SubscriptionHandlersDeps, 'projects' | 'getAppConfig'>,
+  extra?: Pick<SubscriptionHandlersDeps, 'projects' | 'getAppConfig' | 'watches'>,
 ): express.Express {
   const handlers = createSubscriptionHandlers({
     subscriptions,
@@ -74,7 +74,7 @@ function build(
     usable,
     visible: async (ids) => new Set(ids),
     ...(tokens && { tokens }),
-    ...projects,
+    ...extra,
   });
   const server = express();
   server.use(express.json());
@@ -165,7 +165,7 @@ beforeEach(async () => {
   grantStates = jest.fn<
     ReturnType<SubscriptionHost['grantStates']>,
     Parameters<SubscriptionHost['grantStates']>
-  >(async () => ({}));
+  >(async () => ({ states: {} }));
   app = build();
 });
 
@@ -643,10 +643,13 @@ describe('the grant', () => {
   });
 
   it("reads every grant of the caller's subscriptions together, as the caller", async () => {
-    grantStates.mockResolvedValueOnce({ one: 'missing', two: 'active' });
+    grantStates.mockResolvedValueOnce({
+      states: { one: 'missing', two: 'active' },
+      ends: { two: 1 },
+    });
     const res = await request(app).get('/subscriptions/grants').set('x-tenant', 'tenant-a');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ states: { one: 'missing', two: 'active' } });
+    expect(res.body).toEqual({ states: { one: 'missing', two: 'active' }, ends: { two: 1 } });
     expect(grantStates).toHaveBeenCalledWith({ ownerId: OWNER, tenantId: 'tenant-a' });
     await request(app).get('/subscriptions/grants').set('x-user', OTHER);
     expect(grantStates).toHaveBeenLastCalledWith({ ownerId: OTHER, tenantId: null });
@@ -672,6 +675,41 @@ describe('deleting a subscription', () => {
     expect((await request(app).delete(`/subscriptions/${made.id}`)).status).toBe(204);
     expect(await stored()).toBe(0);
     expect((await request(app).delete(`/subscriptions/${made.id}`)).status).toBe(404);
+  });
+});
+
+describe('deleting a subscription that chats follow items under', () => {
+  const made = async (madeBy?: 'agent') =>
+    subscriptions.create(OWNER, {
+      agentId: AGENT,
+      connection: (await bind()).toString(),
+      events: ['github.pull_request.closed'],
+      target: 'new',
+      prompt: 'Go on',
+      actors: 'any',
+      bots: false,
+      enabled: true,
+      watch: true,
+      ...(madeBy && { madeBy }),
+    });
+
+  it('ends what an agent followed, and leaves the watches of any other', async () => {
+    const end = jest.fn(async () => undefined);
+    const server = build(undefined, undefined, { watches: { end } });
+    const own = await made();
+    expect((await request(server).delete(`/subscriptions/${own.id}`)).status).toBe(204);
+    expect(end).not.toHaveBeenCalled();
+    const agents = await made('agent');
+    expect((await request(server).delete(`/subscriptions/${agents.id}`)).status).toBe(204);
+    expect(end).toHaveBeenCalledWith(agents.id, OWNER);
+  });
+
+  it('is still deleted when they cannot be cleared', async () => {
+    const end = jest.fn(async () => Promise.reject(new Error('down')));
+    const server = build(undefined, undefined, { watches: { end } });
+    const agents = await made('agent');
+    expect((await request(server).delete(`/subscriptions/${agents.id}`)).status).toBe(204);
+    expect(await stored()).toBe(0);
   });
 });
 

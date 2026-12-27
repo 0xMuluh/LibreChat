@@ -318,10 +318,12 @@ describe('Redis generation lease', () => {
     expect(agentsEndpointSchema.parse({}).redisGenerationLease).toEqual({
       ttlMs: 10000,
       graceMs: 2000,
+      recoverAfterMs: 30000,
     });
     expect(
-      agentsEndpointSchema.parse({ redisGenerationLease: { ttlMs: 5000 } }).redisGenerationLease,
-    ).toEqual({ ttlMs: 5000, graceMs: 2000 });
+      agentsEndpointSchema.parse({ redisGenerationLease: { ttlMs: 5000, recoverAfterMs: 60000 } })
+        .redisGenerationLease,
+    ).toEqual({ ttlMs: 5000, graceMs: 2000, recoverAfterMs: 60000 });
     expect(agentsEndpointSchema.parse({ redisGenerationLease: false }).redisGenerationLease).toBe(
       false,
     );
@@ -1120,6 +1122,20 @@ describe('bedrockEndpointSchema', () => {
       return;
     }
     expect(result.data.endpoints?.bedrock?.guardrailConfig).toEqual(guardrailConfig);
+  });
+});
+
+describe('toolNameMaxLength', () => {
+  it('is kept for every endpoint kind and rejects unreadably short limits', () => {
+    const parse = (endpoints: Record<string, unknown>) =>
+      configSchema.safeParse({ version: '1.0', endpoints });
+    const limit = { toolNameMaxLength: 80 };
+
+    const { data } = parse({ all: limit, openAI: limit, bedrock: limit });
+    expect(data?.endpoints).toMatchObject({ all: limit, openAI: limit, bedrock: limit });
+    const azure = { groups: [{ group: 'east', apiKey: 'key', models: { 'gpt-4o': true } }] };
+    expect(azureEndpointSchema.safeParse({ ...azure, ...limit }).data).toMatchObject(limit);
+    expect(parse({ all: { toolNameMaxLength: 8 } }).success).toBe(false);
   });
 });
 
@@ -5110,5 +5126,41 @@ describe('A2A serving configuration', () => {
 
   it('is set by librechat.yaml only', () => {
     expect(BASE_ONLY_CONFIG_PATHS).toContain('endpoints.agents.remoteApi.a2a');
+  });
+});
+
+describe('endpoints.agents.host', () => {
+  const host = {
+    url: 'http://agent-host:3081',
+    webUrl: 'http://librechat:3080',
+    tokenFile: '/run/secrets/agent-host-token',
+  };
+  const parse = (value?: unknown) =>
+    configSchema.safeParse({ version: '1.0', endpoints: { agents: { host: value } } });
+
+  it('is optional and complete when it is set', () => {
+    expect(parse().success).toBe(true);
+    expect(parse(host).data?.endpoints?.agents?.host).toEqual({
+      ...host,
+      queueTimeoutMs: 30_000,
+      tokenTimeoutMs: 60_000,
+      ticketGraceMs: 3_600_000,
+      programPingMs: 15_000,
+      programIdleMs: 45_000,
+    });
+  });
+
+  it.each([
+    ['url', { ...host, url: 'agent-host' }],
+    ['webUrl', { ...host, webUrl: undefined }],
+    ['tokenFile', { ...host, tokenFile: '' }],
+    ['queueTimeoutMs', { ...host, queueTimeoutMs: 0 }],
+    ['tokenTimeoutMs', { ...host, tokenTimeoutMs: 0 }],
+    ['ticketGraceMs', { ...host, ticketGraceMs: -1 }],
+    ['programPingMs', { ...host, programPingMs: 0 }],
+    ['programIdleMs', { ...host, programIdleMs: 0 }],
+    ['an unknown field', { ...host, token: 'in the file by mistake' }],
+  ])('is refused over %s', (_field, value) => {
+    expect(parse(value).success).toBe(false);
   });
 });

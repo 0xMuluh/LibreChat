@@ -1,4 +1,5 @@
 const mockSetDraftEphemeralAgent = jest.fn();
+const mockSaveDrafts = { current: true };
 
 jest.mock('recoil', () => ({
   ...jest.requireActual('recoil'),
@@ -9,7 +10,7 @@ jest.mock('recoil', () => ({
 jest.mock('~/store', () => ({ ephemeralAgentByConvoId: (id: string) => id }));
 
 jest.mock('~/Providers/ChatSettingsContext', () => ({
-  useChatSettings: () => ({ saveDrafts: true }),
+  useChatSettings: () => ({ saveDrafts: mockSaveDrafts.current }),
 }));
 
 jest.mock('~/Providers', () => ({
@@ -35,7 +36,7 @@ jest.mock('~/utils', () => ({
 import React from 'react';
 import { render, renderHook, act } from '@testing-library/react';
 import { useRecoilValue } from 'recoil';
-import { Constants, LocalStorageKeys } from 'librechat-data-provider';
+import { Constants, LocalStorageKeys, request } from 'librechat-data-provider';
 import { useChatFormContext } from '~/Providers';
 import { useGetFiles } from '~/data-provider';
 import { hasInFlightUpload } from '~/hooks/Files/useFileHandling';
@@ -1830,5 +1831,66 @@ describe('useAutoSave composer registration', () => {
     expect(owner()).toBe(true);
     unmount();
     window.history.replaceState({}, '', '/');
+  });
+
+  it('does not flush pending typed text on unmount or pagehide after the auth generation advances', () => {
+    jest.useFakeTimers();
+    const textarea = document.createElement('textarea');
+    const textAreaRef = { current: textarea };
+    const { unmount } = renderHook(() =>
+      useAutoSave({
+        index: 0,
+        conversationId: 'convo-session-end',
+        textAreaRef,
+        files: new Map(),
+        setFiles: jest.fn(),
+      }),
+    );
+
+    (setDraft as jest.Mock).mockClear();
+    textarea.value = 'typed right before session end';
+    textarea.dispatchEvent(new Event('input'));
+
+    request.advanceAuthGeneration();
+    window.dispatchEvent(new Event('pagehide'));
+    unmount();
+    jest.runAllTimers();
+
+    expect(setDraft).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+});
+
+describe('useAutoSave — what a reload brings back', () => {
+  const uploaded = { file_id: 'uploaded', progress: 1 } as ExtendedFile;
+  const files = new Map([['uploaded', uploaded]]);
+  const setup = () =>
+    renderHook(() =>
+      useAutoSave({
+        conversationId: 'convo-stored',
+        textAreaRef: makeTextAreaRef(),
+        files,
+        setFiles: jest.fn(),
+      }),
+    ).result.current.isStored;
+
+  afterEach(() => {
+    mockSaveDrafts.current = true;
+  });
+
+  it('counts the words and files the saved draft holds, and no others', () => {
+    const isStored = setup();
+    mockGetDraft.mockReturnValue('words');
+    expect(isStored('words', files)).toEqual({ text: true, files: true });
+    expect(isStored('words and more', files).text).toBe(false);
+    const running = { file_id: 'running', progress: 0.5 } as ExtendedFile;
+    expect(isStored('words', new Map([['running', running]])).files).toBe(false);
+  });
+
+  it('counts nothing while drafts are not saved', () => {
+    mockSaveDrafts.current = false;
+    const isStored = setup();
+    mockGetDraft.mockReturnValue('words');
+    expect(isStored('words', files)).toEqual({ text: false, files: false });
   });
 });

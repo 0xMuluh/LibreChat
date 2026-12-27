@@ -19,6 +19,7 @@ import {
 import type { MessageContentComplex, TokenCounter } from '@librechat/agents';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { Agent, TMessage } from 'librechat-data-provider';
+import type { KeptSideCallOptions } from './sideCall';
 import type { ServerRequest } from '~/types';
 import { getSafeErrorMetadata, mergeQuotedText, formatQuotesAsMarkdown } from '~/utils';
 import Tokenizer, { getExactCountWork } from '~/utils/tokenizer';
@@ -44,16 +45,19 @@ export const omitTitleOptions: Set<string> = new Set([
  * streaming/thinking/output-cap fields, preserves Anthropic header carriers,
  * and removes Responses `modelKwargs.text` on structured title calls so
  * `@langchain/openai`'s last-spread `modelKwargs` does not overwrite the
- * `json_schema` `response_format` attached by `withStructuredOutput`.
+ * `json_schema` `response_format` attached by `withStructuredOutput`. What the configured
+ * `titleModelParameters` ask for is passed as `kept` and survives the strip.
  */
 export function prepareTitleClientOptions({
   llmConfig,
   configOptions,
   titleMethod,
+  kept,
 }: {
   llmConfig?: Record<string, unknown> | null;
   configOptions?: Record<string, unknown> | null;
   titleMethod?: string;
+  kept?: KeptSideCallOptions;
 }): Record<string, unknown> {
   const source: Record<string, unknown> = { ...(llmConfig ?? {}) };
   if (configOptions) {
@@ -67,8 +71,10 @@ export function prepareTitleClientOptions({
   const rawKwargs = source.modelKwargs;
   if (rawKwargs != null && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs)) {
     const kwargs = { ...(rawKwargs as Record<string, unknown>) };
-    delete kwargs.max_completion_tokens;
-    delete kwargs.max_output_tokens;
+    if (kept?.keepsLength !== true) {
+      delete kwargs.max_completion_tokens;
+      delete kwargs.max_output_tokens;
+    }
     if (source.useResponsesApi === true && titleMethod !== TitleMethod.COMPLETION) {
       delete kwargs.text;
     }
@@ -79,30 +85,23 @@ export function prepareTitleClientOptions({
     }
   }
 
-  /** `omitTitleOptions` drops the Anthropic `clientOptions` carrier (thinking,
-   *  streaming, etc.), which would also drop its `defaultHeaders`; preserve the
-   *  original `clientOptions` object so gateway/reverse-proxy metadata still
-   *  reaches title requests (the proxy may require it for auth/routing). Restore
-   *  the SAME object reference, not a copy: the Vertex `createClient` closure from
-   *  `getLLMConfig` closes over this object, so `resolveConfigHeaders` must mutate
-   *  the very object the client is built from. */
-  const anthropicClientOptions = source.clientOptions as
-    | { defaultHeaders?: unknown; fetchOptions?: unknown }
-    | undefined;
-
   const prepared: Record<string, unknown> = Object.fromEntries(
     Object.entries(source).filter(([key]) => !omitTitleOptions.has(key)),
   );
 
-  if (
-    (anthropicClientOptions?.defaultHeaders != null ||
-      anthropicClientOptions?.fetchOptions != null) &&
-    prepared.clientOptions == null
-  ) {
-    prepared.clientOptions = anthropicClientOptions;
+  /** `omitTitleOptions` drops the Anthropic `clientOptions` carrier (thinking,
+   *  streaming, etc.), which would also drop its `defaultHeaders`, its transport
+   *  and its `authToken` and `fetch` settings; preserve the original
+   *  `clientOptions` object so gateway/reverse-proxy metadata still reaches title
+   *  requests (the proxy may require it for auth/routing). Restore the SAME object
+   *  reference, not a copy: the Vertex `createClient` closure from `getLLMConfig`
+   *  closes over this object, so `resolveConfigHeaders` must mutate the very object
+   *  the client is built from. */
+  if (source.clientOptions != null) {
+    prepared.clientOptions = source.clientOptions;
   }
 
-  return prepared;
+  return Object.assign(prepared, kept?.options);
 }
 
 export function payloadParser({

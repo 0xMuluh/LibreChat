@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import type { IBalance, TransactionImpacts } from '..';
+import type { IBalance, RemoteCharges, TransactionData, TransactionImpacts } from '..';
 import type { ITransaction } from '~/schema/transaction';
 import type { TxData } from './transaction';
 import { createTxMethods, tokenValues, premiumTokenValues, defaultRate } from './tx';
@@ -1962,7 +1962,7 @@ describe('Transaction impacts', () => {
     user: mongoose.Types.ObjectId,
     conversationId: string,
     impacts?: TransactionImpacts,
-  ) => ({
+  ): TransactionData => ({
     user: user.toString(),
     conversationId,
     tokenType: 'completion',
@@ -2151,7 +2151,12 @@ describe('Transaction listener', () => {
 
   test('is told of each transaction of a bulk insert', async () => {
     const user = new mongoose.Types.ObjectId();
-    const doc = { user: user.toString(), tokenType: 'completion', model: 'm', rawAmount: -5 };
+    const doc = {
+      user: user.toString(),
+      tokenType: 'completion' as const,
+      model: 'm',
+      rawAmount: -5,
+    };
     await listened.bulkInsertTransactions([
       { ...doc, conversationId: 'a' },
       { ...doc, conversationId: 'b' },
@@ -2165,5 +2170,142 @@ describe('Transaction listener', () => {
     await listened.createTransaction({ ...txData(user), transactions: { enabled: false } });
 
     expect(onTransaction).not.toHaveBeenCalled();
+  });
+
+  test('is told once of a row that is sent again', async () => {
+    const user = new mongoose.Types.ObjectId().toString();
+    const row = { user, tokenType: 'completion' as const, rawAmount: -5 };
+    const rows = ['a', 'b'].map((conversationId) => ({
+      ...row,
+      conversationId,
+      _id: new mongoose.Types.ObjectId().toString(),
+    }));
+    await listened.bulkInsertTransactions([rows[0]]);
+    await listened.bulkInsertTransactions(rows);
+    await listened.bulkInsertTransactions(rows);
+
+    expect(onTransaction.mock.calls.map(([written]) => written.conversationId)).toEqual(['a', 'b']);
+  });
+
+  test('is left to the process that writes the transaction', async () => {
+    const record = jest.fn(async () => undefined);
+    const charges = { record } as unknown as RemoteCharges;
+    const sending = createTransactionMethods(
+      mongoose,
+      { getMultiplier, getCacheMultiplier, onTransaction },
+      { getRemoteCharges: () => charges },
+    );
+    const user = new mongoose.Types.ObjectId();
+    await sending.createTransaction(txData(user));
+    await sending.bulkInsertTransactions([{ user: user.toString(), tokenType: 'prompt' }]);
+
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(onTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('a charge that is sent again', () => {
+  const id = () => String(new mongoose.Types.ObjectId());
+  const named = (name: string, ms = 60_000) => ({ id: name, until: new Date(Date.now() + ms) });
+  const kept = async (user: string) =>
+    (await Balance.findOne({ user }).select('+appliedDebits').lean())?.appliedDebits?.map(
+      (debit) => debit.id,
+    );
+
+  it('debits once per id, also when both tries arrive together', async () => {
+    const user = id();
+    await Balance.create({ user, tokenCredits: 100 });
+    const debit = { user, incrementValue: -30, debit: named('debit-1') };
+    await Promise.all([updateBalance(debit), updateBalance(debit), updateBalance(debit)]);
+    expect((await updateBalance(debit)).tokenCredits).toBe(70);
+    expect((await updateBalance({ ...debit, debit: named('debit-2') })).tokenCredits).toBe(40);
+    expect(await findBalanceByUser(user)).not.toHaveProperty('appliedDebits');
+  });
+
+  it('debits once when the balance does not cover it, or is not there yet', async () => {
+    const [poor, fresh] = [id(), id()];
+    await Balance.create({ user: poor, tokenCredits: 10 });
+    const debit = { incrementValue: -30, debit: named('debit-1') };
+    expect((await updateBalance({ ...debit, user: poor })).tokenCredits).toBe(0);
+    await Balance.updateOne({ user: poor }, { tokenCredits: 50 });
+    expect((await updateBalance({ ...debit, user: poor })).tokenCredits).toBe(50);
+
+    const first = { ...debit, user: fresh, balanceConfig: { enabled: true, startBalance: 100 } };
+    await updateBalance(first);
+    expect((await updateBalance(first)).tokenCredits).toBe(70);
+  });
+
+  it('debits once when more than 200 others came before it was sent again', async () => {
+    const user = id();
+    await Balance.create({ user, tokenCredits: 1_000 });
+    const first = { user, incrementValue: -30, debit: named('first') };
+    await updateBalance(first);
+    for (let index = 0; index < 201; index++) {
+      await updateBalance({ user, incrementValue: -1, debit: named(`other-${index}`) });
+    }
+    expect((await updateBalance(first)).tokenCredits).toBe(1_000 - 30 - 201);
+  });
+
+  it('forgets only what can no longer be sent again', async () => {
+    const user = id();
+    const appliedDebits = [named('gone-1', -2), named('gone-2', -1), named('live')];
+    await Balance.create({ user, tokenCredits: 100, appliedDebits });
+    await updateBalance({ user, incrementValue: -1, debit: named('new') });
+    expect(await kept(user)).toEqual(['live', 'new']);
+  });
+
+  it('keeps every id of debits that arrive together while old ones are removed', async () => {
+    const user = id();
+    await Balance.create({ user, tokenCredits: 100, appliedDebits: [named('gone', -1)] });
+    const names = Array.from({ length: 8 }, (_, index) => `new-${index}`);
+    await Promise.all(
+      names.map((name) => updateBalance({ user, incrementValue: -1, debit: named(name) })),
+    );
+    expect(await kept(user)).toEqual(expect.arrayContaining(names));
+    expect((await Balance.findOne({ user }).lean())?.tokenCredits).toBe(92);
+  });
+
+  it('remembers a bounded number of ids', async () => {
+    const user = id();
+    const appliedDebits = Array.from({ length: 2_000 }, (_, index) => named(`old-${index}`));
+    await Balance.create({ user, tokenCredits: 100, appliedDebits });
+    await updateBalance({ user, incrementValue: -1, debit: named('new') });
+    const ids = await kept(user);
+    expect(ids).toHaveLength(2_000);
+    expect(ids?.[0]).toBe('old-1');
+    expect(ids?.[1_999]).toBe('new');
+  });
+
+  it('records the rows that an earlier try left out, and none twice', async () => {
+    const user = id();
+    const row = { user, conversationId: 'c-1', tokenType: 'prompt' as const };
+    const rows = [1, 2, 3].map((amount) => ({ ...row, _id: id(), rawAmount: -amount }));
+    await bulkInsertTransactions([rows[1]]);
+    await bulkInsertTransactions(rows);
+    await bulkInsertTransactions(rows);
+    const recorded = await Transaction.find({ user }).lean();
+    expect(recorded.map(({ rawAmount }) => rawAmount).sort()).toEqual([-1, -2, -3]);
+  });
+
+  it('still fails for a row that cannot be recorded', async () => {
+    const user = id();
+    const row = { user, conversationId: 'c-1', tokenType: 'prompt' as const };
+    const broken = { ...row, _id: id(), rate: Number.NaN };
+    await expect(bulkInsertTransactions([{ ...row, _id: id() }, broken])).rejects.toThrow();
+  });
+
+  it('holds credits once per reservation', async () => {
+    const user = id();
+    await Balance.create({ user, tokenCredits: 100 });
+    const hold = {
+      user,
+      reservationId: 'r-1',
+      amount: 60,
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const held = { reserved: true, balance: 100 };
+    expect(await Promise.all([reserveBalance(hold), reserveBalance(hold)])).toEqual([held, held]);
+    const balance = await findBalanceByUser(user, { includeReservedCredits: true });
+    expect(balance?.reservedCredits).toBe(60);
   });
 });

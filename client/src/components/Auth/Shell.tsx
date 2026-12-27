@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import { ThemeSelector } from '@librechat/client';
 import type { CSSProperties, ReactNode } from 'react';
 import HelixBackground from '~/components/HelixBackground';
+import { UpdateSignIn } from '~/components/Update';
 import { cn } from '~/utils';
 
 /** OmicsBase: the card behind the column, drawn outside it so the column keeps its own width. */
@@ -27,6 +28,7 @@ const AuthShell = forwardRef<
       <HelixBackground />
       <div className="relative z-[1] flex min-h-screen flex-col">
         {banner}
+        <UpdateSignIn />
         <main
           className={cn(
             'flex grow flex-col items-center px-6 pb-16',
