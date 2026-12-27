@@ -312,6 +312,9 @@ export async function loadEphemeralAgent(
     if (!skillsEnabled || Array.isArray(modelSpec.skills)) {
       result.skills = [];
     }
+  } else if (!modelSpec && mcpServers.has(NOTES_MCP_SERVER) && ephemeralAgent?.skills !== false) {
+    /** Skills are on in a note on a model without a spec, unless the user switches them off. */
+    result.skills_enabled = true;
   }
   return result as Agent;
 }

@@ -9,6 +9,7 @@ import {
   useToolToggle,
 } from '~/hooks';
 import { getTimestampedValue } from '~/utils/timestamps';
+import { getSkillsToggle } from '~/utils/skillsToggle';
 import { useGetStartupConfig } from '~/data-provider';
 import { ephemeralAgentByConvoId } from '~/store';
 
@@ -102,14 +103,12 @@ export default function BadgeRowProvider({
       const webSearchToggleKey = `${LocalStorageKeys.LAST_WEB_SEARCH_TOGGLE_}${storageSuffix}`;
       const fileSearchToggleKey = `${LocalStorageKeys.LAST_FILE_SEARCH_TOGGLE_}${storageSuffix}`;
       const artifactsToggleKey = `${LocalStorageKeys.LAST_ARTIFACTS_TOGGLE_}${storageSuffix}`;
-      const skillsToggleKey = `${LocalStorageKeys.LAST_SKILLS_TOGGLE_}${storageSuffix}`;
       const memoryToggleKey = `${LocalStorageKeys.LAST_MEMORY_TOGGLE_}${storageSuffix}`;
 
       const codeToggleValue = getTimestampedValue(codeToggleKey);
       const webSearchToggleValue = getTimestampedValue(webSearchToggleKey);
       const fileSearchToggleValue = getTimestampedValue(fileSearchToggleKey);
       const artifactsToggleValue = getTimestampedValue(artifactsToggleKey);
-      const skillsToggleValue = getTimestampedValue(skillsToggleKey);
       const memoryToggleValue = getTimestampedValue(memoryToggleKey);
 
       const initialValues: Record<string, boolean | string> = {};
@@ -146,13 +145,9 @@ export default function BadgeRowProvider({
         }
       }
 
-      if (skillsToggleValue !== null) {
-        try {
-          initialValues[AgentCapabilities.skills] = JSON.parse(skillsToggleValue);
-        } catch (e) {
-          console.error('Failed to parse skills toggle value:', e);
-        }
-      }
+      /** OmicsBase: skills are on in every note, also on a model without a spec, until the
+       *  user switches them off. */
+      initialValues[AgentCapabilities.skills] = getSkillsToggle(storageSuffix) ?? true;
 
       if (memoryToggleValue !== null) {
         try {

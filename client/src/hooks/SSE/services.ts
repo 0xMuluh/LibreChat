@@ -47,6 +47,7 @@ import useGetConversation from '~/hooks/Conversations/useGetConversation';
 import useDisplayAnswer from '~/components/Exhibit/useDisplayAnswer';
 import { updateAttachmentCaches } from './useAttachmentHandler';
 import { followResponseAtom } from '~/store/autoScroll';
+import { withSkillsToggle } from '~/utils/skillsToggle';
 import { useApplyAgentTemplate } from '~/hooks/Agents';
 import { useLiveAnnouncer } from '~/Providers';
 import { getConvoTitle } from './turns';
@@ -154,7 +155,10 @@ export default function useEventServices({
         applyAgentTemplate({
           targetId,
           sourceId,
-          ephemeralAgent: withFileSearchPreference(targetId, ephemeralAgent),
+          ephemeralAgent: withSkillsToggle(
+            targetId,
+            withFileSearchPreference(targetId, ephemeralAgent),
+          ),
           specName,
           startupConfig: queryClient.getQueryData<TStartupConfig>(startupConfigKey(true)),
         });
