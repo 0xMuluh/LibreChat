@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import copy from 'copy-to-clipboard';
 import { useSetAtom } from 'jotai';
+import copy from 'copy-to-clipboard';
 import { MessageSquarePlus } from 'lucide-react';
 import { CopyButton } from '@librechat/chat/components';
 import { Button, Spinner, fieldControl, useToastContext } from '@librechat/client';
