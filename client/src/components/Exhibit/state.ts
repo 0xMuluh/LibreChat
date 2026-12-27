@@ -14,6 +14,7 @@ import type {
   LibraryArtifact,
 } from '@librechat/chat/react';
 import type { Getter } from 'jotai';
+import { openReviewAtom } from '~/components/Notes/Review/state';
 
 /** Whether the page around has a place for the panel, such as a chat and unlike a share link. */
 export const ExhibitSlotContext = createContext(false);
@@ -85,7 +86,8 @@ function mayOpenByItself(get: Getter): boolean {
     get(draftAtom) !== null ||
     get(sideChatAtom) ||
     get(sideChatRequestAtom) ||
-    get(activeSubagentPanel);
+    get(activeSubagentPanel) ||
+    get(openReviewAtom);
   return run != null && run !== get(openedByRun) && !isTaken;
 }
 

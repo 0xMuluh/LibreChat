@@ -9,6 +9,9 @@ export type GroupedPart =
   | { type: 'single'; part: PartWithIndex }
   | { type: 'tool-group'; parts: PartWithIndex[]; labelPart?: PartWithIndex };
 
+/** Tools of a note drawn as a cell or a review card, which a folded group would hide. */
+const NOTE_CARD_TOOLS = ['execute_r_cell', 'start_code_review', 'add_review_comments'];
+
 function isGroupableToolCall(part: StoredContentPart): boolean {
   if (part.type !== ContentTypes.TOOL_CALL) {
     return false;
@@ -23,10 +26,7 @@ function isGroupableToolCall(part: StoredContentPart): boolean {
     return false;
   }
   const name = toolCall.name ?? '';
-  if (name === 'execute_r_cell' || name.includes('execute_r_cell')) {
-    return false;
-  }
-  return true;
+  return !NOTE_CARD_TOOLS.some((tool) => name.includes(tool));
 }
 
 /** Reasoning ("Thoughts") parts are transparent to grouping: a thought

@@ -199,6 +199,7 @@ export { NoteError } from './notes/errors';
 export { setNotesConfig } from './notes/mcp';
 export type { NoteShareScope } from './notes/service';
 export { collectCellRefs, cellRefsFilter } from './notes/shareScope';
+export { copyReviews, renameReviews } from './notes/review';
 
 export * from './tools/approval';
 

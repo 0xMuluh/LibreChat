@@ -12,6 +12,8 @@ export interface ShellProps {
   kind?: TArtifactKind;
   /** Left out where this is a page of its own: there is then nothing to go back to. */
   onClose?: () => void;
+  /** What the close button is called where the panel holds something else than an artifact. */
+  closeLabel?: string;
   /** Leaves the focus where it is. Set where the panel opened without being asked for. */
   quiet?: boolean;
   /** Between the title and the close button. */
@@ -26,6 +28,7 @@ export default function Shell({
   title,
   kind,
   onClose,
+  closeLabel,
   quiet = false,
   actions,
   lead,
@@ -103,7 +106,7 @@ export default function Shell({
               variant="ghost"
               onClick={onClose}
               className="size-9"
-              aria-label={localize('com_ui_artifact_close')}
+              aria-label={closeLabel ?? localize('com_ui_artifact_close')}
             >
               <X className="size-4" aria-hidden="true" />
             </Button>

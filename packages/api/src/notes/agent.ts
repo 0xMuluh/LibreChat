@@ -17,6 +17,7 @@ import { multipleTestingNote } from './multipleTesting';
 import { endingMessage, languageName } from './runner';
 import { createEventStore } from './events';
 import { cellLanguage } from './mcp';
+import { NoteError } from './errors';
 export type { NoteEngineResult } from './contracts';
 
 function decodePath(path: string | null): string | null {
@@ -383,6 +384,23 @@ export function createNoteAgentLifecycle(
   };
 }
 
+/**
+ * The owner of the note an agent's request is for. A conversation not saved yet is taken as the
+ * requester's; another user's note is refused.
+ */
+export async function agentNoteOwner(
+  resolveUser: (conversationId: string) => Promise<string | null>,
+  conversationId: string,
+  userId?: string,
+): Promise<string> {
+  const requester = userId?.trim() || null;
+  const owner = conversationId ? ((await resolveUser(conversationId)) ?? requester) : null;
+  if (!owner || (requester && requester !== owner)) {
+    throw new NoteError('the note was not found', 404);
+  }
+  return owner;
+}
+
 /** Runs one cell the agent wrote and returns what the agent reads. */
 export type AgentCellRunner = (input: {
   conversationId: string;
@@ -517,12 +535,7 @@ export function createAgentCellRunner(deps: {
     let ids: AgentCellIds;
     let user: string;
     try {
-      const requester = userId?.trim() || null;
-      const found = conversationId ? ((await deps.resolveUser(conversationId)) ?? requester) : null;
-      if (!found || (requester && requester !== found)) {
-        throw new Error('the note was not found');
-      }
-      user = found;
+      user = await agentNoteOwner(deps.resolveUser, conversationId, userId);
       // The agent saves code into the note and runs it, so both writes are asked about.
       for (const kind of ['note.revise', 'note.execute'] as const) {
         const refusal = await deps.checkWrite?.({ userId: user, conversationId, kind });

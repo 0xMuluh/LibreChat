@@ -39,6 +39,7 @@ import type { ScheduledMCPBearerInvocation } from '~/schedules/bearer';
 import type { MCPAppAgent, MCPAppScopeCheck } from './apps/scope';
 import type { MCPClientCapabilityProfile } from './capabilities';
 import type { AuthIdentityContext } from '~/utils/identity';
+import type { AgentReviewer } from '~/notes/reviewTools';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { AgentCellReader } from '~/notes/readCell';
 import type { FlowStateManager } from '~/flow/manager';
@@ -79,19 +80,20 @@ import {
   ScheduledMCPBearerError,
 } from '~/schedules/bearer';
 import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNamedNoteTool,
+  isNoteBoundServer,
+  isAgentReviewTool,
+  isAgentCellReadTool,
+  isNoteBoundServerTool,
+} from '~/notes/mcp';
+import {
   MCPAuthenticationRejectedError,
   isMCPTransportAuthenticationError,
   isMCPInitializationError,
   createScheduledMCPTransportError,
 } from './errors';
-import {
-  bindNoteThread,
-  isAgentCellTool,
-  isNamedNoteTool,
-  isNoteBoundServer,
-  isAgentCellReadTool,
-  isNoteBoundServerTool,
-} from '~/notes/mcp';
 import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,
@@ -228,6 +230,8 @@ export class MCPManager extends UserConnectionManager {
     private readonly agentCellRunner: AgentCellRunner | undefined = undefined,
     /** Reads a cell of the note for the cell check, without running anything. */
     private readonly agentCellReader: AgentCellReader | undefined = undefined,
+    /** Answers the code review tools from what OmicsBase keeps with the note. */
+    private readonly agentReviewer: AgentReviewer | undefined = undefined,
   ) {
     super();
     this.catalogRecoveryTracker = new MCPServerCatalogRecoveryTracker(
@@ -263,6 +267,7 @@ export class MCPManager extends UserConnectionManager {
       appBindingCodec?: MCPAppBindingCodec;
       agentCellRunner?: AgentCellRunner;
       agentCellReader?: AgentCellReader;
+      agentReviewer?: AgentReviewer;
     },
   ): Promise<MCPManager> {
     if (MCPManager.instance) throw new Error('MCPManager has already been initialized.');
@@ -272,6 +277,7 @@ export class MCPManager extends UserConnectionManager {
       options?.appBindingCodec,
       options?.agentCellRunner,
       options?.agentCellReader,
+      options?.agentReviewer,
     );
     await MCPManager.instance.initialize(configs);
     return MCPManager.instance;
@@ -1926,6 +1932,20 @@ export class MCPManager extends UserConnectionManager {
       const text = await this.agentCellReader({
         conversationId: requestBody?.conversationId ?? '',
         cellId: String(toolArguments?.cell_id ?? ''),
+      });
+      return formatToolContent({ content: [{ type: 'text', text }] }, provider, {
+        serverName,
+        toolName,
+        mcpApps,
+      });
+    }
+    if (this.agentReviewer && isAgentReviewTool(serverName, toolName)) {
+      const text = await this.agentReviewer({
+        tool: toolName,
+        args: toolArguments,
+        conversationId: requestBody?.conversationId ?? '',
+        signal: options?.signal,
+        userId: user?.id,
       });
       return formatToolContent({ content: [{ type: 'text', text }] }, provider, {
         serverName,

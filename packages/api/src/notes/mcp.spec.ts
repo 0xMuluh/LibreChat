@@ -2,6 +2,8 @@ import {
   bindNoteThread,
   setNotesConfig,
   isNamedNoteTool,
+  isAgentReviewTool,
+  reviewLimits,
   withCellLanguage,
   isNoteBoundServer,
   isNoteBoundServerTool,
@@ -121,6 +123,28 @@ test('the core note tools are the named ones', () => {
   expect(isNamedNoteTool('notethreads', 'search_literature')).toBe(true);
   expect(isNamedNoteTool('notethreads', 'stage_out')).toBe(false);
   expect(isNamedNoteTool('scverse', 'execute_r_cell')).toBe(false);
+});
+
+test.each(['start_code_review', 'read_review_file', 'add_review_comments'])(
+  '%s is answered by OmicsBase and bound to the note',
+  (tool) => {
+    expect(isNamedNoteTool('notethreads', tool)).toBe(true);
+    expect(isAgentReviewTool('notethreads', tool)).toBe(true);
+    expect(isAgentReviewTool('scverse', tool)).toBe(false);
+    expect(bindNoteThread('notethreads', tool, { thread_id: 'note-b' }, 'note-a')).toEqual({
+      thread_id: 'note-a',
+    });
+  },
+);
+
+test('code reviews have limits also when the configuration names none', () => {
+  expect(reviewLimits()).toMatchObject({ enabled: true, maxFiles: 60 });
+  setNotesConfig({
+    languages: ['r'],
+    boundServers: [],
+    reviews: { ...reviewLimits(), maxFiles: 5 },
+  });
+  expect(reviewLimits().maxFiles).toBe(5);
 });
 
 test('the cell tool input is unchanged while notes run only R', () => {

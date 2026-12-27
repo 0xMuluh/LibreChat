@@ -8,9 +8,12 @@ import type {
   Artifact,
   Phase,
   Status,
+  NoteReview,
+  NoteReviewComment,
   NoteEngineStatus,
   NoteEngineStartInput,
 } from './contracts';
+export type GitHubFetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type Identifier = string | Types.ObjectId;
 /** What the note service reports as a note changes, by event name. */
 export interface NoteEventPayloads {
@@ -75,6 +78,8 @@ export interface NoteModels {
   NoteCellExecution: Model<Execution>;
   NoteExecutionEvent: Model<Event>;
   NoteExecutionArtifact: Model<Artifact>;
+  NoteReview: Model<NoteReview>;
+  NoteReviewComment: Model<NoteReviewComment>;
 }
 export interface NoteDependencies {
   models: NoteModels;
@@ -125,6 +130,8 @@ export interface NoteDependencies {
     lastModified?: string | null;
   }>;
   signalCancel: (conversationId: string, executionId: string) => Promise<void>;
+  /** Reads GitHub for a code review; the deployment's proxy-aware fetch when not given. */
+  fetchGitHub?: GitHubFetch;
   /** Told of each change to a note: cells created, revised and run, runs finished, files read. */
   onEvent?: NoteEventListener;
   /** Asks whether the agent may write to the note; a reason refuses the write. */

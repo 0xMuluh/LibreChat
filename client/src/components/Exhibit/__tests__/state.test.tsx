@@ -21,6 +21,7 @@ import {
   ExhibitSlotContext,
   showExhibitVersionAtom,
 } from '../state';
+import { openReviewAtom } from '~/components/Notes/Review/state';
 import { undockedArtifacts } from '~/components/Artifacts/state';
 import { ChatSurfaceHarness } from 'test/harness';
 import stores from '~/store';
@@ -57,6 +58,12 @@ describe('what a reply being written has published', () => {
     store.set(activeRunFamily(0), 'run-2');
     offer(other);
     expect(shown()).toMatchObject(other);
+  });
+
+  it('does not take the place of a code review', () => {
+    store.set(openReviewAtom, { conversationId: 'note-1', reviewId: 'r1' });
+    offer(artifact);
+    expect(shown()).toBeNull();
   });
 
   it('replaces one that came by itself when a later run has a new one', () => {
