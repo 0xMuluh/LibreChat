@@ -147,10 +147,11 @@ export interface NoteEngineStartInput {
 }
 
 /**
- * `fix`: the code does something wrong. `mia`: a step the mia packages do better. `check`: a
- * person has to look. `gap`: something the packages cannot do here.
+ * `fix`: the code does something wrong. `mia`: a step the mia packages do better. `bioc`: a step
+ * another Bioconductor package does better. `check`: a person has to look. `gap`: something the
+ * packages cannot do here.
  */
-export type ReviewCommentType = 'fix' | 'mia' | 'check' | 'gap';
+export type ReviewCommentType = 'fix' | 'mia' | 'bioc' | 'check' | 'gap';
 /** What a person says of a comment. */
 export type ReviewMark = 'right' | 'wrong' | 'not_worth_saying';
 export interface ReviewFile {

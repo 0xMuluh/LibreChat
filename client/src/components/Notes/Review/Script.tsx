@@ -24,6 +24,7 @@ const LINES_ABOVE = 2;
 const TONES: Record<ReviewCommentType, string> = {
   fix: 'bg-status-error-subtle',
   mia: 'bg-status-info-subtle',
+  bioc: 'bg-status-info-subtle',
   check: 'bg-status-warning-subtle',
   gap: 'bg-status-neutral-subtle',
 };

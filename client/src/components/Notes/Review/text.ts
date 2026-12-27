@@ -16,6 +16,7 @@ type LabelKey = Parameters<LocalizeFunction>[0];
 export const TYPE_LABELS: Record<ReviewCommentType, LabelKey> = {
   fix: 'com_ui_note_review_type_fix',
   mia: 'com_ui_note_review_type_mia',
+  bioc: 'com_ui_note_review_type_bioc',
   check: 'com_ui_note_review_type_check',
   gap: 'com_ui_note_review_type_gap',
 };
