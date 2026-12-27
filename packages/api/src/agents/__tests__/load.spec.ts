@@ -859,6 +859,28 @@ describe('loadAgent', () => {
     expect((await load([]))?.subagents).toBeUndefined();
   });
 
+  test('should turn skills on in every note unless the user switches them off', async () => {
+    const { EPHEMERAL_AGENT_ID } = Constants;
+    mockGetMCPServerTools.mockImplementation(async (_userId: string, server: string) =>
+      server === 'notethreads' ? { execute_r_cell_mcp_notethreads: {} } : null,
+    );
+
+    const load = (ephemeralAgent: { mcp: string[]; skills?: boolean }) =>
+      loadAgent(
+        {
+          req: { user: { id: 'user123' }, body: { ephemeralAgent } },
+          agent_id: EPHEMERAL_AGENT_ID as string,
+          endpoint: 'openai',
+          model_parameters: { model: 'gpt-4' } as unknown as AgentModelParameters,
+        },
+        deps,
+      );
+
+    expect((await load({ mcp: ['notethreads'] }))?.skills_enabled).toBe(true);
+    expect((await load({ mcp: ['notethreads'], skills: false }))?.skills_enabled).toBeUndefined();
+    expect((await load({ mcp: [] }))?.skills_enabled).toBeUndefined();
+  });
+
   test('should ignore request subagents for ephemeral agents', async () => {
     const { EPHEMERAL_AGENT_ID } = Constants;
 

@@ -152,6 +152,10 @@ export default function BadgeRowProvider({
         } catch (e) {
           console.error('Failed to parse skills toggle value:', e);
         }
+      } else {
+        /** OmicsBase: skills are on in every note, also on a model without a spec, until the
+         *  user switches them off. */
+        initialValues[AgentCapabilities.skills] = true;
       }
 
       if (memoryToggleValue !== null) {

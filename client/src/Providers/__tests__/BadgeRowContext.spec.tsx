@@ -320,3 +320,21 @@ describe('BadgeRowProvider', () => {
     expect(getValue()).toEqual(expect.objectContaining({ conversationId: 'convo-badge-row' }));
   });
 });
+
+describe('Skills in a note on a model without a spec', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('are on from the start', () => {
+    const { getValue } = renderProvider('note-new');
+    expect(getValue()?.skills.isToolEnabled).toBe(true);
+  });
+
+  it('stay off in a note where the user switched them off', () => {
+    const first = renderProvider('note-off');
+    act(() => first.getValue()?.skills.setToggleState(false));
+    first.unmount();
+
+    const reopened = renderProvider('note-off');
+    expect(reopened.getValue()?.skills.isToolEnabled).toBe(false);
+  });
+});
