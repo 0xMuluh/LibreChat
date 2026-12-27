@@ -1,8 +1,8 @@
 import React from 'react';
 import { TooltipAnchor } from '@librechat/client';
-import { AGENT_ENGINES } from './engines';
-import { AgentEngineKey } from './types';
 import { cn } from '~/utils';
+import { AgentEngineKey } from './types';
+import { AGENT_ENGINES } from './engines';
 
 interface EngineDropdownProps {
   selectedEngine: AgentEngineKey;

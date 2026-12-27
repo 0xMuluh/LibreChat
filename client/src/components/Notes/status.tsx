@@ -1,6 +1,6 @@
 import { Clock, Loader2, CheckCircle2, XCircle, AlertTriangle, Square } from 'lucide-react';
-import type { NoteCellExecutionStatus } from '~/data-provider/Notes/notesCellsApi';
 import type { useLocalize } from '~/hooks';
+import type { NoteCellExecutionStatus } from '~/data-provider/Notes/notesCellsApi';
 
 type Localize = ReturnType<typeof useLocalize>;
 

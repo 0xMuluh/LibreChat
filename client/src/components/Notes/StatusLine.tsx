@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
-import { TERMINAL_STATUSES, type NoteCellExecution } from '~/data-provider/Notes/notesCellsApi';
-import { statusIcon, statusLabel, statusTone } from './status';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+import { TERMINAL_STATUSES, type NoteCellExecution } from '~/data-provider/Notes/notesCellsApi';
+import { statusIcon, statusLabel, statusTone } from './status';
 
 type Localize = ReturnType<typeof useLocalize>;
 

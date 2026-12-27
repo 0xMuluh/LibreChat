@@ -1,7 +1,7 @@
 import React from 'react';
-import { ContentTypes } from 'librechat-data-provider';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ContentTypes } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 import { PaperRefs, citesPapers, replyText } from '../PaperRefs';
