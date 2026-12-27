@@ -65,6 +65,7 @@ type KeyFact = Extract<keyof ApiKeyAuthRequest, `apiKey${string}`>;
 const keyFacts = z.object({
   apiKeyId: z.string().min(1).optional(),
   apiKeyBound: z.boolean().optional(),
+  apiKeyBinding: z.object({ kind: z.string().min(1), id: z.string().min(1) }).optional(),
   apiKeyMCPStrict: z.boolean().optional(),
   apiKeyOwnChatsOnly: z.boolean().optional(),
 } satisfies { [Fact in KeyFact]-?: z.ZodType<ApiKeyAuthRequest[Fact]> });

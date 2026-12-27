@@ -1,8 +1,8 @@
 import React from 'react';
-import { History, CheckCircle2, Plus } from 'lucide-react';
 import { TooltipAnchor } from '@librechat/client';
-import { cn } from '~/utils';
+import { History, CheckCircle2, Plus } from 'lucide-react';
 import { ProjectSessionOption } from './types';
+import { cn } from '~/utils';
 
 interface ThreadDropdownProps {
   conversationId: string | null;

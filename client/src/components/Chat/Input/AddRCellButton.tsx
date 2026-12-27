@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import { TerminalSquare } from 'lucide-react';
 import { IconButton } from '@librechat/client';
-import type { UseFormReturn } from 'react-hook-form';
 import type { TConversation } from 'librechat-data-provider';
+import type { UseFormReturn } from 'react-hook-form';
 import type { ChatFormValues } from '~/common';
 import { noteCellsApi } from '~/data-provider/Notes/notesCellsApi';
 

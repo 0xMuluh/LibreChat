@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import type { IBalance, RemoteCharges, TransactionImpacts } from '..';
+import type { IBalance, RemoteCharges, TransactionData, TransactionImpacts } from '..';
 import type { ITransaction } from '~/schema/transaction';
 import type { TxData } from './transaction';
 import { createTxMethods, tokenValues, premiumTokenValues, defaultRate } from './tx';
@@ -1962,7 +1962,7 @@ describe('Transaction impacts', () => {
     user: mongoose.Types.ObjectId,
     conversationId: string,
     impacts?: TransactionImpacts,
-  ) => ({
+  ): TransactionData => ({
     user: user.toString(),
     conversationId,
     tokenType: 'completion',

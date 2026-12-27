@@ -81,6 +81,13 @@ import {
   ScheduledMCPBearerError,
 } from '~/schedules/bearer';
 import {
+  MCPAuthenticationRejectedError,
+  isMCPTransportAuthenticationError,
+  isAuthorizationRequired,
+  isMCPInitializationError,
+  createScheduledMCPTransportError,
+} from './errors';
+import {
   bindNoteThread,
   isAgentCellTool,
   isNamedNoteTool,
@@ -89,13 +96,6 @@ import {
   isAgentCellReadTool,
   isNoteBoundServerTool,
 } from '~/notes/mcp';
-import {
-  MCPAuthenticationRejectedError,
-  isMCPTransportAuthenticationError,
-  isAuthorizationRequired,
-  isMCPInitializationError,
-  createScheduledMCPTransportError,
-} from './errors';
 import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,

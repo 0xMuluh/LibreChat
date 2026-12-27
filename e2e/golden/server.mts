@@ -46,6 +46,7 @@ const UNSET = new Set<string>([
   'field tenantId',
   'field apiKeyId',
   'field apiKeyBound',
+  'field apiKeyBinding',
   'field apiKeyMCPStrict',
   'field apiKeyOwnChatsOnly',
   /* Handed over when the caller sends it there. The web chat uses the body and a header. */
@@ -54,6 +55,8 @@ const UNSET = new Set<string>([
   'field observedHistory',
   'field chatProjectContext',
   'field resolvedConversation',
+  'field resolvedRunConversation',
+  'field _runConversationId',
   'field conversationCreatedAt',
   'field reasoningOverrideBase',
   'field codeWorkspaceInheritance',

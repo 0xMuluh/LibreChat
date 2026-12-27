@@ -4,8 +4,8 @@ import type { ReactElement, ReactNode } from 'react';
 import type { ErrorRendererProps, UnclassifiedErrorProps } from './parts';
 import type { ErrorPayload } from '../../core/errors';
 import { readNumber, readObject, readString, classifyModelFailure } from '../../core/errors';
-import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
 import { useErrorEndpoint, useAgentBuilderAccess } from '../../react/errors';
+import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
 import { extractJson } from '../../core/json';
 import ModelFailure from './ModelFailure';
 
