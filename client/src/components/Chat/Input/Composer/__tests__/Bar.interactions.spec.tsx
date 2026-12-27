@@ -143,6 +143,8 @@ describe('Bar tool chip order', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    /* These tests count the chips that are on; skills start on in OmicsBase. */
+    localStorage.setItem(`${LocalStorageKeys.LAST_SKILLS_TOGGLE_}new`, 'false');
     originalAdapter = axios.defaults.adapter;
   });
 

@@ -72,6 +72,15 @@ test('loads current server-owned settings without inheriting the primary prompt 
   expect(req.body.ephemeralAgent?.mcp).toEqual(['wrong']);
 });
 
+test('keeps skills off in a note agent whose spec does not set them', async () => {
+  const { skills: _skills, ...silent } = { ...spec, mcpServers: ['notethreads'] };
+  const agent = await loadModelSpecHandoff(id, {
+    ...req,
+    config: { ...req.config, modelSpecs: { list: [silent as TModelSpec] } },
+  });
+  expect(agent?.skills_enabled).toBe(false);
+});
+
 test('resolves localized spec labels to strings for handoff targets and loaded handoff agents', async () => {
   const localizedSpec: TModelSpec = {
     ...spec,
