@@ -16,6 +16,11 @@ ENV SCARF_ANALYTICS=false
 COPY --from=ghcr.io/astral-sh/uv:0.9.5-python3.12-alpine /usr/local/bin/uv /usr/local/bin/uvx /bin/
 RUN uv --version
 
+# The process that executes agent runs starts from this copy (docker-compose.agent-host.yml, Helm's
+# `agentHost`). Its user can start the file but not read it, and Linux then keeps the environment
+# and memory of the process from other programs of the same user, such as MCP servers.
+RUN install -D -o root -g root -m 0111 "$(command -v node)" /usr/local/libexec/librechat/node
+
 # Set configurable max-old-space-size with default
 ARG NODE_MAX_OLD_SPACE_SIZE=6144
 ARG NPM_CI_TIMEOUT_SECONDS=1500
@@ -35,7 +40,7 @@ COPY --chown=node:node packages/api/package.json ./packages/api/package.json
 COPY --chown=node:node vendor/code ./vendor/code
 COPY --chown=node:node packages/chat/package.json ./packages/chat/package.json
 
-RUN \
+RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 \
     # Allow mounting of these files, which have no default
     touch .env ; \
     # Create directories for the volumes to inherit the correct permissions

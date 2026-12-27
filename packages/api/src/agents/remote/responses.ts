@@ -54,10 +54,23 @@ import {
   extractResponseInputFileContent,
 } from '../responses/service';
 import {
+  responseCauses,
+  responseRatings,
+  responseSummary,
+  responseSubagents,
+  responseContextMeta,
+} from '../responses/types';
+import {
   UNTITLED_RESPONSE,
   bindStoredClientResults,
   loadForegroundResponseHistory,
 } from '../responses/foreground';
+import {
+  createRemoteRun,
+  createRemoteRater,
+  createRemoteToolOptions,
+  createRemoteUsageSettlement,
+} from './run';
 import {
   emitResponseCreated,
   createResponseTracker,
@@ -72,8 +85,6 @@ import {
   handleResponseReasoningFailure,
 } from '../responses/prompt';
 import { buildInitialToolSessions, collectCodeExecutionProfileRoutes } from '../codeFilesSession';
-import { createRemoteRun, createRemoteToolOptions, createRemoteUsageSettlement } from './run';
-import { responseContextMeta, responseSubagents, responseSummary } from '../responses/types';
 import { DEFAULT_RESPONSE_SETTINGS, readResponseSettings } from '../responses/settings';
 import { isFunctionTool, createClientToolHandoff } from '../responses/clientTools';
 import { createToolExecuteHandler, createOwnedToolEndHandler } from '../handlers';
@@ -388,6 +399,7 @@ export async function runRemoteResponse(
   const responseRuntime = output.createRuntime({
     generateResponseId: helpers.generateResponseId,
     describeFailure: (error) => failure.describe(error, failureAgents, hasVideo),
+    failureReason: (error) => failure.reason(error),
   });
   const { responseId, background } = responseRuntime;
   const executionContext = helpers.createRemoteExecutionContext({
@@ -711,7 +723,7 @@ export async function runRemoteResponse(
             recipients: runAgents,
             getOwnedFiles: runFileTurn?.getOwnedFiles ?? deps.db.getOwnedFiles,
             getStrategyFunctions: deps.getStrategyFunctions,
-            getFileCipher: () => createPrivateTextCipher(deps.getKey() ?? ''),
+            getFileCipher: () => createPrivateTextCipher(deps.getTextKey() ?? ''),
             selectSdkFiles: sdkFiles?.selectFiles,
             selectRunFiles: runFileTurn?.selectFiles,
           }),
@@ -739,7 +751,7 @@ export async function runRemoteResponse(
         principal,
         primaryConfig,
         runAgents,
-        key: deps.getKey(),
+        key: deps.getTextKey(),
         request,
         previousMessages,
         appConfig: { ...filterConfig, endpoints: appConfig?.endpoints },
@@ -894,7 +906,7 @@ export async function runRemoteResponse(
           on_agent_log: deps.agentLogHandler,
           ...(appConfig?.summarization?.enabled !== false ? output.summarization(isStreaming) : {}),
         });
-        const { run, execute, readSummary, readContextMeta } = await helpers.createRemoteRun(
+        const { run, execute, ...answer } = await helpers.createRemoteRun(
           {
             ...step,
             runFiles,
@@ -920,6 +932,7 @@ export async function runRemoteResponse(
             sdkFiles: sdkFiles?.session,
             processRun: responseRuntime.processRun,
             settleUsage: helpers.createRemoteUsageSettlement(step, services, deps),
+            ...(request.store === true && { rater: createRemoteRater(step, services, deps) }),
             preview: responseRuntime.answerPreview?.(execution),
             ...(request.store === true && { subagents }),
             contextMeta:
@@ -929,12 +942,19 @@ export async function runRemoteResponse(
           services,
         );
         const ending = await execute();
-        return { run, ending, summary: readSummary(), contextMeta: readContextMeta() };
+        return {
+          run,
+          ending,
+          causes: answer.readCauses(),
+          ratings: answer.readRatings(),
+          summary: answer.readSummary(),
+          contextMeta: answer.readContextMeta(),
+        };
       };
 
       /** Stores the turn and hands its answer to the host, which publishes it on settlement. */
       const stage = (
-        { run, summary, contextMeta }: Awaited<ReturnType<typeof runGraph>>,
+        { run, causes, ratings, summary, contextMeta }: Awaited<ReturnType<typeof runGraph>>,
         response: Response,
         { usage, mcpServerNames, subagents }: ResponseTracker | ResponseAggregator,
         transport: ReturnType<RemoteResponsesOutput['transport']>,
@@ -946,6 +966,8 @@ export async function runRemoteResponse(
             execution,
             response: {
               ...response,
+              ...(causes.size > 0 && { [responseCauses]: causes }),
+              ...(ratings.size > 0 && { [responseRatings]: ratings }),
               ...(summary && { [responseSummary]: summary }),
               ...(contextMeta && { [responseContextMeta]: contextMeta }),
               ...(subagents.size > 0 && { [responseSubagents]: copySubagentBuffers(subagents) }),

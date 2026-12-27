@@ -16,16 +16,6 @@ import {
   DEFAULT_MAX_RETAINED_TOOL_COUNT_CHARS,
 } from './limits';
 import {
-  filtersConfigSchema,
-  outputProtectionSchema,
-  MAX_PII_CUSTOM_REGEX_CHARACTERS,
-  MAX_PII_CUSTOM_REGEX_INSTRUCTIONS,
-  MAX_PII_PATTERN_ID_LENGTH,
-  MAX_PII_PATTERN_LABEL_LENGTH,
-  MAX_PII_PATTERNS_PER_SOURCE,
-  MAX_PII_PATTERN_LENGTH,
-} from './filters';
-import {
   EModelEndpoint,
   eModelEndpointSchema,
   isRetiredEndpoint,
@@ -35,7 +25,18 @@ import {
   eReasoningParameterFormatSchema,
   eReasoningResponseKeySchema,
   localizedStringSchema,
+  tConversationSchema,
 } from './schemas';
+import {
+  filtersConfigSchema,
+  outputProtectionSchema,
+  MAX_PII_CUSTOM_REGEX_CHARACTERS,
+  MAX_PII_CUSTOM_REGEX_INSTRUCTIONS,
+  MAX_PII_PATTERN_ID_LENGTH,
+  MAX_PII_PATTERN_LABEL_LENGTH,
+  MAX_PII_PATTERNS_PER_SOURCE,
+  MAX_PII_PATTERN_LENGTH,
+} from './filters';
 import {
   REFILL_INTERVAL_UNITS,
   BALANCE_DISPLAY_MODES,
@@ -277,6 +278,7 @@ export const DEPLOYMENT_ONLY_CONFIG_PATHS: Readonly<Record<string, DeploymentOnl
   'registration.samlPendingRequests': 'startup',
   'endpoints.agents.sessionReadBudgets': 'operator',
   'endpoints.agents.sessionRunBudget': 'operator',
+  'endpoints.agents.signInRenewal': 'operator',
   'endpoints.agents.subagentActivity': 'startup',
   'endpoints.agents.eventDriven': 'startup',
   'endpoints.agents.events': 'operator',
@@ -1051,7 +1053,43 @@ export enum AgentCapabilities {
   /** Tools for the artifact library; off unless listed in `endpoints.agents.capabilities`. Also
    * needs `exhibits.enabled` and `exhibits.origin.url`. */
   artifact_tools = 'artifact_tools',
+  /** Tools that create, list and cancel schedules from a chat; off unless listed in
+   * `endpoints.agents.capabilities`. Limits: `endpoints.agents.schedule`. */
+  schedule = 'schedule',
+  /** Tools that have a chat follow things outside it, such as a pull request; off unless listed
+   * in `endpoints.agents.capabilities`. Also needs `endpoints.agents.events`. Limits:
+   * `endpoints.agents.subscribe`. */
+  subscribe = 'subscribe',
 }
+
+/**
+ * Model settings an admin can give the small calls beside a reply: titles, activity labels, phase
+ * summaries and reasoning labels. A fixed list: which model runs, where, and with which
+ * credentials is never set here, and an unknown or misspelled name is refused.
+ */
+export const sideCallModelParametersSchema = tConversationSchema
+  .pick({
+    temperature: true,
+    top_p: true,
+    topP: true,
+    topK: true,
+    frequency_penalty: true,
+    presence_penalty: true,
+    stop: true,
+    max_tokens: true,
+    maxTokens: true,
+    maxOutputTokens: true,
+    reasoning_effort: true,
+    verbosity: true,
+    useResponsesApi: true,
+    effort: true,
+    thinking: true,
+    thinkingBudget: true,
+    thinkingLevel: true,
+  })
+  .strict();
+
+export type TSideCallModelParameters = z.infer<typeof sideCallModelParametersSchema>;
 
 export const baseEndpointSchema = z.object({
   /**
@@ -1074,6 +1112,11 @@ export const baseEndpointSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   titlePrompt: z.string().optional(),
   titleModel: z.string().optional(),
+  /**
+   * Model settings for title calls. Ignored when a higher config level names the title model or
+   * endpoint, since they were written for a different model.
+   */
+  titleModelParameters: sideCallModelParametersSchema.optional(),
   titleConvo: z.boolean().optional(),
   titleMethod: z
     .union([z.literal('completion'), z.literal('functions'), z.literal('structured')])
@@ -1100,6 +1143,12 @@ export const baseEndpointSchema = z.object({
   activityLabel: z.boolean().optional(),
   /** Model used to write activity labels. Defaults to `titleModel`, then the agent's model. */
   activityModel: z.string().optional(),
+  /**
+   * Model settings for activity labels. Labels that run on `titleModel` default to its settings.
+   * As with `titleModelParameters`, the settings of every label are ignored when a higher config
+   * level names the model or endpoint that the label runs on.
+   */
+  activityModelParameters: sideCallModelParametersSchema.optional(),
   /** Endpoint whose credentials the label model runs on. Defaults to the agent's endpoint. */
   activityEndpoint: z.string().optional(),
   /** Overrides the system prompt used to write activity labels. */
@@ -1112,6 +1161,11 @@ export const baseEndpointSchema = z.object({
   activityPhaseLabel: z.boolean().optional(),
   /** Model used for phase summaries. Defaults to activityModel, titleModel, then the run model. */
   activityPhaseModel: z.string().optional(),
+  /**
+   * Model settings for phase summaries. Defaults to `activityModelParameters` unless phase
+   * summaries name their own model or endpoint.
+   */
+  activityPhaseModelParameters: sideCallModelParametersSchema.optional(),
   /** Endpoint whose credentials the phase summary model uses. Defaults to activityEndpoint. */
   activityPhaseEndpoint: z.string().optional(),
   /** Overrides the dedicated phase-summary system prompt. */
@@ -1122,6 +1176,11 @@ export const baseEndpointSchema = z.object({
   reasoningLabel: z.boolean().optional(),
   /** Model used for reasoning labels. Defaults to activityModel, titleModel, then run model. */
   reasoningLabelModel: z.string().optional(),
+  /**
+   * Model settings for reasoning labels. Defaults to `activityModelParameters` unless reasoning
+   * labels name their own model or endpoint.
+   */
+  reasoningLabelModelParameters: sideCallModelParametersSchema.optional(),
   /** Endpoint receiving the bounded visible-reasoning snapshot. Defaults to activityEndpoint. */
   reasoningLabelEndpoint: z.string().optional(),
   /** Overrides the dedicated reasoning-label system prompt. */
@@ -2348,9 +2407,14 @@ export const DEFAULT_AGENT_MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 300_000;
  * stream that is silent while a tool runs is not closed underneath the client. */
 export const DEFAULT_STREAM_KEEPALIVE_INTERVAL_MS = 25_000;
 export const DEFAULT_REDIS_FINALIZATION_RECOVERY_TIMEOUT_MS: number = 30_000;
-export const DEFAULT_REDIS_GENERATION_LEASE: Readonly<{ ttlMs: number; graceMs: number }> = {
+export const DEFAULT_REDIS_GENERATION_LEASE: Readonly<{
+  ttlMs: number;
+  graceMs: number;
+  recoverAfterMs: number;
+}> = {
   ttlMs: 10_000,
   graceMs: 2_000,
+  recoverAfterMs: 30_000,
 };
 export const DEFAULT_CACHE_CLEAR_TIMEOUT_MS = 1000;
 
@@ -2535,6 +2599,61 @@ export const agentBuilderConfigSchema = z
 
 export type TAgentBuilderConfig = z.infer<typeof agentBuilderConfigSchema>;
 
+/**
+ * What limits an agent that makes automations from a chat. An operator sets them for every
+ * agent, and an agent's editor for that agent; of two values the stricter one counts. The
+ * limits of schedules themselves (`interface.schedules`) and of events
+ * (`endpoints.agents.events`) apply on top. Each capability reads the limits that fit it.
+ */
+export const automationLimitsSchema = z
+  .object({
+    /** How many unfinished ones a chat may have. */
+    maxPerChat: z.number().int().min(1).max(100).optional(),
+    /** Schedules: the shortest time between two runs. */
+    minIntervalMinutes: z.number().int().min(1).max(525_600).optional(),
+    /** How many days ahead a run may be, where a repeating schedule ends by then, or how many
+     *  days a subscription lasts at most. */
+    maxDays: z.number().int().min(1).max(3650).optional(),
+    /** Subscriptions: how many runs an hour the events of one connection may start. */
+    maxPerHour: z.number().int().min(1).max(1000).optional(),
+  })
+  .strict();
+export type TAutomationLimits = z.infer<typeof automationLimitsSchema>;
+
+/** Unfinished schedules a chat may have when the operator sets no `maxPerChat`. */
+export const SCHEDULES_PER_CHAT = 5;
+
+/**
+ * `endpoints.agents.schedule`: settings for the tools behind the `schedule` capability.
+ * Creating a schedule asks the person first unless `toolApproval.allow` names the tool.
+ */
+export const scheduleToolsConfigSchema = automationLimitsSchema
+  .pick({ maxPerChat: true, minIntervalMinutes: true, maxDays: true })
+  .extend({
+    /** Lets a run that nobody asked for, a schedule's or an event's, create and cancel
+     *  schedules too. Creating also needs `create_schedule` in `toolApproval.allow`, because
+     *  such a run has nobody to ask. Default false. */
+    unattended: z.boolean().optional(),
+  });
+export type TScheduleToolsConfig = z.infer<typeof scheduleToolsConfigSchema>;
+
+/**
+ * `endpoints.agents.subscribe`: settings for the tools behind the `subscribe` capability.
+ * Subscribing asks the person first unless `toolApproval.allow` names the tool. What is unset
+ * is as `endpoints.agents.events` has it: `watch` for how many and how long, `runs` for how
+ * often, and neither can be exceeded here.
+ */
+export const subscribeToolsConfigSchema = automationLimitsSchema
+  .pick({ maxPerChat: true, maxPerHour: true })
+  .extend({
+    /** How many days one lasts at most. */
+    maxDays: z.number().int().min(1).max(90).optional(),
+    /** Lets a run that nobody asked for, a schedule's or an event's, subscribe and unsubscribe
+     *  too. Subscribing also needs `subscribe` in `toolApproval.allow`. Default false. */
+    unattended: z.boolean().optional(),
+  });
+export type TSubscribeToolsConfig = z.infer<typeof subscribeToolsConfigSchema>;
+
 /** Deployment ceilings keep recursive parsing and hashing bounded even when tuned. */
 export const responsesToolSchemaLimitsSchema = z.object({
   maxValues: z.number().int().min(1).max(100_000).default(50_000),
@@ -2669,11 +2788,92 @@ export const a2aRuntimeSchema = z
   });
 export type A2ARuntimeOptions = z.infer<typeof a2aRuntimeSchema>;
 
+/** Who rates whether a tool call's result delivers what the call was for. */
+export const toolRatingSchema = z.object({
+  /** Sends the input and output of tool calls to the service below. */
+  enabled: z.boolean().default(false),
+  /** Sets the address, the model and the request format, each of which can be changed below. */
+  provider: z.enum(['openrouter', 'typesafe', 'cloudflare', 'laya', 'http']).default('openrouter'),
+  apiKey: z.string().optional(),
+  apiKeyPreview: z.string().optional(),
+  /** The full address of the decision endpoint. */
+  baseURL: z.string().optional(),
+  model: z.string().optional(),
+  /** US dollars per million input tokens, for a model whose price is not known. */
+  price: z.number().min(0).optional(),
+  /** Characters of an output that are sent: its start and its end. */
+  charLimit: z.number().int().min(500).max(100_000).default(8_000),
+  maxPerRun: z.number().int().min(1).max(1_000).default(100),
+  timeoutMs: z.number().int().min(100).max(30_000).default(5_000),
+});
+export type TToolRating = z.infer<typeof toolRatingSchema>;
+
+/** Approval of a person's own computer in the browser. On wherever personal computers are allowed. */
+export const codeBrowserSetupSchema = z.object({
+  /** `false` keeps it off, also when only a role or a person has it in their own settings. */
+  enabled: z.boolean().optional().default(true),
+  /** Canonical public instance URL, including the deployment prefix. Defaults to DOMAIN_CLIENT. */
+  instance: z.string().url().optional(),
+  maxPending: z.number().int().min(1).max(512).optional().default(128),
+  maxPerIp: z.number().int().min(1).max(512).optional().default(5),
+  requestsPerMinute: z.number().int().min(1).max(20000).optional().default(1200),
+  requestsPerIpMinute: z.number().int().min(1).max(2000).optional().default(120),
+  proofWindowMs: z.number().int().min(10000).max(120000).optional().default(60000),
+  maxProofsPerAttempt: z.number().int().min(320).max(10000).optional().default(1024),
+  reconcileIntervalMs: z.number().int().min(1000).max(60000).optional().default(10000),
+  retentionMs: z.number().int().min(600000).max(604800000).optional().default(86400000),
+  /** How long Settings waits for Code API to say whether it can finish a setup. */
+  readyWaitMs: z.number().int().min(100).max(10000).optional().default(1000),
+  /** How long that answer is kept when it is yes. A no is kept for 30 seconds at most. */
+  readyCacheMs: z.number().int().min(1000).max(3600000).optional().default(300000),
+});
+
 export const agentsEndpointSchema = baseEndpointSchema
   .omit({ baseURL: true })
   .merge(
     z.object({
       /* agents specific */
+      /**
+       * Executes agent runs in a process of their own (`npm run agent-host`) instead of the one
+       * that serves the app. Unset, they execute in the web process. Needs Redis streams. Read
+       * from librechat.yaml at startup only, by both processes.
+       */
+      host: z
+        .object({
+          /** Where the web process reaches the run process. Never publish this address. */
+          url: z.string().url(),
+          /** Where the run process reaches the web process, to queue a run's follow-up work. */
+          webUrl: z.string().url(),
+          /**
+           * File with the secret both processes share, 32 characters or more. Its holder can
+           * start a run as any user. Every line is accepted and the first is sent, so a new
+           * secret is added below, then moved to the top, and the old one removed last.
+           */
+          tokenFile: z.string().min(1),
+          /**
+           * How long the run process waits for the web process to queue a run's follow-up work.
+           * Work that was not confirmed in time counts as not queued.
+           */
+          queueTimeoutMs: z.number().int().min(1000).max(300000).default(30000),
+          /** How long the run process waits for the web process to answer with a user's token. */
+          tokenTimeoutMs: z.number().int().min(1000).max(300000).default(60000),
+          /**
+           * How long after it has ended a run may still ask for its user's tokens, for background
+           * tools that outlive it. Those stop after 30 minutes. A background subagent can take
+           * longer than this, and then goes on without new tokens.
+           */
+          ticketGraceMs: z.number().int().min(0).max(86400000).default(3600000),
+          /**
+           * MCP servers that are programs (`type: stdio`) run in the run process. How often each
+           * side of such a connection says that it is there. Keep it below the time after which a
+           * proxy between the two closes a quiet connection.
+           */
+          programPingMs: z.number().int().min(1000).max(300000).default(15000),
+          /** After how long without a sign of the other side the connection and the program end. */
+          programIdleMs: z.number().int().min(2000).max(600000).default(45000),
+        })
+        .strict()
+        .optional(),
       /** Process-wide admission, shared across users, runtimes and resumed turns. */
       sdkHostModels: z
         .object({
@@ -2829,11 +3029,19 @@ export const agentsEndpointSchema = baseEndpointSchema
               .min(0)
               .max(30_000)
               .default(DEFAULT_REDIS_GENERATION_LEASE.graceMs),
+            /** How long a lease must have been expired before another server ends the run as failed. Longer than a Redis failover, or runs that are alive end with it. */
+            recoverAfterMs: z
+              .number()
+              .int()
+              .min(5_000)
+              .max(600_000)
+              .default(DEFAULT_REDIS_GENERATION_LEASE.recoverAfterMs),
           }),
         ])
         .default(DEFAULT_REDIS_GENERATION_LEASE),
       /** Aggregate parameter schema size and maximum nesting for Responses function tools. */
       responsesToolSchemaLimits: responsesToolSchemaLimitsSchema.optional(),
+      toolRating: toolRatingSchema.optional(),
       /** Graph steps an agent run may take; a run with fewer than 1 cannot take a step. */
       recursionLimit: z.number().int().min(1).optional(),
       disableBuilder: z.boolean().optional().default(false),
@@ -3064,6 +3272,8 @@ export const agentsEndpointSchema = baseEndpointSchema
        *  starting value, and without effect when the `deferred_tools` capability is off. */
       defaultDeferLoading: z.boolean().optional().default(false),
       builder: agentBuilderConfigSchema.optional(),
+      schedule: scheduleToolsConfigSchema.optional(),
+      subscribe: subscribeToolsConfigSchema.optional(),
       /** Controls which workspace-sharing scopes users may select for stateful code sessions.
        *  Omit this block to preserve the legacy behavior of allowing every scope. */
       statefulCodeSessions: z
@@ -3088,39 +3298,7 @@ export const agentsEndpointSchema = baseEndpointSchema
               enabled: z.boolean().optional(),
               /** Defaults to five. Zero disables enrollment; existing machines remain usable. */
               maxPerUser: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-              browserSetup: z
-                .object({
-                  enabled: z.boolean().optional().default(false),
-                  /** Canonical public instance URL, including the deployment prefix. */
-                  instance: z.string().url(),
-                  maxPending: z.number().int().min(1).max(512).optional().default(128),
-                  maxPerIp: z.number().int().min(1).max(512).optional().default(5),
-                  requestsPerMinute: z.number().int().min(1).max(20000).optional().default(1200),
-                  requestsPerIpMinute: z.number().int().min(1).max(2000).optional().default(120),
-                  proofWindowMs: z.number().int().min(10000).max(120000).optional().default(60000),
-                  maxProofsPerAttempt: z
-                    .number()
-                    .int()
-                    .min(320)
-                    .max(10000)
-                    .optional()
-                    .default(1024),
-                  reconcileIntervalMs: z
-                    .number()
-                    .int()
-                    .min(1000)
-                    .max(60000)
-                    .optional()
-                    .default(10000),
-                  retentionMs: z
-                    .number()
-                    .int()
-                    .min(600000)
-                    .max(604800000)
-                    .optional()
-                    .default(86400000),
-                })
-                .optional(),
+              browserSetup: codeBrowserSetupSchema.optional(),
             })
             .optional(),
           /** Server-only policy letting a conversation's owner move its sealed attached decision
@@ -3325,6 +3503,16 @@ export const agentsEndpointSchema = baseEndpointSchema
             .optional(),
         })
         .optional(),
+      /** Bounds the renewal of a person's automations that follows their sign-in. */
+      signInRenewal: z
+        .object({
+          /** Automations of one kind renewed at once for one sign-in. Default 4. */
+          concurrency: z.number().int().min(1).max(50).optional(),
+          /** Longest one sign-in's renewal may take, in seconds; what is left waits for the
+           *  next sign-in. Default 30. */
+          timeoutSeconds: z.number().int().min(1).max(600).optional(),
+        })
+        .optional(),
       /** Agent events: deliveries an outside service signs and posts, such as a review on a pull
        *  request, read into the events an agent can be subscribed to. Off unless `enabled` is
        *  true. Read from librechat.yaml only: the credentials named here belong to the whole
@@ -3376,6 +3564,19 @@ export const agentsEndpointSchema = baseEndpointSchema
               /** The most of a subscription's runs one request for its history may ask for; a
                *  request for more is refused. Default 20. */
               listed: z.number().int().min(1).max(100).optional(),
+              /** The most runs events may have going at once for one person, apart from their
+               *  chats; more wait. 0 for no limit. Default 2. */
+              concurrentPerUser: z.number().int().min(0).max(1000).optional(),
+              /** The same for the whole deployment. Default 20. */
+              concurrent: z.number().int().min(0).max(10_000).optional(),
+              /** Minutes an event's run may wait for a free place before it is given up as missed.
+               *  0 tries it once. Default 60. */
+              startWithinMinutes: z.number().int().min(0).max(720).optional(),
+              /** The most runs that may wait to start for one subscription or API key; an event
+               *  over it is skipped, or refused to an API caller. Default 50. */
+              maxWaiting: z.number().int().min(1).max(10_000).optional(),
+              /** The same for one person, over all their subscriptions and keys. Default 200. */
+              maxWaitingPerUser: z.number().int().min(1).max(100_000).optional(),
             })
             .optional(),
           /** Conditions a subscription may set on the events it acts on. Each default is used
@@ -3404,6 +3605,10 @@ export const agentsEndpointSchema = baseEndpointSchema
               maxPerConversation: z.number().int().min(1).max(50).optional(),
               /** Days a watch lasts before it ends on its own. Default 14. */
               ttlDays: z.number().int().min(1).max(90).optional(),
+              /** Seconds the provider's answer that a person may see an item followed with the
+               *  `subscribe` tool is reused before it is asked again; 0 asks before every turn.
+               *  Someone who lost access can get an event until it lapses. Default 60. */
+              accessTtlSeconds: z.number().int().min(0).max(3600).optional(),
             })
             .optional(),
           /** How long events about one pull request are gathered into a single turn. The window
@@ -3494,6 +3699,10 @@ export const agentsEndpointSchema = baseEndpointSchema
               maxPerPass: z.number().int().min(1).max(1000).optional(),
             })
             .optional(),
+          /** Moves the end of the tool access an owner already gave a subscription each time they
+           *  sign in. Nothing new is allowed. Access given for less than 168 hours was made to
+           *  end and is left alone. Default true. */
+          renewGrantsOnSignIn: z.boolean().optional(),
           /** Asks GitHub to send again the deliveries the webhook failed to take, since GitHub
            *  never retries one on its own. Runs only while events are on and `github` is
            *  configured, on one replica at a time. A redelivery arrives at the webhook signed,
@@ -3966,22 +4175,26 @@ export const azureEndpointSchema = z
         titleConvo: true,
         titleMethod: true,
         titleModel: true,
+        titleModelParameters: true,
         titlePrompt: true,
         titleTiming: true,
         titlePromptTemplate: true,
         activityLabel: true,
         activityModel: true,
+        activityModelParameters: true,
         activityEndpoint: true,
         activityPrompt: true,
         activityMaxPerRun: true,
         activityCharLimit: true,
         activityPhaseLabel: true,
         activityPhaseModel: true,
+        activityPhaseModelParameters: true,
         activityPhaseEndpoint: true,
         activityPhasePrompt: true,
         activityPhaseMaxPerRun: true,
         reasoningLabel: true,
         reasoningLabelModel: true,
+        reasoningLabelModelParameters: true,
         reasoningLabelEndpoint: true,
         reasoningLabelPrompt: true,
         reasoningLabelMinChars: true,
@@ -5032,6 +5245,8 @@ export const interfaceSchema = z
     /** Tool keys (and `'mcp'` or an MCP server name) pinned to the prompt bar by default */
     defaultPinnedTools: z.array(z.string()).optional(),
     buildInfo: z.boolean().optional(),
+    /** Offers a reload in tabs whose app files or settings are older than the server's. */
+    updateNotice: z.boolean().optional(),
     /** Allows Lia, the welcome screen mascot. Users still opt in from Settings. */
     mascot: z.boolean().optional(),
     remoteAgents: z
@@ -5151,10 +5366,19 @@ export const interfaceSchema = z
           fixedDispatch: z.boolean().optional(),
           admissionConcurrency: z.number().int().min(1).max(100).optional(),
           fireConcurrency: z.number().int().min(1).optional(),
+          /** Minutes a due schedule may wait for a free place before it is given up as missed,
+           *  the whole deployment's. Default 60. One-time schedules go by `once.lateMinutes`. */
+          startWithinMinutes: z.number().int().min(5).max(1440).optional(),
           mcpConsent: z
             .object({
               enabled: z.boolean().optional(),
               maxLifetimeHours: z.number().int().min(1).max(8760).optional(),
+              /**
+               * Moves the end of what an owner already allowed each time they sign in. Nothing
+               * new is allowed. A grant shorter than `maxLifetimeHours` or 168 hours, whichever
+               * is less, was made to end and is left alone. Default true.
+               */
+              renewOnSignIn: z.boolean().optional(),
               /**
                * From this instant a schedule its owner never authorized can no longer use
                * MCP tools. Unset, such schedules keep running until their next edit.
@@ -5174,6 +5398,10 @@ export const interfaceSchema = z
               'Receipt retry maxMs must be at least baseMs',
             )
             .optional(),
+          /** Minutes a due schedule waits for a server that cannot be reached, checking it about
+           *  once a minute, before it runs without it. Default 5; 0 does not wait. At most half
+           *  of `startWithinMinutes` (of `once.lateMinutes` for a one-time schedule). */
+          mcpWaitMinutes: z.number().int().min(0).max(60).optional(),
           mcpPreflightConcurrency: z.number().int().min(1).max(10).optional(),
           mcpPreflightTimeoutMs: z.number().int().min(1000).max(600000).optional(),
           /** Refuse schedules that are not filed under a chat project. Enforced on
@@ -5185,6 +5413,17 @@ export const interfaceSchema = z
            *  schedule's owner, so a deployment-wide value only makes sense with
            *  a per-user/per-role config override. */
           projectId: z.string().trim().min(1).optional(),
+          /** Schedules that end. `lateMinutes`: how long after its moment a one-time one may still
+           *  run when the server was down or had no free place, before it counts as missed (default
+           *  1440); `startWithinMinutes` is for repeating ones. `keepDays`: how
+           *  long a finished schedule stays in Automations; its chats stay (default 30). It
+           *  holds for the whole server: only the base configuration is read for it. */
+          once: z
+            .object({
+              lateMinutes: z.number().int().min(0).max(10_080).optional(),
+              keepDays: z.number().int().min(1).max(3650).optional(),
+            })
+            .optional(),
           /** Run history in Automations' activity list: runs per page when the client does
            *  not ask (default 20), and the most one page may hold (default 50). */
           history: z
@@ -5313,6 +5552,7 @@ export const interfaceSchema = z
     fileSearch: true,
     fileCitations: true,
     buildInfo: true,
+    updateNotice: true,
     mascot: true,
     landingHeading: 'entity',
     landingFooter: true,
@@ -5728,6 +5968,10 @@ export type TStartupConfig = {
   exhibitsFileSizeLimit?: number;
   /** Present while pages of artifacts may read live data, with what the browser has to go by. */
   exhibitsLive?: { cacheSeconds: number; minRefreshSeconds: number };
+  /** People may draw on artifacts for their agent. */
+  exhibitsMarkup?: true;
+  /** Notes can be kept on an artifact, for everybody who may see it. */
+  exhibitsNotes?: true;
   /** `exhibits.publicLinks.enabled`, and shared links are on; signed in only. Making one also
    *  needs the role's SHARE_PUBLIC and the right to share the artifact. */
   exhibitsPublicLinks?: boolean;
@@ -7126,6 +7370,36 @@ export const exhibitsConfigSchema = z
       .strict()
       .default({ retentionDays: 30, maxPerMinute: 30 }),
     /**
+     * Drawing on an artifact to show the agent what a message is about. The drawing lasts as long as
+     * the chat it was sent in. Turn this on once every server runs a release that knows it: an older
+     * one does not keep the drawing with the chat, so it is gone after a day.
+     */
+    markup: z
+      .object({
+        enabled: z.boolean().default(false),
+        /**
+         * Notes can also be kept on the artifact. Whoever sees it reads them, except through a public
+         * link. Turning this off hides them and deletes none.
+         */
+        keep: z.boolean().default(false),
+        /** Kept notes on one artifact. Two people at the same moment can go over it a little. */
+        maxNotes: z.number().int().min(1).max(2_000).default(500),
+        /** Those of one person on one artifact. */
+        maxNotesPerPerson: z.number().int().min(1).max(500).default(100),
+        /** The most days a drawing lasts, even if its chat is still there. Kept notes stay. */
+        retentionDays: z.number().int().min(1).max(3_650).optional(),
+        /** Drawings one person may send or keep in a minute. */
+        maxPerMinute: z.number().int().min(1).max(1_000).default(30),
+      })
+      .strict()
+      .default({
+        enabled: false,
+        keep: false,
+        maxNotes: 500,
+        maxNotesPerPerson: 100,
+        maxPerMinute: 30,
+      }),
+    /**
      * Links that open one artifact for people without an account. Only who may share the artifact,
      * and whose role has SHARE_PUBLIC, can make one. `ALLOW_SHARED_LINKS=false` ends them as well.
      *
@@ -7242,6 +7516,16 @@ export const configSchema = z.object({
     .object({
       enabled: z.boolean().default(false),
       timeoutMs: z.number().int().min(1).max(30000).default(10000),
+    })
+    .strict()
+    .optional(),
+  /** Editing a selected area of an image with the agent's image tool. */
+  imageEdit: z
+    .object({
+      /** `auto` sends each tool what it takes: OpenAI-compatible servers get a mask. `marked`
+       *  sends every tool a marked copy instead, which a server that rejects or ignores masks
+       *  needs. `off` refuses a message that selects an area. */
+      area: z.enum(['auto', 'marked', 'off']).default('auto'),
     })
     .strict()
     .optional(),
@@ -8246,6 +8530,10 @@ export enum ErrorTypes {
    * The code environment was saved in the admin panel and the server does not send code to it.
    */
   CODE_ENVIRONMENT_REFUSED = 'code_environment_refused',
+  /**
+   * The server that was writing the answer is gone.
+   */
+  RUN_PROCESS_LOST = 'run_process_lost',
   /**
    * Moderation error
    */

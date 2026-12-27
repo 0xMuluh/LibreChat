@@ -4,12 +4,14 @@ const {
   createEventLogs,
   createConnections,
   createEventStops,
+  createWatches,
   createSubscriptions,
   createSubscriptionGrantStorage,
 } = require('@librechat/data-schemas');
 const {
   createProviders,
   createReplySources,
+  awaitsReply,
   createAnswerReader,
   getAgentCheckpointer,
   GenerationJobManager,
@@ -46,6 +48,7 @@ module.exports = createSubscriptionHost({
   usable: (connection, user) => require('./sharing').usable(connection, user),
   runs: createTriggerRuns(mongoose),
   stops: createEventStops(mongoose),
+  watches: createWatches(mongoose),
   generation: {
     getEpoch: (id) => GenerationJobManager.getGenerationEpoch(id),
     getJob: (id) => GenerationJobManager.getJob(id),
@@ -58,6 +61,7 @@ module.exports = createSubscriptionHost({
   isOutOfBalance: createRunBalanceCheck(
     {
       getAppConfig,
+      getAgent: methods.getAgent,
       findBalance: (userId, options) =>
         methods.findBalanceByUser(userId, { includeReservedCredits: true, ...options }),
     },
@@ -89,6 +93,7 @@ module.exports = createSubscriptionHost({
   // Posting a run's answer back where its event came from, in the install's name.
   reply: {
     answer: createAnswerReader(methods.getRunAnswer),
+    awaits: awaitsReply,
     source: createReplySources({
       getAppConfig,
       env: process.env,

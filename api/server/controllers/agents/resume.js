@@ -81,18 +81,21 @@ const {
   sendScheduleResumeRejection,
   GENERIC_RESUME_ERROR,
   recordPublicScheduleResumeOutcome,
+  settleLostResumedTurn,
   resumedTokenCount,
   resumedTerminalOptions,
   resumedTerminalOutcome,
   resumedTerminalFailure,
   readEventBinding,
   readChatTurnState,
+  announceTurn,
   updateChatTurnState,
   bindViolationReporter,
+  restoreImageArea,
+  openActionMetadata,
 } = require('@librechat/api');
 const { logViolation } = require('~/cache');
 const { disposeClient } = require('~/server/cleanup');
-const { decryptMetadata } = require('~/server/services/ActionService');
 const { checkPermission } = require('~/server/services/PermissionService');
 const {
   getMCPRequestContext,
@@ -255,7 +258,7 @@ const resumeContentProtectionDependencies = {
   getActions,
   getUserMemories,
   getRoleByName,
-  decryptMetadata,
+  openActionMetadata,
   canAccessAgent: (agent, user) =>
     checkPermission({
       userId: user.id,
@@ -512,6 +515,16 @@ async function finalizeResumedTurn({
     logger.warn(
       `[ResumeAgentController] Skipping resumed finalization — job ${streamId} was replaced`,
     );
+    await settleLostResumedTurn({
+      jobs: GenerationJobManager,
+      streamId,
+      job,
+      observedJob: jobData,
+      conversationId,
+      fixedProvider,
+      recordSchedule: recordScheduleOutcome,
+      settleRun: (outcome) => settleResumedRun(req, job, outcome),
+    });
     return;
   }
   // Prefer the resumed run's live content: it's complete (seeded with the pre-pause
@@ -640,6 +653,15 @@ async function finalizeResumedTurn({
     logger.warn(
       `[ResumeAgentController] Skipping resumed FINAL — another terminal/pause transition won for ${streamId}`,
     );
+    await settleLostResumedTurn({
+      jobs: GenerationJobManager,
+      streamId,
+      job,
+      conversationId,
+      fixedProvider,
+      recordSchedule: recordScheduleOutcome,
+      settleRun: (outcome) => settleResumedRun(req, job, outcome),
+    });
     return;
   }
   let terminalPublicationStarted = false;
@@ -1148,15 +1170,15 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       req.body.files = [];
     }
   }
+  await restoreImageArea(req, job.metadata.userMessage?.imageEdit, getFiles);
 
   let resumeState;
   let preparedContent;
   try {
-    resumeState = await GenerationJobManager.getResumeState(
-      streamId,
-      job.createdAt,
-      schedule.readOptions,
-    );
+    resumeState = await GenerationJobManager.getResumeState(streamId, job.createdAt, {
+      ...schedule.readOptions,
+      keepSlots: true,
+    });
     const missing = schedule.rejectMissingState(resumeState);
     if (missing) return sendGenerationJson(res, 409, missing, generationProtocolVersion);
     resumeState = await restoreSubagentContent(
@@ -1239,10 +1261,16 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
   const { seedContent, storedMessages, userSubmittedPaths, userSubmittedMessageFieldPaths } =
     preparedContent;
 
+  // Finish the legacy checkpoint snapshot before taking a place or scheduled capacity.
+  // It is independent of the approval claim, and holding a deployment-wide slot
+  // while an indexed saver read stalls would unnecessarily block other schedules
+  // and lengthen the Mongo-claim -> approval-CAS hand-off window below.
+  const checkpointGeneration = await checkpointGenerationPromise;
+
   // Count the resume against the concurrency limit. The original turn released its slot
   // when it paused, so resuming must re-acquire one — otherwise pausing several turns
   // and resuming them at once would bypass LIMIT_CONCURRENT_MESSAGES.
-  const { allowed } = await checkAndIncrementPendingRequest(req);
+  const { allowed } = await checkAndIncrementPendingRequest(req, job.metadata?.trigger);
   if (!allowed) {
     return sendGenerationJson(
       res,
@@ -1251,12 +1279,6 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       generationProtocolVersion,
     );
   }
-
-  // Finish the legacy checkpoint snapshot before claiming scheduled capacity.
-  // It is independent of the approval claim, and holding a deployment-wide slot
-  // while an indexed saver read stalls would unnecessarily block other schedules
-  // and lengthen the Mongo-claim -> approval-CAS hand-off window below.
-  const checkpointGeneration = await checkpointGenerationPromise;
 
   // A pause frees its scheduled-run capacity slot. Before consuming the approval,
   // atomically promote the run row back to `started` and claim a fresh global slot.
@@ -1854,7 +1876,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       // connection store; approved MCP / OAuth-overlay tools would then run without their
       // request-scoped connections. Pre-seeding with a null `res` + `cleanupOnResponse:false`
       // mirrors the normal stream path (request.js); torn down in the `finally` below.
-      updateChatTurnState(req, { streamId });
+      announceTurn(req, res, { streamId, createdAt: job.createdAt });
       getMCPRequestContext(req, undefined, { cleanupOnResponse: false });
 
       sendGenerationJson(res, 200, schedule.acknowledgement, generationProtocolVersion);
@@ -2190,8 +2212,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         }
         return;
       }
-      if (await execution.finalizeFailure(getUserFacingResumeError(err, req.config))) {
-        await deleteFailedResumeCheckpoint(
+      await execution.handleFailure(err, getUserFacingResumeError(err, req.config), () =>
+        deleteFailedResumeCheckpoint(
           {
             conversationId,
             checkpointerCfg,
@@ -2199,20 +2221,19 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
             checkpointGeneration,
           },
           'failed resume finalization',
-        );
-        const settlement = execution.settleFailure(err);
-        if (settlement) await settlement;
-      }
+        ),
+      );
       if (!resumeAcknowledged && !res.headersSent) {
         sendGenerationJson(res, 500, { error: GENERIC_RESUME_ERROR }, generationProtocolVersion);
       }
     } finally {
       // However the resumed turn ended, a triggered run that is not a schedule's is recorded
       // as its generation was left: paused again, failed or stopped.
-      await settleResumedRun(req, job, {
-        conversationId,
-        checkpointNamespace: client?.checkpointNamespace,
-      });
+      await settleResumedRun(
+        req,
+        job,
+        execution.resumedOutcome(conversationId, client?.checkpointNamespace),
+      );
       try {
         // Tear down the MCP request-context store seeded before the ACK (parity with
         // request.js's finishResumableRequest). No-op if it was never seeded.
@@ -2232,6 +2253,10 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         releaseEventChildLease = undefined;
       }
     }
+  } catch (err) {
+    // Setup failed with the slot taken; changes nothing when it was given back before.
+    await decrementPendingRequest(req);
+    throw err;
   } finally {
     await execution.releaseConversation();
     if (!eventLeaseTransferredToRun) {

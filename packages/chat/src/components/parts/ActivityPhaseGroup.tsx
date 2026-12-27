@@ -40,7 +40,9 @@ import { AttachmentGroup } from './Attachment';
 import { getSourceDomains } from './sources';
 import SearchVerticals from './verticals';
 import PhaseLabel from './PhaseLabel';
+import { DoubtCount } from './rating';
 import { useFoldParts } from './fold';
+import { QuietNote } from './note';
 
 type ActivityPhasePart = Extract<StoredContentPart, { type: ContentTypes.ACTIVITY_LABEL }> & {
   activity_label_type?: 'phase';
@@ -304,16 +306,28 @@ export default function ActivityPhaseGroup({
    *  A partial phase contains a mixture of outcomes; the count beside it and the failed
    *  rows inside say what went wrong without restyling the title. */
   const allFailed = labelPart.status === 'failed';
+  const localize = useLocalize();
   const outcomeParts = spanParts ?? liveParts;
   const attachmentsById = useMemo(() => mapAttachments(attachments ?? []), [attachments]);
   /** The span's failed calls, for the peek under a collapsed header and the
    *  pill beside it. Read from the same parts the header's glyph and live
    *  line read, so the three can never disagree about the count. */
-  const { failed: failedCount, total: toolCount } = useMemo(
+  const {
+    failed: failedCount,
+    empty: emptyCount,
+    doubtful: doubtfulCount,
+    total: toolCount,
+  } = useMemo(
     () =>
-      outcomeParts == null ? { failed: 0, total: 0 } : summarizeSpan(outcomeParts, attachmentsById),
+      outcomeParts == null
+        ? { failed: 0, empty: 0, doubtful: 0, total: 0 }
+        : summarizeSpan(outcomeParts, attachmentsById),
     [outcomeParts, attachmentsById],
   );
+  const emptyNote =
+    emptyCount > 0 ? localize('com_ui_n_actions_empty', { 0: String(emptyCount) }) : '';
+  const doubtLabel =
+    doubtfulCount > 0 ? localize('com_ui_rating_look_label', { 0: String(doubtfulCount) }) : '';
 
   /** One call and nothing else has no tree to draw, so it lays out like the
    *  same call without a title: no rail, no indent. */
@@ -355,6 +369,7 @@ export default function ActivityPhaseGroup({
   const lineId = useId();
   const comboId = useId();
   const detailId = useId();
+  const doubtId = useId();
   /** One polite region for the card's whole life. It sits outside the button,
    *  so it never joins the disclosure's name, and it outlives the live header:
    *  a region that mounts already holding text is not announced, so the
@@ -573,10 +588,14 @@ export default function ActivityPhaseGroup({
              *  is named by that line ALONE: the polite region beside it holds
              *  the previous line, and `sr-only` text still counts toward a
              *  button's computed name. */
-            aria-label={showLiveHeader ? undefined : label}
+            aria-label={
+              showLiveHeader ? undefined : [label, emptyNote, doubtLabel].filter(Boolean).join(', ')
+            }
             /** Unresolved ids are skipped, so one list covers a row with no
-             *  multiplier and no outcome note as well as a row with both. */
-            aria-labelledby={showLiveHeader ? `${lineId} ${comboId} ${detailId}` : undefined}
+             *  multiplier, no outcome note and no doubt as well as a row with all. */
+            aria-labelledby={
+              showLiveHeader ? `${lineId} ${comboId} ${detailId} ${doubtId}` : undefined
+            }
           >
             {showLiveHeader ? (
               <LivePhaseHeader
@@ -600,8 +619,10 @@ export default function ActivityPhaseGroup({
                   )}
                 </RailGlyph>
                 <PhaseLabel text={label} animate={smoothStreaming} />
+                {emptyNote && <QuietNote>{emptyNote}</QuietNote>}
               </>
             )}
+            {doubtfulCount > 0 && <DoubtCount id={doubtId} count={doubtfulCount} />}
             <ChevronDown
               className={cn(
                 'absolute end-0 size-4 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none',

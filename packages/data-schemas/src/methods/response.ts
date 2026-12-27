@@ -248,6 +248,11 @@ export interface ResponseStorage {
     token: { kind: 'create' | 'resume'; id: string },
   ): Promise<boolean>;
   read(owner: ResponseOwner, responseId: string): Promise<StoredResponseRecord | null>;
+  /** Only how far it is, and when that was written. */
+  readState(
+    owner: ResponseOwner,
+    responseId: string,
+  ): Promise<Pick<StoredResponseRecord, 'status' | 'updatedAt'> | null>;
   readCleanupIdentity(
     owner: ResponseOwner,
     responseId: string,
@@ -335,11 +340,20 @@ function terminalFilter(prefix: string, receipt: ResponseTerminalReceipt): Recor
   );
 }
 
+/**
+ * The execution that may end a response: the admitted segment, or before admission the paused one.
+ * A decision also hands the run its next identity before that segment is admitted, so a stop
+ * that arrives in between ends the response under it.
+ */
 function terminalProviderFilter(receipt: ResponseTerminalReceipt) {
   return {
     $or: [
       {
         'resume.state': 'admitted' as const,
+        'resume.providerExecutionId': receipt.providerExecutionId,
+      },
+      {
+        'resume.state': 'reserved' as const,
         'resume.providerExecutionId': receipt.providerExecutionId,
       },
       {
@@ -928,6 +942,12 @@ export function createResponseStorage(
       if (record && (await isResponseScopeClosed(mongoose, owner, record.conversationId)))
         return null;
       return record;
+    },
+    async readState(owner, responseId) {
+      return model
+        .findOne({ ...scope(owner), responseId })
+        .select('status updatedAt')
+        .lean();
     },
     async readCleanupIdentity(owner, responseId, retained) {
       const record = await model

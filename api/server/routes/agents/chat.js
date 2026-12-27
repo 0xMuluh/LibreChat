@@ -21,6 +21,8 @@ const {
   guardConversationWrite,
   createQueuedSessionMiddleware,
   createKeyRunResume,
+  createImageAreaGate,
+  readTextKey,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -35,6 +37,7 @@ const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSe
 const { negotiateExistingGenerationProtocol } = require('~/server/controllers/agents/protocol');
 const { initializeClient } = require('~/server/services/Endpoints/agents');
 const backgroundSignIn = require('~/server/services/BackgroundSignIn');
+const { runSignIn } = require('~/server/services/Agents/host');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
@@ -42,6 +45,7 @@ const addTitle = require('~/server/services/Endpoints/agents/title');
 const balance = require('~/server/services/Agents/balance');
 const {
   getFiles,
+  getMessages,
   getRoleByName,
   getAgentWithVersionCount,
   getFixedScheduleJob,
@@ -63,7 +67,7 @@ const checkAgentResourceAccess = canAccessAgentFromBody({
 const restoreResumeContext = createChatResumeContext({
   jobs: GenerationJobManager,
   resolveFixed: createFixedApprovalResolver({
-    getKey: () => process.env.CREDS_KEY,
+    getKey: readTextKey,
     registry: { getFixedScheduleJob },
     canAccess: require('~/server/services/Schedules/pause'),
     jobs: GenerationJobManager,
@@ -103,6 +107,7 @@ router.use(
 router.use(
   createQueuedSessionMiddleware({
     getKey: () => process.env.CREDS_KEY,
+    remote: runSignIn.client,
     getQueuedOpenIDSession,
     createOpenIDSessionTokenProvider,
   }),
@@ -116,6 +121,8 @@ router.use(
     getAgent: getAgentWithVersionCount,
   }),
 );
+
+const checkImageArea = createImageAreaGate({ getFiles, getMessages });
 
 const controller = async (req, res, next) => {
   if (await refuseRun(req, res, { conversationId: getRunConversationId(req) })) {
@@ -159,8 +166,8 @@ router.post(
  * @param {express.Response} res - The response object, used to send back a response.
  * @returns {void}
  */
-router.post('/fixed/dispatch', controller);
-router.post('/', controller);
+router.post('/fixed/dispatch', checkImageArea, controller);
+router.post('/', checkImageArea, controller);
 
 /**
  * @route POST /:endpoint (ephemeral agents)
@@ -170,6 +177,6 @@ router.post('/', controller);
  * @param {express.Response} res - The response object, used to send back a response.
  * @returns {void}
  */
-router.post('/:endpoint', controller);
+router.post('/:endpoint', checkImageArea, controller);
 
 module.exports = router;

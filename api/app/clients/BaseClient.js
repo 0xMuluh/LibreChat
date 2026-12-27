@@ -9,6 +9,7 @@ const {
   extractFileContext,
   isWorkspaceDataFileAttachment,
   getReferencedQuotes,
+  imageAreaMessageFields,
   applyTurnDelivery,
   encodeAndFormatAudios,
   encodeAndFormatVideos,
@@ -639,6 +640,7 @@ class BaseClient {
         isCompaction: opts.isCompaction,
         skipSaveUserMessage: this.skipSaveUserMessage,
       }),
+      imageAreaMessageFields(this.options.req, opts),
       persistedReasoningOverrideFields({
         rawReasoningOverride: this.options.req?.body?.reasoningOverride,
         isEdited: opts.isEdited,

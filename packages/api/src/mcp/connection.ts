@@ -5,11 +5,8 @@ import { fetch as undiciFetch, Agent } from 'undici';
 import { MCP_UI_EXTENSION_ID } from 'librechat-data-provider';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  StdioClientTransport,
-  getDefaultEnvironment,
-} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   ResourceListChangedNotificationSchema,
   ToolListChangedNotificationSchema,
@@ -20,6 +17,7 @@ import type {
   Response as UndiciResponse,
   Dispatcher,
 } from 'undici';
+import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { ClientCapabilities } from '@modelcontextprotocol/sdk/types.js';
 import type { TMCPAppOperationLimits } from 'librechat-data-provider';
@@ -39,6 +37,7 @@ import {
   isMCPServerRefusal,
   isMCPInitializationError,
   MCPOAuthDeferredError,
+  isSignInChallenge,
   markSseOpenRejection,
   isSseOpenFailure,
 } from './errors';
@@ -73,14 +72,17 @@ import {
 import { MCP_APPS_CAPABILITY_PROFILE, STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { projectMCPAppRuntimeTarget, type MCPAppRuntimeTarget } from './apps/binding';
 import { assertToolApprovalTransportEpoch } from '~/tools/approval';
+import { isStdioOptions, readProgramParameters } from './program';
 import { reserveMCPToolsChangedRevision } from './toolsChanged';
 import { DispatchedWebSocketTransport } from './websocket';
 import { isOAuthServer, isToolAllowed } from './utils';
+import { normalizeExpiresAt } from '~/flow/manager';
 import { runOutsideTracing } from '~/utils/tracing';
 import { MCPRequestQuiescedError } from './request';
 import { countCycle, releaseCycle } from './cycles';
 import { isOwnedAbortError } from '~/utils/errors';
 import { mediaTypeEssence } from '~/utils/headers';
+import { getAuthorizationHeader } from './openid';
 import { getTunnelOptions } from '~/utils/proxy';
 import { isAddressAllowed } from '~/auth/domain';
 import { awaitOboOperation } from './oauth/obo';
@@ -131,10 +133,6 @@ type MCPProxyConfig =
       httpsProxy?: string;
       noProxy?: string;
     };
-
-function isStdioOptions(options: t.MCPOptions): options is t.StdioOptions {
-  return 'command' in options;
-}
 
 function isWebSocketOptions(options: t.MCPOptions): options is t.WebSocketOptions {
   if ('url' in options) {
@@ -1129,6 +1127,8 @@ interface MCPConnectionParams {
   operationLimits?: TMCPAppOperationLimits;
   /** Where this connection's cycles count. Unset: with the server, as for app-level connections. */
   cycles?: t.CycleCounter;
+  /** Where the program of this server runs. Unset: in this process. */
+  startProgram?: (server: StdioServerParameters) => Transport;
 }
 
 /** Result of an MCP `tools/list` request: one page of tools plus an optional pagination cursor. */
@@ -1170,6 +1170,7 @@ export class MCPConnection extends EventEmitter {
   public readonly serverName: string;
   public readonly capabilityProfile: MCPClientCapabilityProfile;
   private readonly operationLimits?: TMCPAppOperationLimits;
+  private readonly startProgram: (server: StdioServerParameters) => Transport;
   private shouldStopReconnecting = false;
   private isReconnecting = false;
   private isInitializing = false;
@@ -1361,6 +1362,8 @@ export class MCPConnection extends EventEmitter {
     this.resolveRequestHeaders = params.resolveRequestHeaders;
     if (this.resolveRequestHeaders) this.requestAuthorizationController = new AbortController();
     this.serverName = params.serverName;
+    this.startProgram =
+      params.startProgram ?? ((server): Transport => new StdioClientTransport(server));
     this.capabilityProfile = params.capabilityProfile ?? STANDARD_MCP_CAPABILITY_PROFILE;
     this.operationLimits = params.operationLimits;
     this.userId = params.userId;
@@ -1783,8 +1786,25 @@ export class MCPConnection extends EventEmitter {
     return withMCPRequestSignal(signal, request, this.resolveRequestHeaders != null);
   }
 
-  private emitError(_error: unknown, errorContext: string): void {
-    logger.error(`${this.getLogPrefix()} ${errorContext}`);
+  /**
+   * A missing or expired sign-in is a normal state of a server that offers one. A server that
+   * refuses a configured key or a token which is still valid may be set up wrong, so that stays a
+   * fault.
+   */
+  private getSignInLogLevel<T extends 'warn' | 'error'>(error: unknown, fault: T): 'info' | T {
+    const offersSignIn = this.usesOAuth() || ('obo' in this.options && this.options.obo != null);
+    if (!offersSignIn || !isSignInChallenge(error)) {
+      return fault;
+    }
+    if (this.oauthTokens == null) {
+      return getAuthorizationHeader(this.options) ? fault : 'info';
+    }
+    const expiry = this.oauthTokens.expires_at;
+    return expiry != null && normalizeExpiresAt(expiry) <= Date.now() ? 'info' : fault;
+  }
+
+  private emitError(error: unknown, errorContext: string): void {
+    logger[this.getSignInLogLevel(error, 'error')](`${this.getLogPrefix()} ${errorContext}`);
   }
 
   private async constructTransport(options: t.MCPOptions): Promise<Transport> {
@@ -1810,13 +1830,8 @@ export class MCPConnection extends EventEmitter {
           if (!isStdioOptions(options)) {
             throw new Error('Invalid options for stdio transport.');
           }
-          return new StdioClientTransport({
-            command: options.command,
-            args: options.args,
-            // workaround bug of mcp sdk that can't pass env:
-            // https://github.com/modelcontextprotocol/typescript-sdk/issues/216
-            env: { ...getDefaultEnvironment(), ...(options.env ?? {}) },
-            ...(options.cwd !== undefined && { cwd: options.cwd }),
+          return this.startProgram({
+            ...readProgramParameters(options),
             ...(this.capabilityProfile === MCP_APPS_CAPABILITY_PROFILE && {
               maxBufferSize: getMCPAppOperationLimits(this.operationLimits).maxBytes,
             }),
@@ -2478,7 +2493,9 @@ export class MCPConnection extends EventEmitter {
             ? isMCPTransportAuthenticationError(error)
             : isOAuthAuthenticationError(error)
         ) {
-          logger.warn(`${this.getLogPrefix()} OAuth authentication required`);
+          logger[this.getSignInLogLevel(error, 'warn')](
+            `${this.getLogPrefix()} OAuth authentication required`,
+          );
           this.oauthRequired = true;
           const serverUrl = this.url;
           logger.debug(`${this.getLogPrefix()} OAuth server URL state`, {
@@ -2549,9 +2566,11 @@ export class MCPConnection extends EventEmitter {
           } catch (handlingError) {
             // OAuth failed or timed out
             this.oauthRequired = false;
-            logger[handlingError instanceof MCPOAuthDeferredError ? 'warn' : 'error'](
-              `${this.getLogPrefix()} OAuth handling failed`,
-            );
+            logger[
+              handlingError instanceof MCPOAuthDeferredError
+                ? this.getSignInLogLevel(error, 'warn')
+                : 'error'
+            ](`${this.getLogPrefix()} OAuth handling failed`);
             // Re-throw the original authentication error
             throw error;
           }
@@ -2652,6 +2671,7 @@ export class MCPConnection extends EventEmitter {
   }
 
   async connect(): Promise<void> {
+    let reason: unknown;
     try {
       /**
        * Persistent connections preserve cycle tracking across reconnects so the
@@ -2662,10 +2682,14 @@ export class MCPConnection extends EventEmitter {
       await this.disconnect(this.ephemeralConnection);
       await this.connectClient();
       if (!(await this.isConnected())) {
+        reason = isSignInChallenge(this.lastConnectionCheckError)
+          ? this.lastConnectionCheckError
+          : undefined;
         throw new Error('Connection not established');
       }
     } catch (error) {
-      logger[isAuthorizationRequired(error) ? 'warn' : 'error'](
+      reason ??= error;
+      logger[isAuthorizationRequired(reason) ? this.getSignInLogLevel(reason, 'warn') : 'error'](
         `${this.getLogPrefix()} Connection failed`,
       );
       throw error;
@@ -2774,7 +2798,9 @@ export class MCPConnection extends EventEmitter {
           ? isMCPTransportAuthenticationError(error)
           : isOAuthAuthenticationError(error)
       ) {
-        logger.warn(`${this.getLogPrefix()} OAuth authentication error detected`);
+        logger[this.getSignInLogLevel(error, 'warn')](
+          `${this.getLogPrefix()} OAuth authentication error detected`,
+        );
         this.lastConnectionCheckError = error;
         this.lastConnectionCheckCredentialSetId = transportCredentialSetId;
         this.connectionState = 'error';
@@ -3343,7 +3369,7 @@ export class MCPConnection extends EventEmitter {
       if (!pingUnsupported) {
         this.lastConnectionCheckError = error;
         this.lastConnectionCheckCredentialSetId = probeCredentialSetId;
-        logger.error(`${this.getLogPrefix()} Ping failed`);
+        logger[this.getSignInLogLevel(error, 'error')](`${this.getLogPrefix()} Ping failed`);
         return false;
       }
 
@@ -3387,7 +3413,9 @@ export class MCPConnection extends EventEmitter {
         // If capability check fails, the connection is likely broken
         this.lastConnectionCheckError = capabilityError;
         this.lastConnectionCheckCredentialSetId = probeCredentialSetId;
-        logger.error(`${this.getLogPrefix()} Connection verification failed`);
+        logger[this.getSignInLogLevel(capabilityError, 'error')](
+          `${this.getLogPrefix()} Connection verification failed`,
+        );
         return false;
       }
     }

@@ -20,7 +20,7 @@ import type {
   Types,
   UpdateQuery,
 } from 'mongoose';
-import type { UserSubmittedMessageFieldPath } from 'librechat-data-provider';
+import type { ToolRating, UserSubmittedMessageFieldPath } from 'librechat-data-provider';
 import type { SearchParams } from 'meilisearch';
 import type {
   PlaygroundHistory,
@@ -56,8 +56,10 @@ import { prepareSubagentContentDeletion } from './subagentContent';
 import { SERVER_AUTHORED_MESSAGE_FILTER } from '~/utils/authored';
 import { createCheckpointWriter } from './checkpointPublication';
 import { sharedFileIds, getMessagesUpToTarget } from './share';
+import { keepMarkup, mentionedMarkup } from './exhibit/markup';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { holdFiles, holdRows, holdScope } from './fileHolds';
+import { shortenStoredErrors } from '~/utils/requestErrors';
 import { createConversationRetention } from './retention';
 import { hideTrashedMessageFiles } from './messageFiles';
 import { CLIENT_MESSAGE_SELECT } from './messageSelect';
@@ -1056,6 +1058,41 @@ export interface MessageMethods {
     messageId: string;
     anchor: IContextEntry[];
   }): Promise<boolean>;
+  /**
+   * Appends one error part to a paused reply whose run ended with no one left to record why.
+   * A no-op for a reply finished or rewritten after `endedAt`, or already ending with the reason.
+   * @returns whether this call added it
+   */
+  appendPausedMessageError(input: {
+    user: string;
+    conversationId: string;
+    messageId: string;
+    error: string;
+    endedAt: Date;
+  }): Promise<boolean>;
+  /**
+   * Adds a rating that came after its message was stored. A call keeps the first one it got.
+   * @returns whether the user's message holds such a call without a rating
+   */
+  addToolRating(input: {
+    userId: string;
+    conversationId: string;
+    messageId: string;
+    toolCallId: string;
+    stepId?: string;
+    rating: ToolRating;
+  }): Promise<boolean>;
+  /**
+   * Keeps with a rated tool call that its reader finds the result fine.
+   * @returns whether the user's message holds such a call
+   */
+  acceptToolRating(input: {
+    userId: string;
+    conversationId: string;
+    messageId: string;
+    toolCallId: string;
+    stepId?: string;
+  }): Promise<boolean>;
   updateToolCallResult(params: {
     userId: string;
     messageId: string;
@@ -1718,6 +1755,10 @@ export function createMessageMethods(
           update.expiredAt instanceof Date ? update.expiredAt : retentionOnInsert?.expiredAt,
       });
 
+      const { text, content, expiredAt: ends } = update;
+      const ids = mentionedMarkup({ text, content });
+      await keepMarkup(mongoose, [{ user: userId, conversationId, expiredAt: ends, ids }]);
+
       /** A response that ends with nothing to carry must drop what an earlier
        * partial save (a disconnect snapshot) stored, or the next turn would seed
        * from stale state; omission never unsets, and the unset rides the same
@@ -2164,6 +2205,15 @@ export function createMessageMethods(
           ids: referencedFileIds(message as FileReferences),
         })),
       );
+      await keepMarkup(
+        mongoose,
+        messages.map(({ user, conversationId, expiredAt, text, content }) => ({
+          user,
+          conversationId,
+          expiredAt,
+          ids: mentionedMarkup({ text, content }),
+        })),
+      );
       // Keep no-App imports batched. The atomic predicate makes a race with App attachment
       // creation collide on the unique key, at which point only that row uses guarded admission.
       const guarded: typeof bulkOps = [];
@@ -2372,6 +2422,53 @@ export function createMessageMethods(
       hasResultClaim = entry.tool_call.backgroundTask?.resultClaim != null;
     }
     return candidates === 1 ? { content, hasResultClaim } : undefined;
+  }
+
+  async function addToolRating({
+    userId,
+    conversationId,
+    messageId,
+    toolCallId,
+    stepId,
+    rating,
+  }: Parameters<MessageMethods['addToolRating']>[0]): Promise<boolean> {
+    const Message = mongoose.models.Message as Model<IMessage>;
+    const call = (prefix: string): Record<string, unknown> => ({
+      [`${prefix}type`]: 'tool_call',
+      [`${prefix}tool_call.id`]: toolCallId,
+      [`${prefix}tool_call.stepId`]: stepId ?? null,
+      [`${prefix}tool_call.rating`]: null,
+    });
+    const { matchedCount } = await Message.updateOne(
+      { messageId, conversationId, user: userId, content: { $elemMatch: call('') } },
+      { $inc: { __v: 1 }, $set: { 'content.$[part].tool_call.rating': rating } },
+      /** A rating does not rewrite the reply, so the date of its last write stays. */
+      { arrayFilters: [call('part.')], timestamps: false },
+    );
+    return matchedCount > 0;
+  }
+
+  async function acceptToolRating({
+    userId,
+    conversationId,
+    messageId,
+    toolCallId,
+    stepId,
+  }: Parameters<MessageMethods['acceptToolRating']>[0]): Promise<boolean> {
+    const Message = mongoose.models.Message as Model<IMessage>;
+    /** `null` matches a call that has no step. */
+    const call = (prefix: string): Record<string, unknown> => ({
+      [`${prefix}type`]: 'tool_call',
+      [`${prefix}tool_call.id`]: toolCallId,
+      [`${prefix}tool_call.stepId`]: stepId ?? null,
+      [`${prefix}tool_call.rating`]: { $ne: null },
+    });
+    const { matchedCount } = await Message.updateOne(
+      { messageId, conversationId, user: userId, content: { $elemMatch: call('') } },
+      { $inc: { __v: 1 }, $set: { 'content.$[part].tool_call.rating.accepted': true } },
+      { arrayFilters: [call('part.')], timestamps: false },
+    );
+    return matchedCount > 0;
   }
 
   async function settleToolCallResult(
@@ -3308,6 +3405,50 @@ export function createMessageMethods(
       return true;
     }
     return (await Message.exists({ messageId, user, contextAnchor: { $exists: true } })) != null;
+  }
+
+  /**
+   * Saves why a paused reply ended when no run is left to record it, as one more error part.
+   * It leaves a reply that finished or was written again after `endedAt`, and one that already
+   * ends with this reason: an edited rerun carries an older one along, ahead of its own parts.
+   * The write holds only while nothing was appended since the read, so any number of servers
+   * may try.
+   */
+  async function appendPausedMessageError({
+    user,
+    conversationId,
+    messageId,
+    error,
+    endedAt,
+  }: {
+    user: string;
+    conversationId: string;
+    messageId: string;
+    error: string;
+    endedAt: Date;
+  }): Promise<boolean> {
+    const Message = mongoose.models.Message as Model<IMessage>;
+    const paused = {
+      messageId,
+      conversationId,
+      user,
+      unfinished: true,
+      updatedAt: { $lte: endedAt },
+    };
+    const reply = await Message.findOne(paused).select('content').lean();
+    if (!reply) {
+      return false;
+    }
+    const content = (reply.content ?? []) as Array<Record<string, unknown> | null>;
+    const last = content[content.length - 1];
+    if (last?.type === ContentTypes.ERROR && last[ContentTypes.ERROR] === error) {
+      return false;
+    }
+    const result = await Message.updateOne(
+      { ...paused, [`content.${content.length}`]: { $exists: false } },
+      { $push: { content: { type: ContentTypes.ERROR, [ContentTypes.ERROR]: error } } },
+    );
+    return result.modifiedCount === 1;
   }
 
   /**
@@ -4729,7 +4870,7 @@ export function createMessageMethods(
       for (const message of selectedByMessageId.values()) {
         messages.push(message);
       }
-      return messages.map((row) => {
+      const view = messages.map((row) => {
         const message = pruneProjectedThreadViewMessage(row);
         const source = sourcesByMessageId.get(message.messageId);
         if (source == null) return message;
@@ -4751,6 +4892,9 @@ export function createMessageMethods(
         delete projected.subagentTranscriptProjectionTruncated;
         return { ...projected, subagentTranscript: source.subagentTranscript };
       });
+      /** An aggregation runs no query hooks. */
+      shortenStoredErrors(view);
+      return view;
     } catch (err) {
       logger.error('Error getting bounded subagent thread messages:', err);
       throw err;
@@ -5620,6 +5764,8 @@ export function createMessageMethods(
         for await (const row of rows) {
           if (witness) observe(row, witness);
           if (history) redactCheckpoint(row as IMessage);
+          /** A cursor runs no query hooks. */
+          shortenStoredErrors(row);
           const size = mongoose.mongo.BSON.calculateObjectSize(row);
           if (messages.length >= limit || (messages.length > 0 && bytes + size > maxBytes)) {
             more = true;
@@ -5768,6 +5914,9 @@ export function createMessageMethods(
     settleCompactionSnapshot,
     bulkSaveMessages,
     setMessageContextAnchor,
+    appendPausedMessageError,
+    addToolRating,
+    acceptToolRating,
     updateToolCallResult,
     claimBackgroundToolResults,
     confirmBackgroundToolResultClaim,

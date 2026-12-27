@@ -25,6 +25,7 @@ jest.mock('@librechat/api', () => ({
   createMessageBudgetReader: jest.fn(() => ({ getBudget: jest.fn(), initialize: jest.fn() })),
   notifyTransaction: jest.fn(),
   notifyAuditEntry: jest.fn(),
+  createRunChargeSwitch: jest.fn(() => ({ use: jest.fn(), charges: jest.fn() })),
 }));
 jest.mock('~/cache/getLogStores', () => jest.fn());
 

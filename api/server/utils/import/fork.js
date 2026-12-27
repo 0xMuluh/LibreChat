@@ -599,4 +599,5 @@ module.exports = {
   getAllMessagesUpToParent,
   getMessagesUpToTargetLevel,
   cloneMessagesWithTimestamps,
+  getAllowedForkAgents,
 };

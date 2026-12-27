@@ -202,8 +202,8 @@ describe('ChatForm textarea identity', () => {
     expect(textarea).toHaveValue('one\ntwo');
 
     /* OmicsBase labels the composer controls for notes. */
-    fireEvent.click(await screen.findByRole('button', { name: 'Collapse Note' }));
-    expect(await screen.findByRole('button', { name: 'Expand Note' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Collapse note' }));
+    expect(await screen.findByRole('button', { name: 'Expand note' })).toBeInTheDocument();
     expect(screen.getByTestId('text-input')).toBe(textarea);
 
     act(() => {

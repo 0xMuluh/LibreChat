@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import debounce from 'lodash/debounce';
 import { useSetRecoilState } from 'recoil';
-import { Constants } from 'librechat-data-provider';
+import { Constants, request } from 'librechat-data-provider';
 import type { TFile } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
 import type { PendingTextAttachmentDraft } from '~/utils';
@@ -337,6 +337,27 @@ export const useAutoSave = ({
     [saveDrafts, activeStorageId, _conversationId, index],
   );
 
+  /** Whether a reload brings these words and files back. Read from what is stored: the setting, a
+   * temporary chat, another tab's claim and words put in by code all end up there or do not. */
+  const isStored = useCallback(
+    (text: string, attached: Map<string, ExtendedFile>) => {
+      if (!saveDrafts || !activeStorageId) {
+        return { text: false, files: false };
+      }
+      const draft = getFilesDraft(activeStorageId);
+      const owned = isFilesDraftOwnedByThisTab(draft);
+      return {
+        text: getDraft(activeStorageId) === text,
+        files: Array.from(attached).every(
+          ([id, file]) =>
+            owned &&
+            (draft.pendingPastes[id] != null || (draft.fileIds.includes(id) && file.progress >= 1)),
+        ),
+      };
+    },
+    [saveDrafts, activeStorageId],
+  );
+
   /** Only autosave knows whether a foreign tab kept this composer on the
    * pending key. Submission consumes that actual key under its ownership guard. */
   const consumeDraft = useCallback(() => {
@@ -354,6 +375,7 @@ export const useAutoSave = ({
     }
 
     const textArea = textAreaRef?.current;
+    const sessionGeneration = request.getAuthGeneration();
 
     /** Saves the composer's value AT FLUSH TIME rather than the value captured
      * when the event fired. A during-run steer/queue consumes the text and
@@ -361,6 +383,9 @@ export const useAutoSave = ({
      * otherwise land after the submit and restore the just-sent text. A temporary
      * chat's words are not kept, but emptying one still clears an earlier record. */
     const saveLatest = () => {
+      if (request.getAuthGeneration() !== sessionGeneration) {
+        return;
+      }
       /** A composer going away has its ref detached before this flushes: the field it listened
        * to still holds the words, and reading none would remove the draft. */
       const value = readTextToSave(draftStorageId, textAreaRef?.current ?? textArea);
@@ -401,6 +426,11 @@ export const useAutoSave = ({
     }
 
     const flush = () => {
+      if (request.getAuthGeneration() !== sessionGeneration) {
+        handleInputFast.cancel();
+        handleInputSlow.cancel();
+        return;
+      }
       handleInputFast.flush();
       handleInputSlow.flush();
     };
@@ -780,5 +810,5 @@ export const useAutoSave = ({
     _conversationId,
   ]);
 
-  return { consumeDraft, preserveText, settleText };
+  return { consumeDraft, preserveText, settleText, isStored };
 };

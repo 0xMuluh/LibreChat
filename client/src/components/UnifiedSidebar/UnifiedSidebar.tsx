@@ -31,6 +31,7 @@ import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { createResizeMeasure, resizeTarget } from './resize';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import SidePanelNav from '~/components/SidePanel/Nav';
+import { UpdateLine } from '~/components/Update';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import { cn } from '~/utils';
@@ -513,7 +514,7 @@ function UnifiedSidebar({
                 })}
               </div>
             ) : (
-              <SidePanelNav links={links} />
+              <SidePanelNav links={links} expanded={expanded} />
             )}
           </nav>
           <MobileShortcutTargets
@@ -521,6 +522,7 @@ function UnifiedSidebar({
             onLeaveInsights={handleLeaveInsights}
             routeActiveId={routeActiveId}
           />
+          <UpdateLine className="mx-3 my-2" />
           <MobileBottomBar links={links} />
         </ActivePanelProvider>
       </SidebarChatProvider>

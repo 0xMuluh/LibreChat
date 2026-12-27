@@ -1,7 +1,7 @@
 import { v5 as uuidv5 } from 'uuid';
 import { randomUUID } from 'node:crypto';
 import { logger, tenantStorage } from '@librechat/data-schemas';
-import { Constants, EModelEndpoint } from 'librechat-data-provider';
+import { Constants, EModelEndpoint, ViolationTypes } from 'librechat-data-provider';
 import {
   AGENT_TRIGGER_WORKER_CAPABILITY_SESSION_RUN_BUDGET_V1,
   AGENT_TRIGGER_WORKER_CAPABILITY_FIXED_SCHEDULE_V1,
@@ -33,6 +33,7 @@ import { SESSION_START_SOURCE } from '../sessions/origin';
 import { fill } from '~/agents/events/placeholders';
 import { isTriggered } from '~/agents/chat/origin';
 import { dispatchAgentTrigger } from './dispatch';
+import { PLACE_REFUSED, waits } from './wait';
 
 const DEFAULT_FIRE_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BODY_BYTES = 64 * 1024;
@@ -157,6 +158,8 @@ export interface AgentTriggerExecutionErrorOptions {
   retryAfter?: string;
   /** Exact readiness deadline, not subject to the polling backoff floor. */
   deferUntil?: Date;
+  /** The latest start of the run this one comes after, while that run waits to start. */
+  startBy?: Date;
 }
 
 /**
@@ -173,6 +176,7 @@ export class AgentTriggerExecutionError extends Error {
   readonly status?: number;
   readonly retryAfter?: string;
   readonly deferUntil?: Date;
+  readonly startBy?: Date;
 
   constructor(message: string, options: AgentTriggerExecutionErrorOptions) {
     super(message);
@@ -185,6 +189,7 @@ export class AgentTriggerExecutionError extends Error {
     this.status = options.status;
     this.retryAfter = options.retryAfter;
     this.deferUntil = options.deferUntil;
+    this.startBy = options.startBy;
   }
 }
 
@@ -506,6 +511,21 @@ function parseJson(value: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** The run was refused for lack of a free place, for a delivery that may wait for one. */
+function placeRefusal(
+  envelope: AgentTriggerEnvelope,
+  status: number,
+  payload: unknown,
+): string | undefined {
+  const refused =
+    status === 429 &&
+    payload != null &&
+    typeof payload === 'object' &&
+    'type' in payload &&
+    payload.type === ViolationTypes.CONCURRENT;
+  return refused && waits(envelope) ? PLACE_REFUSED : undefined;
 }
 
 function fetchErrorCode(error: unknown): string | undefined {
@@ -1105,7 +1125,10 @@ async function startRun(
             PASSING_REFUSALS.includes(code ?? '')) ||
           (fixed && response.status === 409 && errorCode(payload) === 'PARENT_NOT_READY'),
         deferWithoutAttempt: deferredContinue,
-        code: code ?? (mode === 'fire' ? 'FIRE_REJECTED' : 'CONTINUE_REJECTED'),
+        code:
+          placeRefusal(envelope, response.status, payload) ??
+          code ??
+          (mode === 'fire' ? 'FIRE_REJECTED' : 'CONTINUE_REJECTED'),
         status: response.status,
         ...(response.headers.get('retry-after') != null && {
           retryAfter: response.headers.get('retry-after') ?? undefined,

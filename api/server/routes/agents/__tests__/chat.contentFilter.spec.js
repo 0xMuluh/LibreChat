@@ -16,6 +16,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  createImageAreaGate: jest.requireActual('@librechat/api').createImageAreaGate,
   bindViolationReporter: jest.requireActual('@librechat/api').bindViolationReporter,
   rejectClientOrigin: jest.requireActual('@librechat/api').rejectClientOrigin,
   createKeyRunResume: jest.requireActual('@librechat/api').createKeyRunResume,
@@ -43,6 +44,7 @@ jest.mock('@librechat/api', () => ({
   guardConversationWrite: jest.requireActual('@librechat/api').guardConversationWrite,
 }));
 
+jest.mock('~/server/services/Agents/host', () => ({ runSignIn: { client: jest.fn() } }));
 jest.mock('~/server/services/BackgroundSignIn', () => ({
   attach: (_req, _res, next) => next(),
 }));

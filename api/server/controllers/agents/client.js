@@ -52,11 +52,8 @@ const {
   PENDING_ACTION_EXPIRED_CODE,
   getTransactionsConfig,
   resolveRecursionLimit,
-  buildPendingAction,
   toClientPendingAction,
-  captureCodeExecutionApprovalBinding,
-  captureRunToolApprovalBindings,
-  describeRememberedToolApprovals,
+  captureRunPendingAction,
   computeAgentRequestFingerprint,
   computeLegacyAgentRequestFingerprint,
   getRunDiscoveredTools,
@@ -90,17 +87,17 @@ const {
   markToolApprovalAllowAlways,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
-  collectAllowAlwaysAliases,
   agentRunUsesCheckpointer,
   canAgentGraphPause,
   resolveRunPause,
   waitsUnattended,
   showsApprovalCard,
+  sessionReadAdmission,
   sessionSendApprovalAsks,
   prepareSessionRunSpend,
   runSessionAssistantSideEffect,
   handleSessionRunFailure,
-  resolveAgentBuilderRunApproval,
+  resolveRunApproval,
   resolveAgentBuilderAllowAlwaysPolicy,
   getPluginHookSource,
   captureAgentCheckpointGeneration,
@@ -226,7 +223,6 @@ const {
   isInteractiveAssistantRequest,
   assertResumeRuntimeContentAllowed,
   collectReachableAgents,
-  isStatefulCodeEnvironmentToolName,
   stampMcpServerIdentities,
   attachSubagentContent,
   getDynamicToolContexts,
@@ -267,6 +263,7 @@ const {
   settleAssistantPrefix,
   assistantFailureNotice,
   createRunLoop,
+  createChatRater,
   processAssistantStream,
   isTriggered,
   readEventBinding,
@@ -2941,6 +2938,7 @@ class AgentClient extends BaseClient {
         getConvoFiles: db.getConvoFiles,
         getConvoExcludedFiles: db.getConvoExcludedFiles,
         getAccessibleMcpServerNames,
+        getAccessibleMCPServers,
         recordFilesUsage: db.recordFilesUsage,
         getUserKeyValues: db.getUserKeyValues,
         getToolFilesByIds: db.getToolFilesByIds,
@@ -3763,18 +3761,12 @@ class AgentClient extends BaseClient {
             },
           )
         : interrupt.payload;
-    const codeExecutionBinding =
-      interrupt.payload?.type === 'tool_approval' &&
-      interrupt.payload.action_requests.some(
-        (action) =>
-          typeof action?.name === 'string' && isStatefulCodeEnvironmentToolName(action.name),
-      )
-        ? captureCodeExecutionApprovalBinding(reachableAgents)
-        : undefined;
-    const toolApprovalBindings = captureRunToolApprovalBindings(run, interruptPayload);
-    const pendingAction = buildPendingAction(
-      describeRememberedToolApprovals(interruptPayload, toolApprovalBindings, run),
-      {
+    const pendingAction = captureRunPendingAction({
+      run,
+      payload: interruptPayload,
+      agents: reachableAgents,
+      aliases: getRunMCPToolAliases(run),
+      context: {
         streamId,
         conversationId: this.conversationId,
         // runId mirrors the LangGraph checkpoint namespace when the SDK provides it
@@ -3803,11 +3795,8 @@ class AgentClient extends BaseClient {
         // so the server restores it and rebuilds the same graph (and the fingerprint matches).
         resumeContext,
         heldCredits: readHeldCredits(this.options),
-        codeExecutionBinding,
-        toolApprovalAliases: collectAllowAlwaysAliases(interruptPayload, getRunMCPToolAliases(run)),
       },
-    );
-    pendingAction.toolApprovalBindings = toolApprovalBindings;
+    });
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt
@@ -3935,13 +3924,17 @@ class AgentClient extends BaseClient {
         deps: () => require('~/server/services/Endpoints/agents/skillDeps').getSkillLearningDeps(),
         messages: payload,
       });
+      const sessionReads = sessionReadAdmission(
+        this.options.sessionReads,
+        showsApprovalCard(this.options.req),
+      );
       const effectiveToolApprovalPolicy = resolveToolApprovalPolicy({
         endpoint: agentsEConfig?.toolApproval,
         attachedCodeEnvironment: attachedCodeEnvironmentAgentIds.size > 0,
         ownerApproval: runGrant?.mayAsk === true,
         skillLearning: skillLearning?.layer,
         asks: sessionSendApprovalAsks(
-          resolveAgentBuilderRunApproval({
+          resolveRunApproval({
             config: agentsEConfig,
             agents: topLevelAgents,
             approvalCard: showsApprovalCard(this.options.req),
@@ -3949,6 +3942,7 @@ class AgentClient extends BaseClient {
           this.options.sessionSend,
           this.options.sessionStart,
         ),
+        sessionReads: sessionReads.asks,
       });
       const resolvedToolApprovalHooks = isHITLEnabled(effectiveToolApprovalPolicy)
         ? buildToolApprovalHooks({
@@ -3968,13 +3962,17 @@ class AgentClient extends BaseClient {
         ),
         ...approvalHooks(runGrant),
         ...(skillLearning?.admission ?? []),
+        ...sessionReads.hooks,
       ];
       const askUserQuestionAdminDisabled = isAskUserQuestionAdminDisabled(appConfig);
       const runCanPause = canAgentGraphPause({
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         hostGeneratedToolNames: sessionSendApprovalAsks(
-          this.options.subagentTasks == null ? [] : [Constants.CHECK_BACKGROUND_TASK],
+          [
+            ...(this.options.subagentTasks == null ? [] : [Constants.CHECK_BACKGROUND_TASK]),
+            ...sessionReads.toolNames,
+          ],
           this.options.sessionSend,
           this.options.sessionStart,
         ),
@@ -4362,6 +4360,7 @@ class AgentClient extends BaseClient {
           activityPhase?.handlers(offsetHandlers) ??
           (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
         const loopPromise = createRunLoop({
+          rater: createChatRater(this, abortController.signal, db),
           agentUsage: this.options.agentUsage,
           sessionSpend,
           onSkillPrimed: this.options.onSkillPrimed,
@@ -5138,6 +5137,7 @@ class AgentClient extends BaseClient {
         activityPhase?.handlers(offsetHandlers) ??
         (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
       const loop = await createRunLoop({
+        rater: createChatRater(this, abortController.signal, db),
         sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
         sdkFiles: this.options.sdkFiles,
         ...createA2ARunOptions(this.options, {

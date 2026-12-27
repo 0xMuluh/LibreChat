@@ -8,6 +8,7 @@ export * from './transactions';
 export * from './objectId';
 export * from './yaml';
 export * from './stripUIResourceMarkers';
+export { shortenRequestErrors, shortenErrorText } from './requestErrors';
 export * from './fading';
 export * from './eviction';
 export * from './account';
@@ -20,7 +21,12 @@ export {
   MAX_THINK_REPLAY_CHARS,
 } from './providerItems';
 export type { ThinkReplayItem } from './providerItems';
-export { buildIndexWithRetry, createIndexesWithRetry, isIndexBuildInProgress } from './retry';
+export {
+  checkIndexesOnly,
+  buildIndexWithRetry,
+  createIndexesWithRetry,
+  isIndexBuildInProgress,
+} from './retry';
 export { isFieldNameRejection } from './fields';
 export type { IndexBuildOptions } from './retry';
 

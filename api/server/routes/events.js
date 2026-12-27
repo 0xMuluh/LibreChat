@@ -54,6 +54,7 @@ const checkCreate = generateCheckAccess({
 // subscriptions, the connections they can pick, and the grant each subscription holds.
 const handlers = createSubscriptionHandlers({
   subscriptions: createSubscriptions(mongoose),
+  watches: createWatches(mongoose),
   connections: createConnections(mongoose),
   access: resolveAgentFireAccess,
   projects: { getRoleByName, getChatProjectGrant },
@@ -135,6 +136,7 @@ router.get('/activity', checkUse, handlers.feed);
 router.get('/subscriptions', checkUse, handlers.list);
 router.get('/subscriptions/grants', checkUse, handlers.grants);
 router.post('/subscriptions', checkCreate, handlers.create);
+router.post('/subscriptions/offer', checkCreate, handlers.offer);
 router.patch('/subscriptions/:id', checkCreate, handlers.update);
 router.delete('/subscriptions/:id', checkUse, handlers.remove);
 router.post(

@@ -5,7 +5,7 @@ import type { ErrorRendererProps, UnclassifiedErrorProps } from './parts';
 import type { ErrorPayload } from '../../core/errors';
 import { readNumber, readObject, readString, classifyModelFailure } from '../../core/errors';
 import { ErrorBody, ErrorDetails, ErrorWithDetail } from './parts';
-import { useErrorEndpoint } from '../../react/errors';
+import { useErrorEndpoint, useAgentBuilderAccess } from '../../react/errors';
 import { extractJson } from '../../core/json';
 import ModelFailure from './ModelFailure';
 
@@ -45,13 +45,14 @@ function readProviderError(json: ErrorPayload | undefined): string | undefined {
 /** Renders provider-produced failures with identity-aware copy and readable provider details. */
 export default function ProviderError({ json, message }: ErrorRendererProps): ReactNode {
   const localize = useLocalize();
-  const { provider, model } = useErrorEndpoint(message);
+  const { provider, model, agentName, runtime } = useErrorEndpoint(message);
   const errorKey = readString(json, 'code') ?? readString(json, 'type');
 
   if (errorKey === ErrorTypes.REFUSAL) {
+    const subject = model ?? (runtime != null ? agentName : undefined);
     const headline =
-      model != null
-        ? localize('com_error_refusal', { 0: model })
+      subject != null
+        ? localize('com_error_refusal', { 0: subject })
         : localize('com_error_refusal_unknown');
     const explanation = readRefusalExplanation(json);
     return explanation == null
@@ -104,6 +105,8 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
 /** Fallback for provider prose and payloads whose error code has no localized renderer. */
 export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProps): ReactNode {
   const localize = useLocalize();
+  const { provider, agentName, runtime } = useErrorEndpoint(message);
+  const { isAdmin } = useAgentBuilderAccess();
   const jsonString = extractJson(text);
   const payloadProse =
     readProviderError(json) ?? readString(json, 'message') ?? readString(json, 'info');
@@ -129,6 +132,22 @@ export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProp
         detail={prose}
         label={localize('com_error_details_attachment')}
       />
+    );
+  }
+  /**
+   * A remote agent does not run on its stored provider and model, so the sentence names the agent.
+   * What it reported is for administrators, as with a model.
+   */
+  if (provider == null && (agentName != null ? runtime != null : runtime === 'a2a')) {
+    const headline =
+      agentName != null
+        ? localize('com_error_provider_failed', { 0: agentName })
+        : localize('com_error_a2a_task_failed');
+    return withHeadline(
+      headline,
+      isAdmin && prose != null && prose !== ''
+        ? { label: localize('com_error_details_admin'), value: prose }
+        : undefined,
     );
   }
   const code = readString(json, 'code') ?? readString(json, 'type');

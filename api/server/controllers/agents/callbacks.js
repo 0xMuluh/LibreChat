@@ -14,6 +14,7 @@ const {
 const { GraphEvents, GraphNodeKeys, summarizeEvent } = require('@librechat/agents');
 const {
   sendEvent,
+  stampToolRating,
   getModelEndUsage,
   buildModelEndUsageEvent,
   collectGoogleThoughtSignatures,
@@ -37,6 +38,7 @@ const {
   bufferSubagentUpdate,
   getAttachmentOwnership,
   getProviderImage,
+  getEditSource,
   getImageAttachmentContent,
   enqueueMCPFileArtifacts,
   createMCPStreamAttachmentEmitter,
@@ -589,6 +591,12 @@ function getDefaultHandlers({
         await emitForJob({ event, data });
       },
     },
+    [StepEvents.ON_TOOL_RATING]: {
+      handle: async (event, data) => {
+        stampToolRating({ contentParts, stepMap }, data);
+        await emitForJob({ event, data });
+      },
+    },
     [GraphEvents.ON_RUN_STEP_DELTA]: {
       /**
        * Handle ON_RUN_STEP_DELTA event.
@@ -1090,6 +1098,8 @@ function createToolEndCallback({
               context: FileContext.image_generation,
               toolName: output.name,
               provider: getProviderImage(output.artifact),
+              editedFrom: getEditSource(output.artifact)?.file_id,
+              parent: getEditSource(output.artifact)?.image,
             });
             queueGeneratedFile?.(saving, metadata);
             const file = await saving;
@@ -1487,6 +1497,8 @@ function createResponsesToolEndCallback({
               context: FileContext.image_generation,
               toolName: output.name,
               provider: getProviderImage(output.artifact),
+              editedFrom: getEditSource(output.artifact)?.file_id,
+              parent: getEditSource(output.artifact)?.image,
             });
             queueGeneratedFile?.(saving, metadata);
             const file = await saving;

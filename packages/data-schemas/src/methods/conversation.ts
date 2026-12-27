@@ -85,6 +85,7 @@ import { missingDefaults } from '~/utils/defaults';
 import { chatPlaceholder } from './responseTicket';
 import { isRetentionHeld } from './retentionHold';
 import { durableWrite } from '~/utils/durability';
+import { dropMarkup } from './exhibit/markup';
 import logger from '~/config/winston';
 
 const CHAT_PUBLICATION_FIELDS = [
@@ -4470,7 +4471,7 @@ export function createConversationMethods(
       return result;
     } catch (error) {
       logger.error('[bulkSaveConvos] Error saving conversations in bulk', error);
-      throw new Error('Failed to save conversations in bulk.');
+      throw Object.assign(new Error('Failed to save conversations in bulk.'), { cause: error });
     }
   }
 
@@ -5336,6 +5337,12 @@ export function createConversationMethods(
         });
       } catch {
         logger.warn('[deleteConvos] Remembered approval cleanup failed.');
+      }
+
+      try {
+        await dropMarkup(mongoose, user, conversationIds);
+      } catch (error) {
+        logger.error('[deleteConvos] Artifact drawings deferred to the sweep', error);
       }
 
       // conversationIds lets callers run sibling cleanup that lives in higher layers

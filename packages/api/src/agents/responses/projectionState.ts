@@ -1,7 +1,10 @@
 import type { IAgentEventActorContextMeta } from '@librechat/data-schemas';
+import type { ToolCause, ToolRating } from 'librechat-data-provider';
 import type { ResponseReasoningReceipt, RunSummary, Response } from './types';
 import type { SubagentBuffer } from '../aggregation';
 import {
+  responseCauses,
+  responseRatings,
   responseSummary,
   responseSubagents,
   responseToolRound,
@@ -17,6 +20,8 @@ export interface ResponseTurnProjectionState {
   rounds?: Array<[itemId: string, callId: string, round: string]>;
   summary?: RunSummary;
   subagents?: Array<[callId: string, buffer: SubagentBuffer]>;
+  causes?: Array<[callId: string, cause: ToolCause]>;
+  ratings?: Array<[callId: string, rating: ToolRating]>;
   contextMeta?: IAgentEventActorContextMeta;
 }
 const maxRounds = 4096;
@@ -44,10 +49,14 @@ export function captureResponseProjectionState(
   const reasoning = response[responsePrivateReasoning];
   const summary = response[responseSummary];
   const subagents = captureSubagents(response);
+  const causes = [...(response[responseCauses] ?? [])];
+  const ratings = [...(response[responseRatings] ?? [])];
   const contextMeta = response[responseContextMeta];
   const kept = {
     ...(summary && { summary }),
     ...(subagents?.length && { subagents }),
+    ...(causes.length && { causes }),
+    ...(ratings.length && { ratings }),
     ...(contextMeta && { contextMeta }),
   };
   const rounds: NonNullable<ResponseTurnProjectionState['rounds']> = [];
@@ -81,7 +90,15 @@ export function readResponseProjectionState(
   if (state === undefined) return [];
   const invalid = () => new Error('Invalid private response turn projection');
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw invalid();
-  const { reasoning = [], rounds = [], reasoningDisabled, summary, subagents = [] } = state;
+  const {
+    reasoning = [],
+    rounds = [],
+    reasoningDisabled,
+    summary,
+    subagents = [],
+    causes = [],
+    ratings = [],
+  } = state;
   const contextMeta = normalizeContextMeta(state.contextMeta);
   if (
     !Array.isArray(reasoning) ||
@@ -90,6 +107,8 @@ export function readResponseProjectionState(
     !Array.isArray(rounds) ||
     rounds.length > maxRounds ||
     (summary !== undefined && !Array.isArray(summary?.part?.content)) ||
+    !Array.isArray(causes) ||
+    !Array.isArray(ratings) ||
     !Array.isArray(subagents) ||
     subagents.some((entry) => !entry?.[0] || !Array.isArray(entry[1]?.contentParts))
   )
@@ -137,6 +156,8 @@ export function readResponseProjectionState(
   else if (reasoning.length) response[responsePrivateReasoning] = reasoning;
   if (summary) response[responseSummary] = summary;
   if (subagents.length) response[responseSubagents] = new Map(subagents);
+  if (causes.length) response[responseCauses] = new Map(causes);
+  if (ratings.length) response[responseRatings] = new Map(ratings);
   if (contextMeta) response[responseContextMeta] = contextMeta;
   return reasoning;
 }
@@ -194,4 +215,19 @@ export function composeResponseSubagents(
   const after = current[responseSubagents];
   if (before && after) result[responseSubagents] = joinSubagentBuffers(before, after);
   else if (before || after) result[responseSubagents] = before ?? after;
+}
+
+/** How the calls of a reply written in parts ended, before and after each pause. */
+export function composeResponseCalls(
+  previous: Response,
+  current: Response,
+  result: Response,
+): void {
+  const causes = new Map([...(previous[responseCauses] ?? []), ...(current[responseCauses] ?? [])]);
+  if (causes.size) result[responseCauses] = causes;
+  const ratings = new Map([
+    ...(previous[responseRatings] ?? []),
+    ...(current[responseRatings] ?? []),
+  ]);
+  if (ratings.size) result[responseRatings] = ratings;
 }

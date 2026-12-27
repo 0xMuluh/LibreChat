@@ -61,6 +61,7 @@ export {
   useAgentBuilderAccess,
 } from './react/errors';
 export {
+  clearSteerState,
   resetSteerFamilies,
   escalatingSteerFamily,
   pendingSteersByConvoId,
@@ -77,6 +78,7 @@ export type { RevealedQueuedTurn } from './react/steer/atoms';
 export { useCompactionPhase, recordCompactionAtom } from './react/stream/compaction';
 export {
   runEndByIndex,
+  clearQueueState,
   resetQueueFamilies,
   detachFirstQueue,
   settleFirstQueue,
@@ -102,6 +104,7 @@ export {
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
+  pendingComposerTextByConvoId,
   clearPendingComposerContext,
   pendingReasoningOverrideFamily,
   clearPendingReasoningOverrides,
@@ -231,6 +234,7 @@ export type {
   MarkdownVariant,
   MessageCopyInput,
   MessageFeedbackWrite,
+  RatingAccept,
   MessageFeedbackEvents,
   ForkPreferences,
   ForkConversation,
@@ -246,6 +250,7 @@ export type {
   MessageAudioButtonProps,
   MessageSlotProps,
   WakeupSlotProps,
+  EventNoticeSlotProps,
   EventSubscriptionSlotProps,
   MessageBodySlotProps,
 } from './react/messages/host';
@@ -362,6 +367,7 @@ export {
   expandedAskActionsAtom,
   releasedComposerTextAtom,
 } from './react/parts/ask';
+export { approvalTextAtom, takePauseCardText } from './react/parts/unsent';
 export type {
   LiveAskPauses,
   AskAnswerStatus,

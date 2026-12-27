@@ -32,6 +32,7 @@ import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import StartStrip from '~/components/Discover/StartStrip';
 import { TargetContext } from '~/Providers/TargetContext';
+import useScheduledAnswer from '~/hooks/Chat/scheduled';
 import PlaygroundHost from './Playground/Host';
 import { branchMemory } from '~/utils/branch';
 import useTarget from '~/hooks/Chat/target';
@@ -74,6 +75,15 @@ function renderFooter(placement: 'full' | 'composer' | 'band') {
 function warmMessages() {
   preloadMessages().catch(() => undefined);
 }
+
+/** On its own, so that what it reads does not draw the pane again. */
+const ScheduledAnswer = memo(function ScheduledAnswer({
+  conversationId,
+  isSubmitting,
+}: Pick<ChatViewScreenProps, 'conversationId' | 'isSubmitting'>) {
+  useScheduledAnswer(conversationId, isSubmitting);
+  return null;
+});
 
 type ChatViewScreenProps = Required<Pick<ChatViewProps, 'index' | 'routePending'>> &
   Pick<ChatViewProps, 'project'> & {
@@ -308,6 +318,10 @@ function ChatViewPane({
                   <ApprovalProvider pendingAction={pendingAction}>
                     <ComposerPreferencesContext.Provider value={composerPreferences}>
                       <Presentation routePending={routePending} helix={isLandingPage}>
+                        <ScheduledAnswer
+                          conversationId={conversationId}
+                          isSubmitting={chat.isSubmitting}
+                        />
                         <TraceSurface conversationId={conversationId}>
                           <ChatViewScreen
                             index={index}

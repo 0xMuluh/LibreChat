@@ -16,10 +16,12 @@ const {
   orderMCPServerNames,
   createMCPToolApprovalMetadata,
   GenerationJobManager,
+  loadAgentActionSets,
   isActionDomainAllowed,
   resolveActionDomains,
   setWebSearchContext,
   buildImageToolContext,
+  imageAreaToolContext,
   hasOpenAIImageEditTool,
   hasImageEditResourceTool,
   buildToolClassification,
@@ -27,6 +29,7 @@ const {
   getCodeFileLocation,
   getMissingCustomUserVars,
   getCodeApiAuthHeaders,
+  openActionMetadata,
   getReplayablePendingMCPOAuthStart,
   getReplayablePendingMCPOAuthStarts,
   getMCPServerNamesFromTools,
@@ -110,7 +113,6 @@ const {
 const {
   createActionTool,
   legacyDomainEncode,
-  decryptMetadata,
   loadActionSets,
   domainParser,
 } = require('./ActionService');
@@ -243,7 +245,7 @@ const prepareStoredActionsForUse = async ({ actions, filters, decrypt }) => {
   const decryptedActions = await Promise.all(
     actions.map(async (action) => ({
       ...action,
-      metadata: await decryptMetadata(action.metadata),
+      metadata: await openActionMetadata(action),
     })),
   );
   if (filters != null) {
@@ -262,11 +264,14 @@ const prepareStoredActionsForUse = async ({ actions, filters, decrypt }) => {
  * or create generic tool instances. The caller reuses the returned snapshot
  * for the rest of the request, avoiding a second read and TOCTOU drift.
  */
-const prepareActionSnapshotForTools = async ({ agentId, toolNames, filters, decrypt }) => {
+const prepareActionSnapshotForTools = async ({ agent, toolNames, filters, decrypt }) => {
   if (!toolNames.some((toolName) => isActionTool(toolName))) {
     return null;
   }
-  const storedActions = (await loadActionSets({ agentId })) ?? [];
+  const storedActions = await loadAgentActionSets(
+    agent ? { ...agent, tools: toolNames } : agent,
+    loadActionSets,
+  );
   if (storedActions.length === 0) {
     return { storedActions, actionSets: [] };
   }
@@ -547,6 +552,8 @@ async function loadToolDefinitionsWrapper({
     tools: filteredTools,
     agentBuilderEnabled,
     artifactToolsEnabled,
+    scheduleToolsEnabled,
+    subscribeToolsEnabled,
   } = resolveMarkerTools({
     tools: agent.tools,
     config: req.config,
@@ -569,7 +576,7 @@ async function loadToolDefinitionsWrapper({
     tools: filteredTools,
   });
   const preparedActionSnapshot = await prepareActionSnapshotForTools({
-    agentId: agent.id,
+    agent,
     toolNames: filteredTools,
     filters: req.config?.filters,
     decrypt: false,
@@ -1204,6 +1211,11 @@ async function loadToolDefinitionsWrapper({
     }
   }
 
+  const areaContext = imageAreaToolContext(req, filteredTools);
+  if (areaContext) {
+    dynamicToolContextMap.image_area = areaContext;
+  }
+
   approvalMetadata.attach(toolDefinitions);
   return {
     toolRegistry,
@@ -1217,6 +1229,8 @@ async function loadToolDefinitionsWrapper({
     deferredToolsEnabled,
     agentBuilderEnabled,
     artifactToolsEnabled,
+    scheduleToolsEnabled,
+    subscribeToolsEnabled,
     mcpToolAliases,
     mcpSignIns,
     actionsEnabled,
@@ -1374,7 +1388,7 @@ async function loadAgentTools({
     tools: _agentTools,
   });
   const preparedActionSnapshot = await prepareActionSnapshotForTools({
-    agentId: agent.id,
+    agent,
     toolNames: _agentTools,
     filters: req.config?.filters,
     decrypt: true,
@@ -1872,7 +1886,7 @@ async function loadToolsForExecution({
   const preparedActionSnapshot =
     agent && actionsEnabled
       ? await prepareActionSnapshotForTools({
-          agentId: agent.id,
+          agent,
           toolNames: preflightActionToolNames,
           filters: req.config?.filters,
           decrypt: true,

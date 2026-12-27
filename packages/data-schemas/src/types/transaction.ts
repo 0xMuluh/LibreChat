@@ -27,9 +27,11 @@ export interface ImpactsTotals {
 }
 
 export interface TransactionData {
+  /** Given by a writer that may repeat the insert. The same row is recorded once. */
+  _id?: string;
   user: string;
-  conversationId: string;
-  tokenType: string;
+  conversationId?: string;
+  tokenType: 'prompt' | 'completion' | 'credits';
   model?: string;
   context?: string;
   valueKey?: string;
@@ -45,4 +47,6 @@ export interface TransactionData {
   inputTokenCount?: number;
   rateDetail?: Record<string, number>;
   impacts?: TransactionImpacts;
+  /** The API key whose run spent the tokens. */
+  keyId?: string;
 }

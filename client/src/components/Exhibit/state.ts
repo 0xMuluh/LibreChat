@@ -15,6 +15,7 @@ import type {
 } from '@librechat/chat/react';
 import type { Getter } from 'jotai';
 import { openReviewAtom } from '~/components/Notes/Review/state';
+import { draftsAtom, isUnsavedIn } from './edit/store';
 
 /** Whether the page around has a place for the panel, such as a chat and unlike a share link. */
 export const ExhibitSlotContext = createContext(false);
@@ -75,14 +76,14 @@ const openedByRun = atom<string | null>(null);
 
 /**
  * Whether the panel may open by itself: once in a run, and only if its place is free or holds an
- * artifact that came by itself as well.
+ * artifact that came by itself as well and has no text that is not saved.
  */
 function mayOpenByItself(get: Getter): boolean {
   const run = get(activeRunFamily(0));
   const shown = get(exhibitAtom);
   /** A side chat that is still being fetched has been asked for, so it counts as there. */
   const isTaken =
-    (shown && !shown.quiet) ||
+    (shown && (!shown.quiet || isUnsavedIn(get(draftsAtom), shown.artifactId))) ||
     get(draftAtom) !== null ||
     get(sideChatAtom) ||
     get(sideChatRequestAtom) ||

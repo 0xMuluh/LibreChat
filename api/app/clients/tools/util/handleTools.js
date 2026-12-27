@@ -24,7 +24,10 @@ const {
   toUpdatableAgent,
   createAgentBuilderToolResolver,
   createArtifactToolResolver,
+  createScheduleToolResolver,
+  createSubscribeToolResolver,
   getCodeApiAuthHeaders,
+  readUsageKey,
   buildImageToolContext,
   SET_MEMORY_TOOL_NAME,
   setWebSearchContext,
@@ -125,6 +128,18 @@ const resolveArtifactTool = createArtifactToolResolver({
   ...artifactTools,
   getRoleByName,
   checkCapability,
+});
+
+const resolveScheduleTool = createScheduleToolResolver({
+  getRoleByName,
+  checkCapability,
+  getDeps: () => require('~/server/services/Schedules/write').scheduleTools,
+});
+
+const resolveSubscribeTool = createSubscribeToolResolver({
+  getRoleByName,
+  checkCapability,
+  getDeps: () => require('~/server/services/Events/subscribe'),
 });
 
 /** @typedef {typeof import('@librechat/agents/langchain/tools').Tool} ToolConstructor */
@@ -373,6 +388,8 @@ const loadTools = async ({
     const { req, toolRegistry } = options;
     const markerTool =
       resolveAgentBuilderTool({ tool, req, agentId: agent?.id, toolRegistry }) ??
+      resolveScheduleTool({ tool, req, agent, toolRegistry }) ??
+      resolveSubscribeTool({ tool, req, agent, toolRegistry }) ??
       resolveArtifactTool({
         tool,
         req,
@@ -700,7 +717,7 @@ const loadTools = async ({
         settings: options.req?.config?.interfaceConfig,
         user: options.req?.user,
         write: recordItemUsage,
-        secret: process.env.CREDS_KEY,
+        secret: readUsageKey(),
       },
       userId: user,
       requestedTools: requestedMCPTools,

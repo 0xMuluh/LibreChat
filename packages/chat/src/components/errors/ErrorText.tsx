@@ -31,6 +31,9 @@ export default function ErrorText({
   const message = rowMessage ?? contextSource;
 
   const kind = classifyErrorText(text);
+  if (kind.kind === 'sentence') {
+    return localize(kind.key);
+  }
   if (kind.kind === 'langchain') {
     const detail = stripLangChainTroubleshootingUrl(text).trim();
     const cause = classifyModelFailure({

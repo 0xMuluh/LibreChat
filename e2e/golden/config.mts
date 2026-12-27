@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Setup } from './server.mts';
+import { AUDIENCE, EXCHANGE_SCOPES } from './idp.mts';
 
 /** The model endpoint; its provider is scripted (`provider.mts`). */
 export const PROVIDER = 'Golden';
@@ -7,6 +8,8 @@ export const PROVIDER = 'Golden';
 export const NATIVE = 'Golden Messages';
 /** The same provider again, which wants the reasoning of earlier tool calls back. */
 export const THINKING = 'Golden Thinking';
+/** The same provider, called with a key of the person's own (`Setup.stored`). */
+export const OWN = 'Golden Own';
 
 /** A word that the content filter keeps from the model, where a setup has one. */
 export const BLOCKED = 'BLOCKED';
@@ -40,9 +43,46 @@ export const COUNTED = {
   config: { roleCache: { enabled: true, changeStreamsEnabled: false, ttlMs: 300_000 } },
 } as const;
 
+/** Names a token of the person's sign-in, in an environment variable of the web process only. */
+export const SPLIT = { GOLDEN_SPLIT: '{{LIBRECHAT_OPENID_ACCESS_TOKEN}}' };
+
+/** MCP servers that are programs (`program.mjs`), each given something else. */
+function createPrograms(log: string) {
+  const program = (name: string, given: string, rest = {}) => ({
+    type: 'stdio',
+    command: process.execPath,
+    args: [path.join(import.meta.dirname, 'program.mjs')],
+    env: { PROGRAM_LOG: log, PROGRAM_NAME: name, GIVEN: given },
+    ...rest,
+  });
+  const value = { GOLDEN_VALUE: { title: 'Value', description: 'A saved value' } };
+  return {
+    shared: program('shared', 'nothing'),
+    personal: program('personal', '{{GOLDEN_VALUE}} {{LIBRECHAT_USER_EMAIL}}', {
+      customUserVars: value,
+      startup: false,
+    }),
+    tokened: program('tokened', '{{LIBRECHAT_OPENID_ACCESS_TOKEN}}', { startup: false }),
+    turned: program('turned', '{{LIBRECHAT_BODY_CONVERSATIONID}}', { startup: false }),
+    split: program('split', '${GOLDEN_SPLIT}', { startup: false }),
+  };
+}
+
+/** MCP servers that a person signs in to. */
+const SIGNED_IN = new Set(['locked', 'renewed']);
+
+/** Agents of this runtime answer on another system. */
+export const PARTNER = 'partner';
+
 /** The whole server configuration. Written as JSON, which is also YAML. */
 export function createConfig(
-  urls: { provider: string; mcp: string },
+  urls: {
+    provider: string;
+    mcp: string;
+    partner?: string;
+    identity?: { issuer: string };
+    service?: { issuer: string };
+  },
   {
     approvalSeconds,
     audited,
@@ -50,21 +90,28 @@ export function createConfig(
     filtered,
     delegated,
     exhibits,
+    signIn,
     shown,
     counted,
     code,
     hook,
     stable,
     enforced,
+    stored,
+    granted,
+    rare,
+    programs,
   }: Setup,
+  runHost?: { url: string; webUrl: string; tokenFile: string; ticketGraceMs: number },
 ): Record<string, unknown> {
   const { host } = new URL(urls.mcp);
-  const server = (path: string, headers?: Record<string, string>) => ({
+  const server = (path: string, headers?: Record<string, string>, initTimeout?: number) => ({
     type: 'streamable-http',
     url: `${urls.mcp}/${path}`,
     startup: false,
-    ...(path !== 'locked' && { requiresOAuth: false }),
+    ...(!SIGNED_IN.has(path) && { requiresOAuth: false }),
     ...(headers && { headers }),
+    ...(initTimeout !== undefined && { initTimeout }),
   });
   return {
     version: '1.3.11',
@@ -82,12 +129,14 @@ export function createConfig(
         ],
       },
     }),
+    ...(urls.identity && { backgroundSignIn: { enabled: true, runs: ['apiKeys', 'automations'] } }),
     ...(audited && { audit: { toolDecisions: true } }),
     sessionHandoff: true,
     ...(exhibits && {
       exhibits: {
         enabled: true,
         origin: { url: 'http://artifacts.localhost' },
+        ...(signIn && { live: { enabled: true } }),
         /* Every run of a measurement saves more than a hundred, all for one person. */
         ...(shown && { maxPerUser: 1_000_000 }),
       },
@@ -114,23 +163,45 @@ export function createConfig(
     }),
     interface: {
       remoteAgents: { use: true, create: true },
-      schedules: { use: true, minIntervalMinutes: 1 },
+      schedules: {
+        use: true,
+        minIntervalMinutes: 1,
+        ...(granted && { mcpConsent: { enabled: true } }),
+      },
       multiConvo: true,
+      ...(granted && { agentEvents: { use: true, create: true } }),
+      ...(rare && { usageStats: true }),
     },
+    ...(stored && {
+      actions: {
+        allowedAddresses: [urls.provider, ...(urls.service ? [urls.service.issuer] : [])].map(
+          (url) => new URL(url).host,
+        ),
+      },
+    }),
     mcpSettings: { allowedDomains: [urls.mcp], allowedAddresses: [host] },
     mcpServers: {
+      ...(programs && createPrograms(programs)),
       plain: server('plain'),
-      /* Nothing answers here. */
-      gone: server('gone'),
-      bound: server('bound', {
-        'X-Golden-User': '{{LIBRECHAT_USER_ID}}',
-        'X-Golden-Agent': '{{LIBRECHAT_AGENT_ID}}',
-        'X-Golden-Conversation': '{{LIBRECHAT_BODY_CONVERSATIONID}}',
-        'X-Golden-Message': '{{LIBRECHAT_BODY_MESSAGEID}}',
-      }),
+      /* Nothing answers here; abort retry backoff quickly instead of waiting 6s per connect. */
+      gone: server('gone', undefined, 500),
+      /* Local mock answers in a few ms (or after a 300ms hold); fail fast when marked down. */
+      bound: server(
+        'bound',
+        {
+          'X-Golden-User': '{{LIBRECHAT_USER_ID}}',
+          'X-Golden-Agent': '{{LIBRECHAT_AGENT_ID}}',
+          'X-Golden-Conversation': '{{LIBRECHAT_BODY_CONVERSATIONID}}',
+          'X-Golden-Message': '{{LIBRECHAT_BODY_MESSAGEID}}',
+        },
+        1500,
+      ),
       parented: server('parented', {
         'X-Golden-Conversation': '{{LIBRECHAT_BODY_CONVERSATIONID}}',
         'X-Golden-Parent': '{{LIBRECHAT_BODY_PARENTMESSAGEID}}',
+      }),
+      ...(urls.identity && {
+        exchanged: { ...server('exchanged'), obo: { scopes: EXCHANGE_SCOPES } },
       }),
       locked: {
         ...server('locked'),
@@ -141,9 +212,27 @@ export function createConfig(
           client_id: 'golden',
         },
       },
+      ...(stored && {
+        valued: {
+          ...server('valued', { 'X-Golden-Value': '{{GOLDEN_VALUE}}' }),
+          customUserVars: { GOLDEN_VALUE: { title: 'Value', description: 'A saved value' } },
+        },
+        renewed: {
+          ...server('renewed'),
+          requiresOAuth: true,
+          oauth: {
+            authorization_url: `${urls.mcp}/authorize`,
+            token_url: `${urls.mcp}/grant`,
+            client_id: 'golden',
+          },
+        },
+      }),
     },
     endpoints: {
+      ...(stored && { allowedAddresses: [new URL(urls.provider).host] }),
       agents: {
+        ...(runHost && { host: runHost }),
+        ...(granted && { events: { enabled: true } }),
         capabilities: [
           'deferred_tools',
           'subagents',
@@ -158,20 +247,41 @@ export function createConfig(
           'skills',
           ...(filtered ? ['memory'] : []),
           ...(code ? ['execute_code'] : []),
+          ...(rare ? ['agent_builder'] : []),
         ],
+        ...(rare && {
+          builder: {
+            create: { fields: ['name', 'provider', 'model'] },
+            update: { fields: ['description'] },
+          },
+        }),
         fileSharing: { enabled: true },
+        ...(urls.partner && {
+          sdkRuntimes: {
+            [PARTNER]: {
+              label: 'Partner',
+              a2a: { card: urls.partner, allowedAddresses: [new URL(urls.partner).host] },
+              roles: ['ADMIN', 'USER'],
+            },
+          },
+        }),
         ...(stable && { promptCache: { stableContext: true } }),
         ...(approvalSeconds && { checkpointer: { ttl: approvalSeconds } }),
         remoteApi: {
           background: { enabled: true },
           a2a: { enabled: true },
           ...(delegated && { integrations: { mode: 'delegated' } }),
+          ...(urls.identity && {
+            auth: { oidc: { enabled: true, issuer: urls.identity.issuer, audience: AUDIENCE } },
+          }),
         },
+        sessionSend: true,
         /* With approvals on, the results of a batch are passed on together. */
         toolApproval: {
           enabled: !exhibits,
           mode: 'bypass',
           ask: ['mcp:plain:guarded'],
+          ...(rare && { agentModes: true, allow: ['create_agent', 'update_agent'] }),
           ...(hook && {
             hooks: [
               {
@@ -210,6 +320,18 @@ export function createConfig(
           modelDisplayLabel: THINKING,
           customParams: { includeReasoningHistory: true },
         },
+        ...(stored
+          ? [
+              {
+                name: OWN,
+                apiKey: 'user_provided',
+                baseURL: urls.provider,
+                models: { default: [MODELS.other], fetch: false },
+                titleConvo: false,
+                modelDisplayLabel: OWN,
+              },
+            ]
+          : []),
       ],
     },
   };

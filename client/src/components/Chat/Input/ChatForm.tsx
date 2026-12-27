@@ -32,6 +32,17 @@ import type { QueuedMessageContext } from '@librechat/chat';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
 import {
+  cn,
+  getModelSpec,
+  hasIncompleteFiles,
+  getComposerDraftId,
+  getPendingDraftId,
+  clearAllDrafts,
+  getFilesDraftCached,
+  isPastedTextFileMarked,
+  isTemporaryConversation,
+} from '~/utils';
+import {
   useTextarea,
   useAutoSave,
   useLocalize,
@@ -42,16 +53,6 @@ import {
   useFocusChatEffect,
   useCodeWorkspace,
 } from '~/hooks';
-import {
-  cn,
-  getModelSpec,
-  hasIncompleteFiles,
-  getComposerDraftId,
-  getPendingDraftId,
-  clearAllDrafts,
-  getFilesDraftCached,
-  isPastedTextFileMarked,
-} from '~/utils';
 import {
   useChatContext,
   useChatFormContext,
@@ -71,12 +72,14 @@ import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
+import useKeptPauseText from '~/hooks/Input/useKeptPauseText';
 import useProjectNotice from '~/hooks/Input/useProjectNotice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { handedComposerFilesFamily } from '~/store/handoff';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { DraftField, DraftHints } from './Composer/Draft';
+import UpdateComposer from '~/components/Update/Composer';
 import { sessionWorkspaceSlot } from '../Session/state';
 import { activePlayground } from '../Playground/state';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -335,7 +338,7 @@ const ChatForm = memo(function ChatForm({
    *  collapsed batch is neither, it hands the composer back to the thread. */
   const composerReserved = answerMode.composerAnswers || answerMode.composerLocked;
 
-  const { consumeDraft, preserveText, settleText } = useAutoSave({
+  const { consumeDraft, preserveText, settleText, isStored } = useAutoSave({
     index,
     files,
     setFiles,
@@ -348,6 +351,7 @@ const ChatForm = memo(function ChatForm({
     draftId: answerMode.draftId,
     hasField: !!endpoint,
   });
+  useKeptPauseText(conversationId, textAreaRef, index);
 
   const {
     isPreparing: isPreparingFromUrl,
@@ -823,6 +827,13 @@ const ChatForm = memo(function ChatForm({
       }
       popovers={
         <>
+          <UpdateComposer
+            conversationId={conversationId}
+            /** The page's address leads back to main chat; a temporary side chat is in no list. */
+            reachable={routed || !isTemporaryConversation(conversation)}
+            files={files}
+            isStored={isStored}
+          />
           {workspaceInSession &&
             slot?.id === conversationId &&
             (codeWorkspace.visible || !!conversation?.codeWorkspaces?.length) &&

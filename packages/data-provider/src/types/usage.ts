@@ -28,4 +28,36 @@ export type UsageComparison = UsagePeriod & {
   order?: 'asc' | 'desc';
 };
 export type UsagePage = { items: UsageRow[]; page: number; hasMore: boolean };
+/** Why a tool call gave no result. `exit` stands apart: a command often ends that way on purpose. */
+export const toolCauses = ['failed', 'timeout', 'empty', 'unstarted', 'exit'] as const;
+export type ToolCause = (typeof toolCauses)[number];
+/** Stands for every tool name the agent does not have. No real tool can have this name. */
+export const UNKNOWN_TOOL = '?';
+
+export type ToolResults = Record<ToolCause, number> &
+  Pick<UsageTotals, 'uses' | 'users'> & { name: string };
+export type ToolResultsParams = UsagePeriod & { page?: number; order?: 'count' | 'share' };
+export type ToolResultsPage = {
+  items: ToolResults[];
+  page: number;
+  hasMore: boolean;
+  partial: boolean;
+};
 export type UsageSection = ItemUsage & { kind: UsageKind; items: UsageRow[] };
+
+/** A check of whether a tool call's result delivers what its label says. Never holds text of either. */
+export interface ToolRating {
+  verdict: 'yes' | 'partly' | 'no';
+  /** The chance that the result delivers in full, from 0 to 1. Absent when the check gives none. */
+  probability?: number;
+  reason?: 'cut_off' | 'nothing_relevant' | 'only_part' | 'wrong_target' | 'other';
+  /** The reader said that the result is fine. The verdict of the check stays as it was. */
+  accepted?: boolean;
+}
+
+/** Payload of `StepEvents.ON_TOOL_RATING`. It follows the close of the step, so nothing waits for it. */
+export interface ToolRatingEvent {
+  /** The run step of the call. */
+  id: string;
+  rating: ToolRating;
+}

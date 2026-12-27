@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   Constants,
+  DEFAULT_RUN_GRANT_LIFETIME_HOURS,
   Tools,
   canonicalizeCodeWorkspaceSelections,
   grantLifetime,
+  MAX_RUN_GRANT_ITEMS,
+  MAX_RUN_GRANT_AGENTS,
   codeWorkspaceDefaultsSchema,
   runGrantTargetSchema,
   splitMCPToolKey,
@@ -23,10 +26,12 @@ import type {
   RenewRunGrant,
   ConfirmRunGrant,
 } from 'librechat-data-provider';
-import type { RunGrantSnapshot, RunGrantStorage } from '@librechat/data-schemas';
+import type { RunGrantExtension, RunGrantSnapshot, RunGrantStorage } from '@librechat/data-schemas';
 import type { RunGrantAuthority, RunGrantFailureReason } from './contract';
 import { getRunGrantPolicyRevision } from './policy';
 import { failureFixtures } from './failures';
+
+const HOUR_MS = 3_600_000;
 
 export interface RunGrantLimits {
   enabled: boolean;
@@ -88,8 +93,15 @@ export interface RunGrantServiceDeps<Identity extends RunGrantIdentity = Schedul
   resolveServers?: RunGrantServersResolver<Identity>;
   /** Whether a run of this subject can pause for the owner's approval here. Absent, it cannot. */
   canPause?: (identity: Identity) => Promise<boolean>;
+  /** Moves a grant's end on when its owner signs in (`refresh`). Absent, it runs out. */
+  signIn?: {
+    renews: (identity: Identity) => Promise<boolean>;
+    extend: RunGrantExtension<Identity>['extendRunGrant'];
+  };
   /** Whether saving a stored subject renews its grant (`extend`), so a view says what it would. */
   extends?: boolean;
+  /** A grant of this subject names its tools: none is offered, made or renewed for the whole agent. */
+  listed?: boolean;
   now?: () => number;
 }
 
@@ -100,7 +112,9 @@ export class RunGrantError extends Error {
       | 'consent_forbidden'
       | 'consent_not_found'
       | 'consent_changed'
-      | 'consent_invalid',
+      | 'consent_invalid'
+      /** More tools for one agent, or more agents, than a grant can list. */
+      | 'consent_limit',
   ) {
     super(code);
     this.name = 'RunGrantError';
@@ -299,16 +313,14 @@ function toolNames(selections: readonly RunGrantToolSelection[]): string[] {
 
 /**
  * Of the agents' tools that are not MCP tools, the ones the owner allows, per agent that has
- * them. Each must be on offer. A confirmation that does not say keeps what the stored grant
- * allows, for the tools still on offer.
+ * them. Each must be on offer.
  */
 function selectTools(
   offered: readonly RunGrantToolSelection[],
-  chosen: readonly string[] | undefined,
-  stored: readonly RunGrantToolSelection[] = [],
+  chosen: readonly string[],
 ): RunGrantToolSelection[] {
   const onOffer = new Set(toolNames(offered));
-  const names = new Set(chosen ?? toolNames(stored).filter((tool) => onOffer.has(tool)));
+  const names = new Set(chosen);
   if ([...names].some((tool) => !onOffer.has(tool))) throw new RunGrantError('consent_invalid');
   return offered
     .map(({ agentId, tools }) => ({ agentId, tools: tools.filter((tool) => names.has(tool)) }))
@@ -331,10 +343,27 @@ function heldTools(
     .filter((selection) => selection.tools.length > 0);
 }
 
+/**
+ * The tools on offer that every agent with them is allowed already. One the owner allowed an
+ * agent, and another has since taken up, is not among them: choosing it by name would allow
+ * it for both.
+ */
+function keptTools(
+  offered: readonly RunGrantToolSelection[],
+  held: readonly RunGrantToolSelection[],
+): string[] {
+  const allowed = new Map(held.map(({ agentId, tools }) => [agentId, new Set(tools)]));
+  const missing = new Set(
+    offered.flatMap(({ agentId, tools }) =>
+      tools.filter((tool) => allowed.get(agentId)?.has(tool) !== true),
+    ),
+  );
+  return toolNames(offered).filter((tool) => !missing.has(tool));
+}
+
 /** What a renewal carries on, and for how long. */
 interface Held {
   others: readonly RunGrantToolSelection[];
-  everything: boolean;
   lifetimeHours: number;
 }
 
@@ -343,7 +372,8 @@ interface Held {
  * there is none, it was revoked, or nothing it allows is on offer. So is one that holds a
  * consent for a declared server: its tools may have changed, and which of them ask first is
  * the owner's to see and choose. It only ever narrows, and it lasts as long as the owner
- * chose, within the maximum there is now.
+ * chose, within the maximum there is now. One made for the whole agent narrows to the tools
+ * the agents have now, by name: what they take up later is not in it.
  */
 function heldGrant<Identity extends RunGrantIdentity>(input: {
   snapshot: RunGrantSnapshot<Identity>;
@@ -356,15 +386,30 @@ function heldGrant<Identity extends RunGrantIdentity>(input: {
   const { revoked, expiresAtMs } = grantLifetime(enrollment);
   const workspaces = enrollment.version === 2 ? enrollment.workspaceDigest : undefined;
   if (revoked || workspaces !== input.scope) return null;
-  const everything = enrollment.everything === true;
-  const others = everything ? [] : heldTools(input.others, enrollment.tools ?? []);
-  if (!everything && others.length === 0) return null;
+  const others =
+    enrollment.everything === true ? input.others : heldTools(input.others, enrollment.tools ?? []);
+  if (others.length === 0) return null;
   const hours = Math.floor((expiresAtMs - (enrollment.grantedAtMs ?? expiresAtMs)) / 3_600_000);
   return {
     others,
-    everything,
     lifetimeHours: Math.max(1, Math.min(input.maxLifetimeHours, hours)),
   };
+}
+
+/**
+ * How short a grant can be and still be renewed at sign-in. The dialogs start at the longest
+ * there is, so a shorter one was typed by an owner who meant it to end.
+ */
+const renewalFloorHours = (maxLifetimeHours: number): number =>
+  Math.min(maxLifetimeHours, DEFAULT_RUN_GRANT_LIFETIME_HOURS);
+
+/** How long a grant was made for. */
+export function grantLength(grant: RunGrant<RunGrantIdentity>): number {
+  const grantedAtMs =
+    grant.absoluteExpiresAtMs != null
+      ? (grant.grantedAtMs ?? grant.absoluteExpiresAtMs)
+      : Math.max(...grant.consents.map((consent) => consent.grantedAtMs));
+  return grantLifetime(grant).expiresAtMs - grantedAtMs;
 }
 
 /** Allowed tools the grant asks the owner about before each use, by server. */
@@ -424,6 +469,8 @@ function offerDigest(
   changed: Record<string, string[]>,
   tools: readonly RunGrantToolSelection[],
   workspaces?: string,
+  /** The grant names its tools, so an offer read as one of the whole agent is not this one. */
+  listed = false,
 ): string {
   return createHash('sha256')
     .update(
@@ -436,6 +483,7 @@ function offerDigest(
         // Likewise for an offer with no other tools to choose from.
         ...(tools.length > 0 && { tools }),
         ...(workspaces !== undefined && { workspaces }),
+        ...(listed && { listed }),
       }),
     )
     .digest('hex');
@@ -516,6 +564,22 @@ export interface RunGrantService<Identity extends RunGrantIdentity = ScheduledMC
     options?: { signal?: AbortSignal },
   ) => Promise<RunGrantView>;
   revoke: (identity: Identity, revision: string) => Promise<void>;
+  /**
+   * Starts the stored grant's lifetime again, for an owner who has just signed in. Only a grant
+   * that would be in force had its time not run out is renewed, for as long as it was made for
+   * and at most what there is now; what it allows does not change. `null` where it is left
+   * alone; `renewed` is false where it already ends as late.
+   */
+  refresh: (
+    identity: Identity,
+    options?: { signal?: AbortSignal },
+  ) => Promise<{
+    revision: string;
+    /** When it ended before. */
+    endedAtMs: number;
+    expiresAtMs: number;
+    renewed: boolean;
+  } | null>;
   /** Whether this schedule has no grant and its MCP tools are refused until it gets one. */
   requiresGrant: (identity: Identity) => Promise<boolean>;
   authority: RunGrantAuthority<Identity>;
@@ -537,9 +601,10 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
 
   /**
    * A grant that covers the agents' other tools covers the whole run, so it can be made for
-   * the whole agent. One that limits MCP tools only lists them.
+   * the whole agent, unless its subject has it name them. One that limits MCP tools only
+   * lists them.
    */
-  const standing = deps.resolveTools != null;
+  const standing = deps.resolveTools != null && deps.listed !== true;
 
   /**
    * What each view offered beyond the MCP targets it lists, for the confirmation of it: the
@@ -552,17 +617,24 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
     {
       others: readonly RunGrantToolSelection[];
       servers: readonly RunGrantTarget[];
+      enrollment?: RunGrant<Identity> | null;
       used?: readonly string[];
     }
   >();
 
-  async function view(identity: Identity, options: GrantOfferOptions = {}): Promise<RunGrantView> {
+  /** `timeless` judges the grant as if its time had not run out. */
+  async function assess(
+    identity: Identity,
+    options: GrantOfferOptions,
+    timeless: boolean,
+  ): Promise<RunGrantView> {
     options.signal?.throwIfAborted();
-    const [snapshot, limits, allowed, approval] = await Promise.all([
+    const [snapshot, limits, allowed, approval, renews] = await Promise.all([
       deps.storage.readRunGrant(identity),
       deps.getLimits(identity),
       deps.canUse(identity, options),
       deps.canPause?.(identity) ?? false,
+      deps.signIn?.renews(identity) ?? false,
     ]);
     if (!snapshot) throw new RunGrantError('consent_not_found');
     if (snapshot.agentId !== identity.agentId) throw new RunGrantError('consent_changed');
@@ -576,7 +648,7 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
     let state: RunGrantView['state'] = 'active';
     if (!enrollment) state = 'missing';
     else if (lifetime!.revoked) state = 'revoked';
-    else if (expiresAtMs! <= now()) state = 'expired';
+    else if (!timeless && expiresAtMs! <= now()) state = 'expired';
     else if (
       enrollment.scheduleRevision !== snapshot.configRevision ||
       (enrollment.version === 2 ? enrollment.workspaceDigest : undefined) !== scope ||
@@ -649,7 +721,9 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
       }
       // Nothing the owner could allow: no MCP tool on a declared server, no other tool, and
       // not a grant that can be made for the whole agent whatever it has.
-      if (resolved.length === 0 && offeredOther.length === 0 && !standing)
+      // A server in use that cannot be offered is something to look into, not nothing.
+      const bare = resolved.length === 0 && offeredOther.length === 0;
+      if (bare && !standing && (deps.listed !== true || (!enrollment && used.length === 0)))
         return {
           state: enrollment ? 'changed' : 'unsupported',
           revision: enrollment?.revision ?? null,
@@ -673,11 +747,13 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
         changedByServer,
         offeredOther,
         scope,
+        deps.listed,
       );
       offer = {
         digest,
         ...(scope !== undefined && { workspaceDigest: scope }),
         maxLifetimeHours: limits.maxLifetimeHours,
+        ...(renews && { renewsFromHours: renewalFloorHours(limits.maxLifetimeHours) }),
         ...(standing && { everything: true as const }),
       };
       // A whole-agent grant holds consents for servers that are not listed to tick, so its
@@ -719,10 +795,18 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
             maxLifetimeHours: limits.maxLifetimeHours,
           })
         : null;
+    const renewable =
+      state === 'active' &&
+      offer?.renewsFromHours != null &&
+      enrollment != null &&
+      // Made before its subject had to name its tools: it runs out, for its owner to name them.
+      !(deps.listed === true && enrollment.everything === true) &&
+      grantLength(enrollment) >= offer.renewsFromHours * HOUR_MS;
     const result: RunGrantView = {
       state,
       revision: enrollment?.revision ?? null,
       expiresAtMs,
+      ...(renewable && { renewsOnSignIn: true as const }),
       targets,
       allowed: allowedByServer,
       changed: changedByServer,
@@ -730,6 +814,9 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
       tools: {
         offered: toolNames(offeredOther),
         allowed: allowedOther,
+        ...(deps.listed === true && {
+          kept: keptTools(offeredOther, heldTools(offeredOther, enrollment?.tools ?? [])),
+        }),
         ...(used.length > 0 && { servers: [...used] }),
       },
       everything: whole,
@@ -740,15 +827,17 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
       ...(held && {
         renewal: {
           lifetimeHours: held.lifetimeHours,
-          everything: held.everything,
           tools: toolNames(held.others),
         },
       }),
       ...(selections !== undefined && { codeWorkspaces: selections }),
     };
-    offers.set(result, { others: offeredOther, servers: listed, used });
+    offers.set(result, { others: offeredOther, servers: listed, used, enrollment });
     return result;
   }
+
+  const view = (identity: Identity, options: GrantOfferOptions = {}): Promise<RunGrantView> =>
+    assess(identity, options, false);
 
   /** A grant for what the owner chose, from now for the lifetime they chose. */
   function build(input: {
@@ -763,6 +852,11 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
     everything?: boolean;
     workspaceDigest?: string;
   }): RunGrant<Identity> {
+    if (
+      input.others.length > MAX_RUN_GRANT_AGENTS ||
+      input.others.some(({ tools }) => tools.length > MAX_RUN_GRANT_ITEMS)
+    )
+      throw new RunGrantError('consent_limit');
     const grantedAtMs = now();
     const absoluteExpiresAtMs = grantedAtMs + input.lifetimeHours * 3_600_000;
     const revision = randomUUID();
@@ -809,10 +903,11 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
    */
   async function draft(identity: Identity, options: GrantOfferOptions = {}): Promise<RunGrantView> {
     options.signal?.throwIfAborted();
-    const [limits, allowed, approval] = await Promise.all([
+    const [limits, allowed, approval, renews] = await Promise.all([
       deps.getLimits(identity),
       deps.canUse(identity, options),
       deps.canPause?.(identity) ?? false,
+      deps.signIn?.renews(identity) ?? false,
     ]);
     if (!allowed) throw new RunGrantError('consent_forbidden');
     const none: RunGrantView = {
@@ -856,9 +951,10 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
         ...(used.length > 0 && { servers: [...used] }),
       },
       offer: {
-        digest: offerDigest(subject, 0, targets, {}, others, scope),
+        digest: offerDigest(subject, 0, targets, {}, others, scope, deps.listed),
         ...(scope !== undefined && { workspaceDigest: scope }),
         maxLifetimeHours: limits.maxLifetimeHours,
+        ...(renews && { renewsFromHours: renewalFloorHours(limits.maxLifetimeHours) }),
         ...(standing && { everything: true as const }),
       },
     };
@@ -948,6 +1044,7 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
       changedTools(snapshot.enrollment?.consents ?? []),
       offered,
       scope,
+      deps.listed,
     );
     if (digest !== input.offerDigest) throw new RunGrantError('consent_changed');
     return { current, offer: current.offer, snapshot, offered, servers, used, scope };
@@ -969,7 +1066,12 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
     const everything = input.everything === true;
     if (everything && offer.everything !== true) throw new RunGrantError('consent_invalid');
     const chosen = everything ? servers : selectAllowed(current.targets, input.allow);
-    const others = everything ? [] : selectTools(offered, input.tools, snapshot.enrollment?.tools);
+    let others: RunGrantToolSelection[] = [];
+    if (!everything)
+      // A choice that does not say keeps what each agent is allowed, for the tools still on offer.
+      others = input.tools
+        ? selectTools(offered, input.tools)
+        : heldTools(offered, snapshot.enrollment?.tools ?? []);
     // A grant allows something: the whole agent, an MCP tool, or one of the other tools.
     if (!everything && chosen.length === 0 && others.length === 0)
       throw new RunGrantError('consent_invalid');
@@ -1063,10 +1165,35 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
       chosen: [],
       others: held.others,
       asking: {},
-      everything: held.everything,
     });
     return { enrollment, basis };
   }
+
+  const refresh: RunGrantService<Identity>['refresh'] = async (identity, options = {}) => {
+    if (!deps.signIn) return null;
+    const found = await assess(identity, options, true);
+    const enrollment = offers.get(found)?.enrollment;
+    if (!found.renewsOnSignIn || !found.offer || !enrollment) return null;
+    const grantedAtMs = now();
+    const { revision } = enrollment;
+    const stored = grantLifetime(enrollment).expiresAtMs;
+    const length = Math.min(grantLength(enrollment), found.offer.maxLifetimeHours * HOUR_MS);
+    const absoluteExpiresAtMs = grantedAtMs + length;
+    // Someone who signs in twice in a row has little to gain from a second write. A short grant
+    // counts less as little, or it could never renew before it ends.
+    if (absoluteExpiresAtMs - stored < Math.min(HOUR_MS, length / 24))
+      return { revision, endedAtMs: stored, expiresAtMs: stored, renewed: false };
+    options.signal?.throwIfAborted();
+    const renewed = await deps.signIn.extend({
+      identity,
+      basis: enrollment,
+      grantedAtMs,
+      absoluteExpiresAtMs,
+    });
+    return renewed
+      ? { revision, endedAtMs: stored, expiresAtMs: absoluteExpiresAtMs, renewed }
+      : null;
+  };
 
   async function revoke(identity: Identity, revision: string): Promise<void> {
     // Revocation remains available after access, resource configuration or agent changes.
@@ -1324,6 +1451,7 @@ export function createRunGrantService<Identity extends RunGrantIdentity = Schedu
     renew,
     extend,
     confirm,
+    refresh,
     revoke,
     requiresGrant: requiresGrantFor,
     authority,
