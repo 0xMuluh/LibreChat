@@ -208,6 +208,8 @@ describe('note routes: code reviews', () => {
       .patch(`${shown(conversationId)}/comments/${comment._id}`)
       .send({ mark: 'wrong' })
       .expect(423);
+    expect(await models.NoteReviewComment.countDocuments()).toBe(2);
+    expect((await models.NoteReviewComment.findById(comment._id)).mark).toBe('right');
   });
 
   it.each([conversationId, 'share-1'])(
@@ -242,6 +244,7 @@ describe('note routes: code reviews', () => {
       .post(`${shown('convo-theirs')}/comments`)
       .send(mine)
       .expect(404);
+    expect(await models.NoteReviewComment.countDocuments()).toBe(2);
   });
 
   it('shows a share only the reviews it refers to, without marks and removed comments', async () => {
