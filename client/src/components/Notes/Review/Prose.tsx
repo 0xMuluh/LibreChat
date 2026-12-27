@@ -20,6 +20,23 @@ export function SafeLink({ href, children }: { href?: string | null; children?: 
   );
 }
 
+/** The title of a comment: plain text, with the parts between backticks as code. */
+export function Title({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/`([^`]+)`/).map((part, index) =>
+        index % 2 ? (
+          <code key={index} className="bg-surface-tertiary rounded px-1 font-mono text-xs">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 const ELEMENTS = ['p', 'em', 'strong', 'code', 'pre', 'ul', 'ol', 'li', 'a'];
 
 /** What a comment says: simple markdown without HTML, images or headings. */
