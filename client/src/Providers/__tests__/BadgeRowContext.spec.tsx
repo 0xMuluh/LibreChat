@@ -337,4 +337,16 @@ describe('Skills in a note on a model without a spec', () => {
     const reopened = renderProvider('note-off');
     expect(reopened.getValue()?.skills.isToolEnabled).toBe(false);
   });
+
+  it('are still off there a week later', () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const first = renderProvider('note-off');
+    act(() => first.getValue()?.skills.setToggleState(false));
+    first.unmount();
+
+    clock.mockReturnValue(1000 + 7 * 24 * 60 * 60 * 1000);
+    const reopened = renderProvider('note-off');
+    expect(reopened.getValue()?.skills.isToolEnabled).toBe(false);
+    clock.mockRestore();
+  });
 });
