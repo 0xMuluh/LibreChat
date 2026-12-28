@@ -836,6 +836,25 @@ describe("findOrCreateCell: a cell belongs to its message's note", () => {
     expect(getMessageConversation).not.toHaveBeenCalled();
   });
 
+  it("finds the agent's cell of a stopped answer, also beside an empty cell made before", async () => {
+    const empty = await create('note-a', 'msg-a');
+    const ran = await guarded.createCell({
+      conversationId: 'note-a',
+      userId: 'alice',
+      blockKey: 'tool-call_1',
+      content: 'x',
+    });
+    expect((await create('note-a', 'msg-streaming')).id).toBe(ran.id);
+
+    await models.NoteCell.updateOne(
+      { _id: ran.id },
+      { latestExecutionId: new mongoose.Types.ObjectId() },
+    );
+    expect(empty.id).not.toBe(ran.id);
+    expect((await create('note-a', 'msg-a')).id).toBe(ran.id);
+    expect(await models.NoteCell.countDocuments({})).toBe(2);
+  });
+
   it('creates a missing cell only when canCreate agrees, and finds one without asking', async () => {
     const refuse = jest.fn(async () => false);
 
