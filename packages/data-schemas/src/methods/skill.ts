@@ -940,7 +940,7 @@ function extractFlagFromBody(
     return { status: 'absent' };
   }
   const trimmed = body.trim();
-  if (!trimmed.startsWith('---')) {
+  if (!/^---(?:[ \t]+#[^\r\n]*)?[ \t]*\r?\n/.test(trimmed)) {
     return { status: 'absent' };
   }
   const after = trimmed.slice(3);
@@ -1523,6 +1523,13 @@ export function createSkillMethods(
 
     const baseFilter = buildSkillFilter(params);
     const cursor = decodeCursor(params.cursor);
+    if (
+      !params.manageTenantId &&
+      Array.isArray(params.accessibleIds) &&
+      params.accessibleIds.length === 0
+    ) {
+      return { skills: [], has_more: false, after: null };
+    }
 
     let filter: QueryFilter<ISkillDocument> = baseFilter;
     if (cursor) {

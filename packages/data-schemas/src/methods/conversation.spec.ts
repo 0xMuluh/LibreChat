@@ -408,22 +408,22 @@ describe('Conversation Operations', () => {
     });
 
     it('returns the durable conversation when the optional reply stamp fails', async () => {
-      const read = Conversation.collection.findOne.bind(Conversation.collection);
-      const find = jest
-        .spyOn(Conversation.collection, 'findOne')
-        .mockImplementation((filter, options) => {
+      const write = Conversation.collection.findOneAndUpdate.bind(Conversation.collection);
+      const stamp = jest
+        .spyOn(Conversation.collection, 'findOneAndUpdate')
+        .mockImplementation((filter, update, options?: FindOneAndUpdateOptions) => {
           if (options?.projection?.lastResponseAt === 1)
-            throw new Error('reply stamp read unavailable');
-          return read(filter, options);
+            throw new Error('reply stamp write unavailable');
+          return write(filter, update, options ?? {});
         });
       let result;
       try {
         result = await saveConvo(mockCtx, mockConversationData, {
           stampReply: true,
-          replyMessageId: 'reply-failed-read',
+          replyMessageId: 'reply-failed-write',
         });
       } finally {
-        find.mockRestore();
+        stamp.mockRestore();
       }
 
       expect(result).toMatchObject({
@@ -436,6 +436,39 @@ describe('Conversation Operations', () => {
       expect(saved?.title).toBe(mockConversationData.title);
       expect(saved?.lastResponseAt).toBeUndefined();
     });
+
+    it.each(['updatedAt', 'lastResponseAt'])(
+      'retries against a newer %s written between the save and reply stamp',
+      async (field) => {
+        const { conversationId } = mockConversationData;
+        const newer = new Date(Date.now() + 60_000);
+        const write = Conversation.collection.findOneAndUpdate.bind(Conversation.collection);
+        jest
+          .spyOn(Conversation.collection, 'findOneAndUpdate')
+          .mockImplementationOnce(async (filter, update, options?: FindOneAndUpdateOptions) => {
+            const saved = await write(filter, update, options ?? {});
+            await Conversation.collection.updateOne(
+              { conversationId },
+              { $set: { [field]: newer } },
+            );
+            return saved;
+          });
+
+        const result = await saveConvo(mockCtx, mockConversationData, {
+          stampReply: true,
+          replyMessageId: 'reply-after-race',
+          omitMessages: true,
+        });
+
+        expect(result?.lastResponseAt?.getTime()).toBeGreaterThan(newer.getTime());
+        expect(result?.messages).toBeUndefined();
+        expect(await Conversation.findOne({ conversationId }).lean()).toMatchObject({
+          lastResponseAt: result?.lastResponseAt,
+          updatedAt: result?.lastResponseAt,
+          lastResponseMessageId: 'reply-after-race',
+        });
+      },
+    );
 
     it('advances past a future stamp when a save host clock is behind', async () => {
       await saveConvo(
@@ -5281,19 +5314,12 @@ describe('Conversation Operations', () => {
           chatProjectId: project._id!.toString(),
         })),
       );
-      const countDocumentsSpy = jest
-        .spyOn(Conversation, 'countDocuments')
-        .mockRejectedValueOnce(new Error('transient project refresh failure'));
+      jest.spyOn(Conversation, 'aggregate').mockImplementationOnce(() => {
+        throw new Error('transient project refresh failure');
+      });
 
-      try {
-        const result = await archiveAllConvos('user123');
-        expect(result.archivedCount).toBe(projects.length);
-        /** Ten in the first batch and one in the second, then a replay of the one that
-         * failed: nothing else in the run is still competing with it by then. */
-        expect(countDocumentsSpy).toHaveBeenCalledTimes(projects.length + 1);
-      } finally {
-        countDocumentsSpy.mockRestore();
-      }
+      const result = await archiveAllConvos('user123');
+      expect(result.archivedCount).toBe(projects.length);
 
       const refreshed = await ChatProject.find({ user: 'user123' }).lean<IChatProject[]>();
       expect(refreshed).toHaveLength(projects.length);

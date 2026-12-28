@@ -2411,10 +2411,12 @@ export const DEFAULT_REDIS_GENERATION_LEASE: Readonly<{
   ttlMs: number;
   graceMs: number;
   recoverAfterMs: number;
+  startWithinMs: number;
 }> = {
   ttlMs: 10_000,
   graceMs: 2_000,
   recoverAfterMs: 30_000,
+  startWithinMs: 120_000,
 };
 export const DEFAULT_CACHE_CLEAR_TIMEOUT_MS = 1000;
 
@@ -2788,6 +2790,21 @@ export const a2aRuntimeSchema = z
   });
 export type A2ARuntimeOptions = z.infer<typeof a2aRuntimeSchema>;
 
+/** When tool calls that missed for the same reason are worth a hint in Insights. */
+export const insightsFixesSchema = z.object({
+  /** How sure a rating (`endpoints.agents.toolRating`) must be that a call missed before it counts,
+   *  from 0.5 to 1. Applies to calls from now on: earlier ones were counted as they came. */
+  minDoubt: z.number().min(0.5).max(1).default(0.7),
+  /** Calls that must miss for the same reason. */
+  minCalls: z.number().int().min(1).default(5),
+  /** Days on which they must happen, so that one run in a loop is no hint. */
+  minDays: z.number().int().min(1).max(90).default(2),
+  /** The share of checked results that must be in doubt, from 0 to 1. Some doubts are wrong, so a
+   *  busy tool collects a few that mean nothing. */
+  minDoubtShare: z.number().min(0).max(1).default(0.02),
+});
+export type TInsightsFixes = z.infer<typeof insightsFixesSchema>;
+
 /** Who rates whether a tool call's result delivers what the call was for. */
 export const toolRatingSchema = z.object({
   /** Sends the input and output of tool calls to the service below. */
@@ -3036,6 +3053,13 @@ export const agentsEndpointSchema = baseEndpointSchema
               .min(5_000)
               .max(600_000)
               .default(DEFAULT_REDIS_GENERATION_LEASE.recoverAfterMs),
+            /** How long a run may exist before its first lease. After that its server counts as gone. At least one look for such runs (15 s) and the time a server has to end one (60 s). */
+            startWithinMs: z
+              .number()
+              .int()
+              .min(75_000)
+              .max(1_200_000)
+              .default(DEFAULT_REDIS_GENERATION_LEASE.startWithinMs),
           }),
         ])
         .default(DEFAULT_REDIS_GENERATION_LEASE),
@@ -5211,6 +5235,7 @@ export const interfaceSchema = z
           enabled: z.boolean().optional(),
           /** Rows in each ranking: models, agents, top and quiet people. */
           limit: z.number().int().min(1).max(50).optional(),
+          fixes: insightsFixesSchema.partial().optional(),
         }),
       ])
       .optional(),
@@ -7687,6 +7712,9 @@ export const configSchema = z.object({
             .min(1)
             .max(8)
             .default([5 * 60_000, 10 * 60_000, 20 * 60_000, 30 * 60_000]),
+          /** How long one server may take to list its tools: for a chat whose catalog is cold, and
+           * for the tools the owner of an event trigger is shown to allow. Also how long a run of
+           * such a trigger may wait to learn which servers there are. */
           discoveryTimeoutMs: z
             .number()
             .int()

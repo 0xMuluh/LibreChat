@@ -282,6 +282,7 @@ import { createStepBudgetHook } from '~/agents/stepBudget';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { isEnabled, isUserProvided } from '~/utils/common';
 import { canSkillLearningPause } from '~/skills/learning';
+import { getTeamConfigId } from '~/agents/lazySubagents';
 import { createRunPolicy } from '~/agents/authority/run';
 import { limitToolSurfaceForModel } from '~/tools/clamp';
 import { isSubscribeTool } from '~/agents/events/names';
@@ -706,6 +707,8 @@ type RunAgent = Omit<Agent, 'tools'> & {
    * may use the active request's authorization and tool-loading context.
    */
   lazySubagentConfigs?: LazySubagentAgent[];
+  /** The saved agent this was set up from, which a paused team is compared with. */
+  source?: Agent;
   /** All-or-nothing saved-agent teams resolved by initialize.js. */
   subagentGraphConfigs?: Array<{
     definition: AgentSubagentGraph;
@@ -3733,6 +3736,7 @@ function buildSubagentConfigs(
     configs.push({
       kind: 'graph',
       type: definition.type,
+      configId: getTeamConfigId(definition, memberConfigs),
       name: definition.name,
       description: definition.description,
       /**

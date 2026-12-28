@@ -10,6 +10,7 @@ const {
   CONVERSATION_SORT_FIELDS,
   openCheckpointDeletion,
   openChatFiles,
+  deleteAllOwnerConversations,
   waitForGenerationPersistence,
   createArchiveAllHandler,
   createArchiveHandler,
@@ -575,6 +576,27 @@ async function deleteDeletedNotes(userId, conversationIds) {
   }
 }
 
+/** Deletes every conversation of the owner, then what their notes keep. Notes found while the
+ * fence was restored are not in the result, so the ids are taken where the fence reports them. */
+async function deleteAllNotesOfOwner(userId, tenantId, checkpointer, files) {
+  let noteIds = [];
+  return deleteAllOwnerConversations(userId, {
+    withFence: async (deletion, recover) => {
+      const fenced = await withAgentOwnerDeletionFence(userId, tenantId, deletion, recover);
+      noteIds = [...(fenced.result.conversationIds ?? []), ...fenced.recoveryConversationIds];
+      return fenced;
+    },
+    deletePersistence: () =>
+      deleteOwnerConversationPersistence(userId, {}, tenantId, checkpointer, files),
+    deleteToolCalls: db.deleteToolCalls,
+    deleteAllSharedLinks: deleteAllSharedLinksWithCleanup,
+    settleFiles: async (result) => {
+      await deleteDeletedNotes(userId, noteIds);
+      return files.settle(result);
+    },
+  });
+}
+
 router.delete('/', configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source } = req.body?.arg ?? {};
@@ -640,21 +662,11 @@ router.delete('/', configMiddleware, async (req, res) => {
         .cancel({ userId: req.user.id, tenantId, conversationId: filter.conversationId })
         .catch((error) => logger.warn('[DELETE /convos] Failed to cancel pending title', error));
     } else {
-      /** An empty filter deletes every conversation this owner has, so it runs behind
-       * the same admission fence as `DELETE /all` rather than a bare drain. */
-      const fencedDeletion = await withAgentOwnerDeletionFence(
-        req.user.id,
-        tenantId,
-        () =>
-          deleteOwnerConversationPersistence(req.user.id, filter, tenantId, checkpointer, files),
-        () =>
-          deleteOwnerConversationPersistence(req.user.id, filter, tenantId, checkpointer, files),
-      );
-      await deleteDeletedNotes(req.user.id, [
-        ...(fencedDeletion.result.conversationIds ?? []),
-        ...fencedDeletion.recoveryConversationIds,
-      ]);
-      return res.status(201).json(await files.settle(fencedDeletion.result));
+      /** An empty filter deletes every conversation this owner has, so it runs the
+       * same fenced owner-wide deletion and cleanup as `DELETE /all`. */
+      return res
+        .status(201)
+        .json(await deleteAllNotesOfOwner(req.user.id, tenantId, checkpointer, files));
     }
     let deletedConversationIds = [
       ...new Set([
@@ -731,23 +743,7 @@ router.delete('/all', configMiddleware, async (req, res) => {
         : undefined;
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
     const files = openChatFiles(req, db);
-    /** Fences new child admission for this owner, drains the live ones, and deletes
-     * inside that fence: a child admitted on another replica mid-deletion would
-     * otherwise keep running against conversations that no longer exist. */
-    const fencedDeletion = await withAgentOwnerDeletionFence(
-      req.user.id,
-      tenantId,
-      () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer, files),
-      () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer, files),
-    );
-    const dbResponse = fencedDeletion.result;
-    await db.deleteToolCalls(req.user.id);
-    await deleteAllSharedLinksWithCleanup(req.user.id);
-    await deleteDeletedNotes(req.user.id, [
-      ...(dbResponse.conversationIds ?? []),
-      ...fencedDeletion.recoveryConversationIds,
-    ]);
-    res.status(201).json(await files.settle(dbResponse));
+    res.status(201).json(await deleteAllNotesOfOwner(req.user.id, tenantId, checkpointer, files));
   } catch (error) {
     logger.error('Error clearing conversations', error);
     res.status(500).send('Error clearing conversations');

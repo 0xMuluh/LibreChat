@@ -14,7 +14,13 @@ import { fileLines } from './reviewGithub';
 import { toId } from './serialization';
 import { NoteError } from './errors';
 
-const TYPES: readonly unknown[] = ['fix', 'mia', 'check', 'gap'] satisfies ReviewCommentType[];
+const TYPES: readonly unknown[] = [
+  'fix',
+  'mia',
+  'bioc',
+  'check',
+  'gap',
+] satisfies ReviewCommentType[];
 const MARKS: readonly unknown[] = ['right', 'wrong', 'not_worth_saying'] satisfies ReviewMark[];
 
 const TITLE_CHARS = 200;
@@ -186,7 +192,7 @@ export function checkReviewComment(
   };
 
   if (!path) {
-    if (type === 'fix' || type === 'mia') {
+    if (type === 'fix' || type === 'mia' || type === 'bioc') {
       throw refuse(`A comment of type ${type} needs a path, its first and last line and a quote.`);
     }
     if (fromLine != null || toLine != null || replacement) {
@@ -208,7 +214,7 @@ export function checkReviewComment(
     );
   }
   const quote = quoted ? readText(input.quote, 'The quote', QUOTE_CHARS) : null;
-  if (quoted && !quote && (type === 'fix' || type === 'mia')) {
+  if (quoted && !quote && (type === 'fix' || type === 'mia' || type === 'bioc')) {
     throw refuse(
       `A comment of type ${type} needs a quote: the first of its lines, copied exactly.`,
     );

@@ -2,14 +2,15 @@ import {
   Constants,
   ContentTypes,
   A2A_STEP_TOOL,
+  RetentionMode,
   isFailurePart,
+  isRetiredEndpoint,
   isFailedToolOutput,
+  PRIVATE_TEXT_MARKER,
+  coveredByCompaction,
   backgroundResultMetadata,
   HITL_MESSAGE_FILTER_FIELDS,
-  coveredByCompaction,
-  isRetiredEndpoint,
   isForcedTemporaryRetention,
-  RetentionMode,
 } from 'librechat-data-provider';
 import type {
   ClientSession,
@@ -60,6 +61,7 @@ import { keepMarkup, mentionedMarkup } from './exhibit/markup';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { holdFiles, holdRows, holdScope } from './fileHolds';
 import { shortenStoredErrors } from '~/utils/requestErrors';
+import { storedAttachmentKey } from '~/utils/attachments';
 import { createConversationRetention } from './retention';
 import { hideTrashedMessageFiles } from './messageFiles';
 import { CLIENT_MESSAGE_SELECT } from './messageSelect';
@@ -76,6 +78,7 @@ import logger from '~/config/winston';
 
 /** Simple UUID v4 regex to replace zod validation */
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const wholeMarker = new RegExp(`^${PRIVATE_TEXT_MARKER}$`);
 const HISTORY_BATCH_SIZE = 10_000;
 const MAX_STORED_USER_SUBMITTED_PATHS = 256;
 const MAX_NORMALIZED_USER_SUBMITTED_PATHS = MAX_STORED_USER_SUBMITTED_PATHS + 1;
@@ -370,6 +373,15 @@ function inspectContent(content: IMessage['content']) {
   return { paths, failed };
 }
 
+/** The stored attachments plus each added one they do not hold. */
+function addAttachments(stored: unknown[] | null | undefined, added: unknown[]): unknown[] {
+  const held = new Set((stored ?? []).map(storedAttachmentKey));
+  return [
+    ...(stored ?? []),
+    ...added.filter((attachment) => !held.has(storedAttachmentKey(attachment))),
+  ];
+}
+
 /** Mongoose omits undefined $set values. Strip identity/version inputs before any sizing callback. */
 function sanitizeMessageUpdate(update: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
@@ -482,6 +494,7 @@ async function findOneAndMergeMessageProvenance(
     privateMessagePaths?: string;
     incomingProviderItems?: Record<string, unknown>;
     unsetProviderItems?: boolean;
+    appended?: unknown[];
     onWrite?: (inserted: boolean, id: unknown) => void;
     claimWrite?: () => Promise<void>;
   },
@@ -552,6 +565,9 @@ async function findOneAndMergeMessageProvenance(
       ...safeUpdate,
       ...provenance,
       ...(mergedProviderItems != null && { providerItems: mergedProviderItems }),
+      ...(options.appended && {
+        attachments: addAttachments(current?.attachments, options.appended),
+      }),
     };
     const admittedUpdate = options.prepareAppUpdate
       ? await options.prepareAppUpdate(current, nextUpdate)
@@ -937,6 +953,9 @@ interface MessageSaveMetadata {
   createdAtOnInsert?: Date;
   /** Context changes announced with this user message; the only way to write them. */
   contextUpdates?: IContextEntry[];
+  /** `params.attachments` are added to the stored ones instead of replacing them, for a caller
+   *  that could not read what is stored. */
+  appendAttachments?: boolean;
 }
 
 export interface MessageMethods {
@@ -1453,6 +1472,7 @@ export function createMessageMethods(
       unsetProviderItems?: boolean;
       timestamps?: boolean;
       materializing?: boolean;
+      appended?: unknown[];
       onWrite?: (inserted: boolean, id: unknown) => void;
       claimWrite?: () => Promise<void>;
     },
@@ -1469,6 +1489,7 @@ export function createMessageMethods(
       ? await Message.findOne(identity).session(deps.saveSession).select('attachments').lean()
       : null;
     if (
+      options.appended == null &&
       !hasBoundAppSnapshots(update.attachments) &&
       !hasBoundAppSnapshots(existingApps?.attachments) &&
       options.incomingProviderItems == null &&
@@ -1914,6 +1935,11 @@ export function createMessageMethods(
         identity.unfinished = true;
       }
       const fencedTarget = target && fence ? { generationWriteEpoch: fence.epoch } : {};
+      let appended: unknown[] | undefined;
+      if (metadata?.appendAttachments && Array.isArray(update.attachments)) {
+        appended = update.attachments;
+        delete update.attachments;
+      }
       const write = (filter: QueryFilter<IMessage>, fresh = false) =>
         writeMessage(
           filter,
@@ -1935,6 +1961,7 @@ export function createMessageMethods(
             materializing: fresh,
             unsetExpiry: fresh && unsetExpiry,
             claimWrite,
+            appended,
             stampModelOutputOnInsert: !target && !reservation && stampModelOutputOnInsert,
             unsetContextMeta,
             retentionOnInsert: target || reservation ? undefined : retentionOnInsert,
@@ -2107,7 +2134,7 @@ export function createMessageMethods(
       const scopes = claim
         ? new Map<string, { user: string; conversationId: string; retention: boolean }>()
         : undefined;
-      const bulkOps = messages.map((message) => {
+      const bulkOps = messages.map((message, index) => {
         const { user, conversationId } = message;
         if (scopes) {
           if (
@@ -2146,9 +2173,7 @@ export function createMessageMethods(
           typeof text === 'string'
         ) {
           normalizedMessage.privateTextTokens = tokens.filter(
-            (token) =>
-              /^\[(?:EMAIL|PHONE|NAME|CREDENTIAL|CUSTOM)_\d+_[a-f0-9]{32}\]$/.test(token) &&
-              text.includes(token),
+            (token) => wholeMarker.test(token) && text.includes(token),
           );
         }
         const submittedProvenance = capNormalizedProvenance(
@@ -2170,6 +2195,7 @@ export function createMessageMethods(
           normalizedMessage.isUserSubmitted = true;
         }
         return {
+          index,
           updateOne: {
             filter: {
               messageId: message.messageId,
@@ -2307,7 +2333,7 @@ export function createMessageMethods(
           onWrite: (inserted, id) => {
             if (inserted) {
               repaired.upsertedCount++;
-              repaired.upsertedIds[bulkOps.indexOf(op)] = id;
+              repaired.upsertedIds[op.index] = id;
             } else {
               repaired.matchedCount++;
               repaired.modifiedCount++;
@@ -2318,7 +2344,7 @@ export function createMessageMethods(
       if (!guarded.length) return result;
       const upsertedIds: Record<number, unknown> = { ...repaired.upsertedIds };
       for (const [index, id] of Object.entries(result?.upsertedIds ?? {})) {
-        upsertedIds[bulkOps.indexOf(ordinary[Number(index)])] = id;
+        upsertedIds[ordinary[Number(index)]?.index ?? -1] = id;
       }
       return {
         insertedCount: 0,

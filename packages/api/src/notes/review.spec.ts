@@ -126,6 +126,7 @@ describe('checkReviewComment', () => {
     const whole = { path: null, fromLine: null, toLine: null, quote: null };
     expect(check({ ...whole, type: 'gap' })).toMatchObject({ ...whole, type: 'gap' });
     expect(() => check({ ...whole, type: 'mia' })).toThrow('type mia needs a path');
+    expect(() => check({ ...whole, type: 'bioc' })).toThrow('type bioc needs a path');
     expect(() => check({ ...whole, type: 'check', replacement: 'x' })).toThrow('need the path');
     expect(() => check({ ...whole, type: 'check', fromLine: 1 })).toThrow('need the path');
   });
@@ -141,6 +142,7 @@ describe('checkReviewComment', () => {
     [{ replacement: 'x'.repeat(20001) }, 'longer than 20000'],
     [{ quote: 'x'.repeat(5001) }, 'longer than 5000'],
     [{ quote: undefined }, 'needs a quote'],
+    [{ type: 'bioc', quote: undefined }, 'type bioc needs a quote'],
     [{ path: 'c.R' }, 'no file with that path'],
     [{ path: ['a.R'] }, 'path must be text'],
     [{ fromLine: undefined }, 'needs its first and last line'],
@@ -238,15 +240,19 @@ describe('the code review tools', () => {
         { ...fix, quote: 'library(mia)' },
         null,
         { type: 'gap', title: 'G', why: 'W' },
+        { ...fix, type: 'mia' },
+        { ...fix, type: 'bioc' },
       ],
     });
 
-    expect(text.split('\n')[0]).toBe(`<!-- noteReview reviewId=${id} added=2 refused=2 -->`);
+    expect(text.split('\n')[0]).toBe(`<!-- noteReview reviewId=${id} added=4 refused=2 -->`);
     expect(text).toContain('Comment 2: The quote is not in lines 2-4 of a.R. It is line 1.');
     const { comments } = await service.getReview('chat', 'alice', id);
     expect(comments).toMatchObject([
       { author: 'agent', type: 'fix', quote: CODE[1], mark: null, removed: false, edited: false },
       { author: 'agent', type: 'gap', path: null, fromLine: null },
+      { author: 'agent', type: 'mia', fromLine: 2 },
+      { author: 'agent', type: 'bioc', fromLine: 2 },
     ]);
   });
 

@@ -478,6 +478,17 @@ describe('the code review panel', () => {
     await card('Zeros in the table');
     fireEvent.click(screen.getByRole('button', { name: 'Add comment' }));
     await screen.findByLabelText('Title');
+    expect(
+      within(screen.getByLabelText('Type'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Fix',
+      'Better with mia',
+      'Better with Bioconductor',
+      'Check',
+      'Not in the packages yet',
+    ]);
     type('Title', 'Mine');
     type('Why', 'Because');
     type('First line', '3');
@@ -498,7 +509,7 @@ describe('the code review panel', () => {
       within(screen.getByLabelText('Type'))
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['Check', 'Not in mia yet']);
+    ).toEqual(['Check', 'Not in the packages yet']);
   });
 
   it('copies the finished review', async () => {

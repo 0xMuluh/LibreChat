@@ -50,7 +50,7 @@ let mongoServer: MongoMemoryServer;
 
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
-  await mongoose.connect(mongoServer.getUri());
+  await mongoose.connect(mongoServer.getUri(), { monitorCommands: true });
 
   createModels(mongoose);
   Skill = mongoose.models.Skill;
@@ -1046,6 +1046,34 @@ describe('Skill CRUD methods', () => {
     expect(tenantResult?._id.toString()).toBe(tenantSkill._id.toString());
   });
 
+  it('skips the skill query for empty IDs but still lists the managed tenant', async () => {
+    await Skill.create(makeSkillInput({ tenantId: 'tenant-a' }));
+    await Skill.create(makeSkillInput({ name: 'other-skill', tenantId: 'tenant-b' }));
+
+    const client = mongoose.connection.getClient();
+    const finds: string[] = [];
+    const observe = ({ command }: mongoose.mongo.CommandStartedEvent) => {
+      if (command.find === Skill.collection.name) {
+        finds.push(command.find);
+      }
+    };
+    client.on('commandStarted', observe);
+    try {
+      const params = { accessibleIds: [], limit: 10 };
+      await expect(methods.listSkillsByAccess(params)).resolves.toEqual({
+        skills: [],
+        has_more: false,
+        after: null,
+      });
+      expect(finds).toEqual([]);
+
+      const page = await methods.listSkillsByAccess({ ...params, manageTenantId: 'tenant-a' });
+      expect(page.skills.map((skill) => skill.name)).toEqual(['demo-skill']);
+    } finally {
+      client.off('commandStarted', observe);
+    }
+  });
+
   it('listSkillsByAccess returns only accessible skills and paginates by cursor', async () => {
     const ids: mongoose.Types.ObjectId[] = [];
     for (let i = 0; i < 3; i++) {
@@ -1847,6 +1875,20 @@ describe('Skill CRUD methods', () => {
     expect(result.status).toBe('updated');
     if (result.status === 'updated') {
       expect(result.skill.alwaysApply).toBe(true);
+    }
+  });
+
+  it('updateSkill ignores a four-dash rule before `always-apply: true` in body', async () => {
+    const { skill } = await methods.createSkill(makeSkillInput({ name: 'body-four-dash' }));
+    expect(skill.alwaysApply).toBe(false);
+    const result = await methods.updateSkill({
+      id: skill._id.toString(),
+      expectedVersion: skill.version,
+      update: { body: '----\nalways-apply: true\n---\n\n# Body' },
+    });
+    expect(result.status).toBe('updated');
+    if (result.status === 'updated') {
+      expect(result.skill.alwaysApply).toBe(false);
     }
   });
 

@@ -168,6 +168,7 @@ describe('reviewMarkdown', () => {
           link: 'https://example.org/a',
           linkTitle: 'OMA',
         }),
+        comment({ id: 'b', type: 'bioc', fromLine: 3, toLine: 3, title: 'By hand' }),
       ],
       localize,
     );
@@ -182,9 +183,12 @@ describe('reviewMarkdown', () => {
         'Suggested:',
         '```r\na <- b\n```',
         '[OMA](https://example.org/a)',
+        '### By hand',
+        `**Better with Bioconductor** · [Line 3](https://github.com/owner/paper/blob/${commit}/R/01%20taxa.R#L3)`,
+        'It is used later.',
         '## Whole repository',
         '### All',
-        '**Not in mia yet**',
+        '**Not in the packages yet**',
         'It is used later.',
       ].join('\n\n') + '\n',
     );

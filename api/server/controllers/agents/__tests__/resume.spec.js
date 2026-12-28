@@ -3213,7 +3213,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       );
       expect(
         mockGenerationJobManager.beginProviderExecution.mock.invocationCallOrder[0],
-      ).toBeGreaterThan(mockInitializeClient.mock.invocationCallOrder[0]);
+      ).toBeLessThan(mockInitializeClient.mock.invocationCallOrder[0]);
     });
   });
 
@@ -4089,7 +4089,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(resumedClient.resumeCompletion).toHaveBeenCalledTimes(1);
     });
 
-    it('fails before provider execution when the approved stateful code target changed', async () => {
+    it('never resumes the model when the approved stateful code target changed', async () => {
       const pausedAgent = statefulCodeAgent('worker-a');
       const codeExecutionBinding = captureCodeExecutionApprovalBinding([pausedAgent]);
       mockGenerationJobManager.getJob.mockResolvedValue(
@@ -4106,8 +4106,8 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       await settled;
       await flush();
 
-      expect(mockGenerationJobManager.beginProviderExecution).not.toHaveBeenCalled();
       expect(resumedClient.resumeCompletion).not.toHaveBeenCalled();
+      expect(mockGenerationJobManager.markProviderExecutionDrained).toHaveBeenCalledTimes(1);
       expect(mockGenerationJobManager.completeJob).toHaveBeenCalledWith(
         CONVO_ID,
         expect.stringContaining('Retry the request and review the action again'),
@@ -4367,6 +4367,29 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
         { messageId: RESPONSE_MSG_ID, conversationId: CONVO_ID, user: USER_ID },
         'content',
       );
+    });
+
+    it('leaves the question open when the saved subagent activity cannot be read', async () => {
+      mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+      mockGenerationJobManager.getResumeState.mockResolvedValue({
+        aggregatedContent: [
+          { type: 'tool_call', tool_call: { id: 'call-1', name: 'subagent', args: '' } },
+        ],
+        runSteps: [],
+      });
+      mockGetMessages.mockImplementation(async (_filter, select) => {
+        if (select === 'content') {
+          throw new Error('down');
+        }
+        return [];
+      });
+
+      const res = await post(approveBody());
+      await flush();
+
+      expect(res.status).toBe(500);
+      expect(mockGenerationJobManager.approvals.resolve).not.toHaveBeenCalled();
+      expect(mockSaveMessage).not.toHaveBeenCalled();
     });
 
     it('restores authored skills only from the claimed generation metadata', async () => {
@@ -4963,6 +4986,104 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
         expect.anything(),
       );
     });
+
+    it.each([
+      [
+        'notice of an unsaved file',
+        { type: 'a2a_dropped_file', filename: 'report.pdf', droppedReason: 'too_large' },
+      ],
+      ['download link', { filename: 'report.pdf', filepath: '/api/files/code/download/run/file' }],
+    ])(
+      'keeps the %s on both cards when a call after the pause returns it too',
+      async (_kind, attachment) => {
+        const prior = { ...attachment, toolCallId: 'call_1' };
+        const next = { ...attachment, toolCallId: 'call_2' };
+        mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+        mockGetMessages.mockImplementation(async (_filter, select) =>
+          select === 'attachments' ? [{ attachments: [prior] }] : [],
+        );
+        mockInitializeClient.mockResolvedValue({
+          client: makeClient({ artifactPromises: [Promise.resolve(next)] }),
+          userMCPAuthMap: {},
+        });
+
+        await post(approveBody());
+        await settled;
+        await flush();
+
+        expect(mockSaveMessage).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ attachments: [prior, next] }),
+          expect.anything(),
+        );
+      },
+    );
+
+    it.each([
+      ['the finished answer', {}],
+      ['a second pause', { pendingApproval: { actionId: NEXT_ACTION_ID } }],
+    ])(
+      'does not replace the earlier files of %s when they cannot be read',
+      async (_save, overrides) => {
+        const artifact = { type: 'image', file_id: 'new-1' };
+        mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+        mockGetMessages.mockImplementation(async (_filter, select) => {
+          if (select === 'attachments') {
+            throw new Error('down');
+          }
+          return [];
+        });
+        mockInitializeClient.mockResolvedValue({
+          client: makeClient({ ...overrides, artifactPromises: [Promise.resolve(artifact)] }),
+          userMCPAuthMap: {},
+        });
+
+        await post(approveBody());
+        await settled;
+        await flush();
+
+        expect(mockSaveMessage).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ attachments: [artifact] }),
+          expect.objectContaining({ appendAttachments: true }),
+        );
+      },
+    );
+
+    const earlier = { type: 'image', file_id: 'earlier' };
+    const added = { type: 'image', file_id: 'new-1' };
+    it.each([
+      ['both files', [earlier, added]],
+      ['no file once all are trashed', []],
+    ])(
+      'publishes what the saved answer holds (%s) when it could not be read first',
+      async (_case, held) => {
+        mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
+        let reads = 0;
+        mockGetMessages.mockImplementation(async (_filter, select) => {
+          if (select !== 'attachments') {
+            return [];
+          }
+          reads += 1;
+          if (reads === 1) {
+            throw new Error('down');
+          }
+          return [{ attachments: held }];
+        });
+        mockSaveMessage.mockImplementation(async (_ctx, message) => message);
+        mockInitializeClient.mockResolvedValue({
+          client: makeClient({ artifactPromises: [Promise.resolve(added)] }),
+          userMCPAuthMap: {},
+        });
+
+        await post(approveBody());
+        await settled;
+        await flush();
+
+        const [, finalEvent] = mockGenerationJobManager.publishTerminalClaim.mock.calls[0];
+        expect(finalEvent.responseMessage.attachments).toEqual(held);
+      },
+    );
 
     it('persists the resumed run context calibration (contextMeta) onto the saved response', async () => {
       mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());

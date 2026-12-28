@@ -126,7 +126,7 @@ const noteReviewCommentSchema = new mongoose.Schema(
     conversationId: { type: String, required: true, index: true },
     user: { type: String, required: true, index: true },
     author: { type: String, enum: ['agent', 'person'], required: true },
-    type: { type: String, enum: ['fix', 'mia', 'check', 'gap'], required: true },
+    type: { type: String, enum: ['fix', 'mia', 'bioc', 'check', 'gap'], required: true },
     path: { type: String, default: null },
     fromLine: { type: Number, default: null },
     toLine: { type: Number, default: null },
