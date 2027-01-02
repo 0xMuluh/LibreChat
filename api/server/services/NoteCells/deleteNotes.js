@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { emitNoteEvent } = require('@librechat/api');
 const {
   NoteCell,
   NoteCellRevision,
@@ -39,6 +40,7 @@ async function deleteNoteData(userId, conversationIds, { everyNote = false } = {
   for (const id of notes) {
     if (!others.has(id)) {
       await deleteNoteFolder(id);
+      emitNoteEvent('note.deleted', { userId, conversationId: id });
     }
   }
   const executionIds = await NoteCellExecution.distinct('_id', scope);

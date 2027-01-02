@@ -1,11 +1,13 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
+jest.mock('@librechat/api', () => ({ emitNoteEvent: jest.fn() }));
 jest.mock('./engineClient', () => ({
   deleteNoteFolder: jest.fn(),
   deleteUserReportFolders: jest.fn(),
 }));
 
+const { emitNoteEvent } = require('@librechat/api');
 const { deleteNoteFolder, deleteUserReportFolders } = require('./engineClient');
 const {
   NoteCell,
@@ -105,6 +107,12 @@ async function counts() {
   return Promise.all(models.map((model) => model.countDocuments()));
 }
 
+/** The notes add-ons were told are deleted, and whose they were. */
+const deletedNotes = () =>
+  emitNoteEvent.mock.calls
+    .map(([event, { userId, conversationId }]) => `${event} ${userId} ${conversationId}`)
+    .sort();
+
 describe('deleteNoteData', () => {
   it('removes the deleted notes’ cells, runs, outputs, code reviews and folders, and nothing else', async () => {
     await noteWithACell('alice', 'note-a');
@@ -116,6 +124,10 @@ describe('deleteNoteData', () => {
     expect(deleteNoteFolder.mock.calls.map(([id]) => id).sort()).toEqual([
       'note-a',
       'note-never-ran',
+    ]);
+    expect(deletedNotes()).toEqual([
+      'note.deleted alice note-a',
+      'note.deleted alice note-never-ran',
     ]);
     expect(await counts()).toEqual([2, 2, 2, 2, 2, 2, 2]);
     expect(await NoteReview.exists({ conversationId: 'note-a' })).toBeNull();
@@ -130,6 +142,7 @@ describe('deleteNoteData', () => {
     await deleteNoteData('alice', ['note-a', 'note-b']);
 
     expect(deleteNoteFolder).not.toHaveBeenCalled();
+    expect(emitNoteEvent).not.toHaveBeenCalled();
     expect(await counts()).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
@@ -139,6 +152,7 @@ describe('deleteNoteData', () => {
 
     await expect(deleteNoteData('alice', ['note-a'])).rejects.toThrow('engine down');
 
+    expect(emitNoteEvent).not.toHaveBeenCalled();
     expect(await counts()).toEqual([1, 1, 1, 1, 1, 0, 0]);
   });
 });
@@ -157,6 +171,10 @@ describe('deleteAccountNoteData', () => {
     expect(deleteNoteFolder.mock.calls.map(([id]) => id).sort()).toEqual([
       'note-a',
       'note-uploads-only',
+    ]);
+    expect(deletedNotes()).toEqual([
+      'note.deleted alice note-a',
+      'note.deleted alice note-uploads-only',
     ]);
     expect(deleteUserReportFolders).toHaveBeenCalledWith('alice');
     expect(await counts()).toEqual([1, 1, 1, 1, 1, 1, 1]);

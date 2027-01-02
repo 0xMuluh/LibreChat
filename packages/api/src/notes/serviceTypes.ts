@@ -67,6 +67,8 @@ export interface NoteEventPayloads {
     shareId: string;
     projectId?: string;
   };
+  /** A deleted note's folder was removed from the engine, with every file in it. */
+  'note.deleted': { conversationId: string; userId: string };
 }
 export type NoteEventListener = <E extends keyof NoteEventPayloads>(
   event: E,
