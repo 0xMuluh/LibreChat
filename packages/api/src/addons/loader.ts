@@ -321,8 +321,8 @@ function list(value: string | undefined): string[] {
 /**
  * `OMICSBASE_ADDONS_REQUIRED` names add-ons an install must not run without. Each one that is not
  * loaded, because it failed to load or register or is not in `OMICSBASE_ADDONS`, is logged and
- * audited once, and every run and conversation write is refused until a start where all load.
- * Unset, nothing is required.
+ * audited once, and every run, conversation write and upload is refused until a start where all
+ * load. Unset, nothing is required.
  */
 async function requireAddons(
   core: AddonCore,

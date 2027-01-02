@@ -363,6 +363,22 @@ describe('useFileHandling', () => {
     }
   });
 
+  it("shows an add-on's reason for refusing an upload", async () => {
+    const useFileHandling = await loadHook();
+    const { result } = renderHook(() => useFileHandling());
+    await act(async () => {
+      await result.current.handleFiles([new File(['data'], 'menu.txt', { type: 'text/plain' })]);
+    });
+    const body = mockMutate.mock.calls[0][0] as FormData;
+    const data = { error: 'There is no room for more files.' };
+    act(() => mockUploadOptions.onError?.({ response: { status: 423, data } }, body));
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: data.error, status: 'error' }),
+      ),
+    );
+  });
+
   it('stages exact pasted text synchronously while config is pending and cancels without uploading', async () => {
     mockIsConfigPending = true;
     let release!: () => void;

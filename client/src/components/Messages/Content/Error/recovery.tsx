@@ -44,6 +44,7 @@ import useGetAddedConvo from '~/hooks/Conversations/useGetAddedConvo';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { useLocalize, useNavigateToConvo } from '~/hooks';
 import { isSubmittableMessage } from '~/utils/messages';
+import { addonRefusalOf } from '~/addons/refusal';
 import { ChatContext } from '~/Providers/ChatContext';
 
 /** What the card says the actions do, matched to the ones it offers. */
@@ -171,9 +172,9 @@ function RecoveryActions({
     },
     onError: (error) => {
       showToast({
-        message: localize(
-          getStatus(error) === 429 ? 'com_ui_fork_error_rate_limit' : 'com_ui_fork_error',
-        ),
+        message:
+          addonRefusalOf(error) ??
+          localize(getStatus(error) === 429 ? 'com_ui_fork_error_rate_limit' : 'com_ui_fork_error'),
         status: 'error',
       });
     },

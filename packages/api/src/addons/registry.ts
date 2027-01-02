@@ -23,6 +23,10 @@ export type ConversationWriteKind =
   | 'note.revise'
   | 'note.execute'
   | 'note.delete'
+  /** A conversation copied from a share, continued from a project's chat or imported. */
+  | 'convo.create'
+  /** A file uploaded to the user's files. */
+  | 'file.upload'
   /** A tool called directly on a message (`execute_code`); its output is saved there. */
   | 'tool.call';
 
@@ -30,6 +34,7 @@ export type ConversationWriteGuard = (write: {
   /** Absent for the agent's own cell writes, which reach the note service without a request. */
   req?: ServerRequest;
   userId: string;
+  /** Empty for `convo.create` and `file.upload`, which change no existing conversation. */
   conversationId: string;
   kind: ConversationWriteKind;
   /** Set when a schedule, an event or a channel started the run that writes, not a person. */
@@ -141,7 +146,7 @@ let missingRequired: readonly string[] = [];
 
 /**
  * The add-ons `OMICSBASE_ADDONS_REQUIRED` names that did not load. While any is missing, every
- * run and every conversation write is refused, as if its admission or guard had failed.
+ * run, conversation write and upload is refused, as if its admission or guard had failed.
  */
 export function setMissingRequiredAddons(names: readonly string[]): void {
   missingRequired = names;
@@ -434,6 +439,14 @@ export function guardConversationWrite(
       !owns || (await owns(request, conversationId)) ? [conversationId] : [],
     ).then((refused) => refused || next(), next);
   };
+}
+
+/**
+ * Route middleware that asks whether the user may add a conversation or a file, before anything
+ * of the request is stored. There is no conversation yet, so the guard is given an empty id.
+ */
+export function guardNewWrite(kind: 'convo.create' | 'file.upload'): RequestHandler {
+  return guardBulkConversationWrite(kind, async () => ['']);
 }
 
 type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;

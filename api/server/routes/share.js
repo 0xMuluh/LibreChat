@@ -35,6 +35,7 @@ const {
   limiterCache,
   removePorts,
   emitNoteEvent,
+  guardNewWrite,
 } = require('@librechat/api');
 const {
   logger,
@@ -306,6 +307,8 @@ if (allowSharedLinks) {
     requireJwtAuth,
     forkIpLimiter,
     forkUserLimiter,
+    /* Before the next step, which goes on in the tenant of the share and not the requester's. */
+    guardNewWrite('convo.create'),
     canAccessSharedLink,
     sharedLinkConfigMiddleware,
     async (req, res) => {

@@ -64,6 +64,7 @@ const {
   refuseConversationDelete,
   guardConversationWrite,
   guardBulkConversationWrite,
+  guardNewWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const integrations = require('~/server/services/Integrations');
@@ -833,6 +834,7 @@ router.post(
   '/import/jobs',
   importIpLimiter,
   importUserLimiter,
+  guardNewWrite('convo.create'),
   configMiddleware,
   imports.upload,
   restoreTenantContextFromReq,
@@ -862,6 +864,7 @@ router.post(
   '/import',
   importIpLimiter,
   importUserLimiter,
+  guardNewWrite('convo.create'),
   configMiddleware,
   handleUpload,
   restoreTenantContextFromReq,

@@ -5,6 +5,7 @@ const {
   createProjectHandlers,
   createWorkspaceHandler,
   createProjectChatHandlers,
+  guardNewWrite,
   isRagEnabled,
   requireFileViewer,
   requireProjectsPermission,
@@ -112,6 +113,7 @@ router.post(
   '/:projectId/chats/:chatId/continue',
   forkIpLimiter,
   forkUserLimiter,
+  guardNewWrite('convo.create'),
   configMiddleware,
   chats.continueChat,
 );

@@ -12,6 +12,7 @@ export {
   refuseConversationDelete,
   guardBulkConversationWrite,
   guardConversationWrite,
+  guardNewWrite,
   checkRunAdmission,
   refuseRun,
 } from './registry';

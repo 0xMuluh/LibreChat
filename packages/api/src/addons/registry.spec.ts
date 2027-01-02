@@ -15,6 +15,7 @@ import {
   refuseConversationDelete,
   guardConversationWrite,
   guardBulkConversationWrite,
+  guardNewWrite,
   refuseRun,
   setAddonAuditRecorder,
   ADDON_DECISION_DEADLINE_MS,
@@ -340,6 +341,40 @@ describe('write guard', () => {
     expect(allowed.next).toHaveBeenCalledWith();
     expect(list).toHaveBeenCalledWith(req);
     expect(fn).toHaveBeenCalledWith(expect.objectContaining({ kind: 'convo.archive' }));
+  });
+
+  test('a new conversation or file is asked about with no conversation id', async () => {
+    const run = async () => {
+      const res = response();
+      const next = jest.fn();
+      guardNewWrite('file.upload')(request(), res, next);
+      await settle();
+      return { res, next };
+    };
+    expect((await run()).next).toHaveBeenCalledWith();
+
+    const fn = jest.fn((): AddonDecision => ({ allowed: true }));
+    hooks.writeGuards.push({ name: 'budgets', fn });
+    expect((await run()).next).toHaveBeenCalledWith();
+    expect(fn).toHaveBeenCalledWith({
+      req: expect.anything(),
+      userId: 'alice',
+      conversationId: '',
+      kind: 'file.upload',
+    });
+
+    fn.mockReturnValueOnce({ allowed: false, reason: 'No room' });
+    const refused = await run();
+    expect(refused.next).not.toHaveBeenCalled();
+    expect(refused.res.status).toHaveBeenCalledWith(423);
+    expect(refused.res.json).toHaveBeenCalledWith({ error: 'No room' });
+
+    fn.mockImplementationOnce(() => {
+      throw new Error('no store');
+    });
+    const unchecked = await run();
+    expect(unchecked.next).not.toHaveBeenCalled();
+    expect(unchecked.res.status).toHaveBeenCalledWith(423);
   });
 });
 

@@ -2700,6 +2700,22 @@ describe('Convos Routes', () => {
       expect(refuseConversationWrite).not.toHaveBeenCalled();
     });
 
+    it.each(['/api/convos/import', '/api/convos/import/jobs'])(
+      'a refused import to %s reads no file and adds nothing',
+      async (path) => {
+        const { importConversations } = require('~/server/utils/import');
+        refuseConversationWrite.mockImplementationOnce(refuse);
+
+        const response = await request(app).post(path);
+
+        expect(response.status).toBe(423);
+        expect(response.body).toEqual({ error: 'The note is signed off' });
+        askedAbout('', 'convo.create');
+        expect(require('../imports').upload).not.toHaveBeenCalled();
+        expect(importConversations).not.toHaveBeenCalled();
+      },
+    );
+
     it('an allowed delete goes ahead', async () => {
       deleteConvos.mockResolvedValue({ deletedCount: 1, conversationIds: ['open'] });
 

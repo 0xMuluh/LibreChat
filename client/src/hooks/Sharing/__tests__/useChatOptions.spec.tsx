@@ -42,6 +42,10 @@ const mockArchive = jest.fn();
 const mockRestore = jest.fn();
 const mockAssign = jest.fn();
 const mockDuplicate = jest.fn();
+const mockDuplicateOptions: {
+  current?: { onError: (error: unknown, variables: { conversationId: string }) => void };
+} = {};
+const mockShowToast = jest.fn();
 const mockNavigate = jest.fn();
 const mockNewConversation = jest.fn();
 const mockSetConversation = jest.fn();
@@ -73,7 +77,7 @@ jest.mock('react-router-dom', () => ({
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
   Spinner: () => null,
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
 }));
 const mockProjectsAccess = { current: { loaded: true, canUse: true, canCreate: true } };
 jest.mock('~/hooks', () => ({
@@ -102,7 +106,10 @@ jest.mock('~/data-provider', () => ({
     isLoading: mockState.assigning != null,
     variables: mockState.assigning,
   }),
-  useDuplicateConversationMutation: () => ({ mutate: mockDuplicate }),
+  useDuplicateConversationMutation: (options: typeof mockDuplicateOptions.current) => {
+    mockDuplicateOptions.current = options;
+    return { mutate: mockDuplicate };
+  },
   useProjectsInfiniteQuery: (_params: unknown, config?: { enabled?: boolean }) => {
     mockProjectsConfig.current = config;
     return {
@@ -216,6 +223,19 @@ describe('useChatOptions', () => {
   });
 
   afterEach(() => mockClient.current?.clear());
+
+  it("says why a chat was not duplicated, in an add-on's own words if it refused", () => {
+    setup();
+    const data = { error: 'This note is signed off.' };
+    const fail = (error: unknown) =>
+      mockDuplicateOptions.current?.onError(error, { conversationId: 'convo-1' });
+    act(() => fail({ response: { status: 423, data } }));
+    act(() => fail(new Error('Network Error')));
+    expect(mockShowToast.mock.calls.map(([toast]) => toast.message)).toEqual([
+      data.error,
+      'There was an error duplicating the conversation',
+    ]);
+  });
 
   it('lists share and export first, then the sidebar actions for the open chat', () => {
     const { result } = setup();
