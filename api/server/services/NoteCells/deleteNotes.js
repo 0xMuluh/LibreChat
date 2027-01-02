@@ -9,7 +9,7 @@ const {
   NoteReview,
   NoteReviewComment,
 } = require('./models');
-const { deleteNoteFolder, deleteUserReportFolders } = require('./engineClient');
+const { checkEngineHealth, deleteNoteFolder, deleteUserReportFolders } = require('./engineClient');
 
 /**
  * Delete what notes keep beyond their conversations and messages: each cell with its code
@@ -18,30 +18,53 @@ const { deleteNoteFolder, deleteUserReportFolders } = require('./engineClient');
  * before the cells, so an engine that cannot be reached leaves the records that name them for a
  * second attempt. Reviews have nothing on the engine and do not wait for it.
  *
+ * Add-ons are told of each note of the user's that is gone, also when its folder could not be
+ * removed: its conversation is deleted already, so nothing would tell them later.
+ *
  * @param {string} userId
  * @param {string[]} conversationIds the deleted notes
- * @param {{ everyNote?: boolean }} [options] also every other note of the user's
+ * @param {object} [options]
+ * @param {boolean} [options.everyNote] also every other note of the user's, while their
+ *   conversations still exist: a note whose folder stays is left to the second attempt
+ * @param {boolean} [options.found] false when no conversation of the user's had the id they
+ *   gave, which then names a note only if it has cells of theirs
  */
-async function deleteNoteData(userId, conversationIds, { everyNote = false } = {}) {
+async function deleteNoteData(userId, conversationIds, { everyNote = false, found = true } = {}) {
   const scope = everyNote
     ? { user: userId }
     : { user: userId, conversationId: { $in: conversationIds } };
   await Promise.all([NoteReviewComment.deleteMany(scope), NoteReview.deleteMany(scope)]);
-  const notes = new Set(conversationIds);
-  for (const id of await NoteCell.distinct('conversationId', scope)) {
-    notes.add(id);
-  }
+  const withCells = new Set(await NoteCell.distinct('conversationId', scope));
+  const notes = new Set([...conversationIds, ...withCells]);
   // A folder is named by the note id alone: never one that another user's note uses.
   const othersOnly = { conversationId: { $in: [...notes] }, user: { $ne: userId } };
   const others = new Set([
     ...(await mongoose.models.Conversation.distinct('conversationId', othersOnly)),
     ...(await NoteCell.distinct('conversationId', othersOnly)),
   ]);
+  /** The first failure. The folders after it go all the same, while the engine still answers. */
+  let failure;
+  let engineAnswers = true;
   for (const id of notes) {
-    if (!others.has(id)) {
-      await deleteNoteFolder(id);
-      emitNoteEvent('note.deleted', { userId, conversationId: id });
+    if (others.has(id)) {
+      continue;
     }
+    let filesLeft = true;
+    if (engineAnswers) {
+      try {
+        await deleteNoteFolder(id);
+        filesLeft = false;
+      } catch (error) {
+        failure ??= error;
+        engineAnswers = (await checkEngineHealth()) == null;
+      }
+    }
+    if ((found || withCells.has(id)) && !(filesLeft && everyNote)) {
+      emitNoteEvent('note.deleted', { userId, conversationId: id, filesLeft });
+    }
+  }
+  if (failure) {
+    throw failure;
   }
   const executionIds = await NoteCellExecution.distinct('_id', scope);
   await NoteExecutionEvent.deleteMany({ executionId: { $in: executionIds } });

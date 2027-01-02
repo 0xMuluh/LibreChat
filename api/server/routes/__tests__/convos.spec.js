@@ -850,7 +850,7 @@ describe('Convos Routes', () => {
       expect(deleteAllSharedLinksWithCleanup).toHaveBeenCalledTimes(1);
 
       /** The deleted notes' cells and engine folders go too. */
-      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', []);
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [], { found: true });
     });
 
     it('should call deleteAllSharedLinksWithCleanup even when no conversations exist', async () => {
@@ -1780,7 +1780,31 @@ describe('Convos Routes', () => {
       );
 
       /** The note's cells and engine folder go too. */
-      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [mockConversationId]);
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [mockConversationId], {
+        found: true,
+      });
+    });
+
+    it('marks an id that named no conversation, unless an earlier delete of it was cut short', async () => {
+      const drop = () =>
+        request(app)
+          .delete('/api/convos')
+          .send({ arg: { conversationId: 'conv-gone' } });
+      const asked = (found) =>
+        expect(deleteNoteData).toHaveBeenLastCalledWith('test-user-123', ['conv-gone'], { found });
+      deleteConvos.mockResolvedValue({ deletedCount: 0, conversationIds: ['conv-gone'] });
+      deleteToolCalls.mockResolvedValue({ deletedCount: 0 });
+      deleteConvoSharedLinksWithCleanup.mockResolvedValue({ deletedCount: 0 });
+
+      expect((await drop()).status).toBe(201);
+      asked(false);
+
+      deleteNoteData.mockClear();
+      deleteToolCalls.mockRejectedValueOnce(new Error('database away'));
+      expect((await drop()).status).toBe(500);
+      expect(deleteNoteData).not.toHaveBeenCalled();
+      expect((await drop()).status).toBe(201);
+      asked(true);
     });
 
     it('still reports a deleted conversation when its note files could not be deleted', async () => {
