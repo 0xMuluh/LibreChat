@@ -969,9 +969,12 @@ describe('the events of report sessions', () => {
     }
   });
 
-  it('tell of the end of a session whose job was gone already', async () => {
-    const w = fakeWorld({ imageExists: true, cancelStatus: 404 });
+  it.each([404, 500])('tell of the end of a session whose job had ended (%i)', async (status) => {
+    const w = fakeWorld({ imageExists: true, cancelStatus: status });
     await w.client.launch('u1', R1, goodInput);
+    Object.values(w.jobs).forEach((job) => {
+      job.state = 'TIMEOUT';
+    });
     expect(await w.client.stop('u1', R1)).toMatchObject({ message: 'Your session was stopped.' });
     expect(w.onEvent).toHaveBeenLastCalledWith('report.session.stopped', {
       report: R1,

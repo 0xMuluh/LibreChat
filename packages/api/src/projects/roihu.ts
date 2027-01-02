@@ -858,8 +858,13 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       const token = await decrypt(m.token);
       for (const id of [m.jobId, m.prepJobId]) {
         const answer = id && (await firecrest(token, 'DELETE', `/compute/{system}/jobs/${id}`));
-        // 404: the job had ended. Preparing the image is no session, and usually ended long ago.
-        if (answer && id === m.jobId && answer.status >= 300 && answer.status !== 404) {
+        // Preparing the image is no session, and usually ended long ago.
+        if (!answer || id !== m.jobId || answer.status < 300 || answer.status === 404) {
+          continue;
+        }
+        // Cancelling a job that has ended is an error as well; its state tells the two apart.
+        const state = (await jobInfo(token, id))?.state;
+        if (!state || !ENDED.has(state)) {
           problem = 'Roihu did not confirm that the job was cancelled.';
         }
       }
