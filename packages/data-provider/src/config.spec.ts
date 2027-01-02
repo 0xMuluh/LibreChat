@@ -3493,6 +3493,38 @@ describe('bedrockModels defaults', () => {
   });
 });
 
+describe('rateLimits.ipv6Range', () => {
+  const parse = (ipv6Range: unknown) =>
+    configSchema.strict().safeParse({ version: '1.3.5', rateLimits: { ipv6Range } });
+
+  it.each([
+    false,
+    0,
+    {},
+    { signInFactor: 0, accountFactor: false },
+    { prefix: 48, signInFactor: 1, accountFactor: 2.5 },
+    { prefix: 64 },
+  ])('accepts %j', (value) => {
+    const result = parse(value);
+    expect(result.success && result.data.rateLimits?.ipv6Range).toEqual(value);
+  });
+
+  it.each([
+    true,
+    10,
+    { prefix: 47 },
+    { prefix: 65 },
+    { prefix: 56.5 },
+    { signInFactor: 0.5 },
+    { signInFactor: -1 },
+    { accountFactor: true },
+    { signinFactor: 0 },
+    { prefix: 64, enabled: false },
+  ])('refuses %j', (value) => {
+    expect(parse(value).success).toBe(false);
+  });
+});
+
 describe('MCP Apps configuration', () => {
   it.each([
     [
@@ -5151,6 +5183,9 @@ describe('endpoints.agents.host', () => {
       ticketGraceMs: 3_600_000,
       programPingMs: 15_000,
       programIdleMs: 45_000,
+      chargeAwayMs: 180_000,
+      chargeFailedMs: 30_000,
+      startWithinMinutes: 60,
     });
   });
 
@@ -5163,6 +5198,8 @@ describe('endpoints.agents.host', () => {
     ['ticketGraceMs', { ...host, ticketGraceMs: -1 }],
     ['programPingMs', { ...host, programPingMs: 0 }],
     ['programIdleMs', { ...host, programIdleMs: 0 }],
+    ['chargeAwayMs', { ...host, chargeAwayMs: 300_001 }],
+    ['chargeFailedMs', { ...host, chargeFailedMs: 300_001 }],
     ['an unknown field', { ...host, token: 'in the file by mistake' }],
   ])('is refused over %s', (_field, value) => {
     expect(parse(value).success).toBe(false);

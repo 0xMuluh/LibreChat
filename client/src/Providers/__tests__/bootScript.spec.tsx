@@ -168,7 +168,7 @@ describe('index.html deployment theme boot script', () => {
     expect(root().getAttribute('style')).toBeNull();
     expect(root().hasAttribute('data-theme')).toBe(false);
     expect(root().hasAttribute('data-theme-boot')).toBe(false);
-    expect(document.head.textContent).toContain('background-color: #ffffff');
+    expect(document.head.textContent).toContain('background-color: #fafafa');
   });
 
   it.each([
@@ -189,7 +189,7 @@ describe('index.html deployment theme boot script', () => {
     expect(root().getAttribute('style')).toBeNull();
     expect(root().hasAttribute('data-theme')).toBe(false);
     expect(root().hasAttribute('data-theme-boot')).toBe(false);
-    expect(document.head.textContent).toContain('background-color: #ffffff');
+    expect(document.head.textContent).toContain('background-color: #fafafa');
   });
 
   it('paints no cached theme that names no owner', () => {

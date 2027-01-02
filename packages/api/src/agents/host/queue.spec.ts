@@ -89,6 +89,8 @@ describe('work a run queues from another process', () => {
       ticketGraceMs: 1000,
       programPingMs: 15000,
       programIdleMs: 45000,
+      chargeAwayMs: 1000,
+      chargeFailedMs: 1000,
     };
     await client.wake({ deliveryKeys: ['key-1'] });
     expect(expediteCompletionWakeups).toHaveBeenCalledTimes(1);
@@ -151,8 +153,12 @@ describe('a trigger service in a process that only executes runs', () => {
 
     service.expediteCompletionWakeups({ deliveryKeys: ['key-1'] });
     settled({ userId: user, conversationId: 'conversation-1' });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(expediteCompletionWakeups.mock.calls).toEqual(
+    const { calls } = expediteCompletionWakeups.mock;
+    const end = Date.now() + 5000;
+    while (calls.length < 2 && Date.now() < end) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(calls).toEqual(
       expect.arrayContaining([
         [{ deliveryKeys: ['key-1'] }],
         [{ user, conversationId: 'conversation-1', settled: true }],

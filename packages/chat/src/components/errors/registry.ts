@@ -3,11 +3,14 @@ import type { ComponentType } from 'react';
 import type { ErrorRendererProps } from './parts';
 import { ProviderErrorCodes } from '../../core/errors';
 import AddonRefusalError from './AddonRefusalError';
+import ServerSignInError from './ServerSignInError';
+import ReasoningError from './ReasoningError';
 import ProviderError from './ProviderError';
 import UserKeyError from './UserKeyError';
 import BalanceError from './BalanceError';
 import ContextError from './ContextError';
 import FilterError from './FilterError';
+import PluginError from './PluginError';
 import ModelError from './ModelError';
 import LimitError from './LimitError';
 import AgentError from './AgentError';
@@ -35,6 +38,8 @@ function errorRenderers(): Record<string, ErrorRenderer> {
     [ErrorTypes.ENDPOINT_MODELS_NOT_LOADED]: ModelError,
     [ErrorTypes.UPSTREAM_MODEL_ERROR]: ModelError,
     [ErrorTypes.CODE_WORKSPACE_UNAVAILABLE]: ModelError,
+    [ErrorTypes.REASONING_TOOLS_REFUSED]: ReasoningError,
+    [ErrorTypes.MCP_SIGN_IN_REFUSED]: ServerSignInError,
     [ViolationTypes.ILLEGAL_MODEL_REQUEST]: ModelError,
     [ErrorTypes.REFUSAL]: ProviderError,
     [ErrorTypes.GOOGLE_ERROR]: ProviderError,
@@ -54,6 +59,8 @@ function errorRenderers(): Record<string, ErrorRenderer> {
     [ViolationTypes.STT_LIMIT]: LimitError,
     [ErrorTypes.CONTENT_FILTER_BLOCK]: FilterError,
     [ErrorTypes.ADDON_REFUSAL]: AddonRefusalError,
+    plugin_refused: PluginError,
+    plugin_check_failed: PluginError,
   };
   return renderers;
 }

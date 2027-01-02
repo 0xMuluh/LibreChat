@@ -25,6 +25,7 @@ const {
   getAgentListAccess,
   listAgentCategories,
   getAgentUploadTools,
+  getVisibleAgentServers,
   getAgentChatParameters,
   getAgentListAvatarRefreshKey,
   normalizeToolResourceFiles,
@@ -59,6 +60,7 @@ const {
   removeStagedUpload,
   supportsImageArea,
   settleAll,
+  copySecretsToAgent,
 } = require('@librechat/api');
 const {
   Tools,
@@ -87,6 +89,7 @@ const { filterFile, deleteAgentWithFiles } = require('~/server/services/Files/pr
 const { getCachedTools, getAppConfig } = require('~/server/services/Config');
 const {
   createMCPPermissionContext,
+  getAccessibleMCPServers,
   resolveConfigServers,
   userCanUseMCPServers,
 } = require('~/server/services/MCP');
@@ -349,6 +352,13 @@ const getAgentHandler = async (req, res, expandProperties) => {
       }
     }
 
+    /** Started here so that it runs beside the reads below. It never rejects. */
+    const visibleServers = getVisibleAgentServers(
+      expandProperties ? undefined : agent.mcpServerNames,
+      req.user,
+      { canUseServers: (user) => userCanUseMCPServers(user, req), getAccessibleMCPServers },
+    );
+
     // Check if agent is public
     const isPublic = await hasPublicPermission({
       resourceType: ResourceType.AGENT,
@@ -377,6 +387,7 @@ const getAgentHandler = async (req, res, expandProperties) => {
         model: agent.model,
         model_parameters: getAgentChatParameters(agent.model_parameters),
         tools: getAgentUploadTools(agent.tools),
+        mcpServerNames: await visibleServers,
         allow_parameter_overrides: agent.allow_parameter_overrides,
         allow_caller_instructions: agent.allow_caller_instructions,
         isPublic: agent.isPublic,
@@ -696,6 +707,7 @@ const duplicateAgentHandler = async (req, res) => {
       });
       throw error;
     }
+    await copySecretsToAgent(db, id, newAgentId);
 
     try {
       await Promise.all([
@@ -862,7 +874,8 @@ const getListAgentsHandler = async (req, res) => {
             resourceType: ResourceType.SKILL,
             requiredPermissions: PermissionBits.VIEW,
           }),
-      /** Runtimes are set in the base config only, and reading it takes no database query. */
+      /** Runtimes and `avatarRefresh` are set in the base config only, and reading it takes no
+       *  database query. */
       getAppConfig({ baseOnly: true }),
     ]);
 
@@ -881,7 +894,7 @@ const getListAgentsHandler = async (req, res) => {
     });
     const agents = listRuntimeKinds(data?.data ?? [], baseConfig?.endpoints?.agents);
 
-    const avatarRefresh = req.config?.endpoints?.[EModelEndpoint.agents]?.avatarRefresh;
+    const avatarRefresh = baseConfig?.endpoints?.[EModelEndpoint.agents]?.avatarRefresh;
     const cachedRefresh = await resolveAvatarRefresh({
       agents,
       userId,

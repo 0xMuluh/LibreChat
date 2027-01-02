@@ -148,6 +148,7 @@ jest.mock('librechat-data-provider', () => {
       SHARE_PUBLIC: 'SHARE_PUBLIC',
     },
     RetentionMode,
+    resolveSandboxFilename: jest.requireActual('librechat-data-provider').resolveSandboxFilename,
     isAllDataRetention: (mode) => mode === RetentionMode.ALL || mode === RetentionMode.EPHEMERAL,
     isForcedTemporaryRetention: (mode) => mode === RetentionMode.EPHEMERAL,
     FileSources: {
@@ -1950,6 +1951,23 @@ describe('share-scoped file routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers['content-disposition']).toContain('attachment');
+  });
+
+  it('names a shared image after the format it is stored in', async () => {
+    getSharedLinkFile.mockResolvedValue({
+      file: {
+        file_id: 'file-1',
+        source: 'local',
+        filepath: '/uploads/owner/file-1',
+        type: 'image/webp',
+        filename: 'chart.png',
+      },
+      hasSnapshots: true,
+    });
+
+    const response = await request(buildApp()).get('/api/share/share-123/files/file-1/download');
+
+    expect(response.headers['content-disposition']).toContain('chart.webp');
   });
 
   it('downloads stored text for a snapshotted text-source file', async () => {

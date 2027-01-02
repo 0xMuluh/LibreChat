@@ -68,6 +68,8 @@ import {
   type OpenIDRefreshFlightMethods,
 } from './openidRefreshFlight';
 import { createResourceLockMethods, type ResourceLockMethods } from './resourceLock';
+import { createProcessPresenceMethods, type ProcessPresenceMethods } from './processPresence';
+export type { ProcessPresenceMethods };
 export {
   createMCPAuthorizationFenceRetryStorage,
   type MCPAuthorizationFenceRetryStorage,
@@ -82,8 +84,14 @@ import {
   DEFAULT_REFRESH_TOKEN_EXPIRY,
   type SessionMethods,
 } from './session';
+import { createUserTextKeyMethods, type UserTextKeyMethods } from './textKey';
 import { createPasskeyMethods, type PasskeyMethods } from './passkey';
-import { createUserMethods, DEFAULT_SESSION_EXPIRY, type UserMethods } from './user';
+import {
+  createUserMethods,
+  UserNotDeletedError,
+  DEFAULT_SESSION_EXPIRY,
+  type UserMethods,
+} from './user';
 import { createTokenMethods, type TokenMethods } from './token';
 import { createTokenListMethods, type TokenListMethods } from './tokenList';
 import { createRoleMethods, RoleConflictError, RoleDeletionError } from './role';
@@ -92,6 +100,7 @@ import { createFileStorageMethods } from './fileStorage';
 import { createFileMethods } from './file';
 export { createFileStorageMethods } from './fileStorage';
 export type { FileClaims, FileClaimsQuery } from './fileStorage';
+export type { ArtifactLinkBasis, LinkPublisher } from './exhibit/link';
 export type { ServedArtifact, ServedArtifactKey, ServedArtifactFile } from './exhibit/serve';
 /* Memories */
 import { createMemoryMethods, type MemoryMethods } from './memory';
@@ -132,7 +141,12 @@ export type {
   ChannelSummaryScope,
   ChannelSummaryRow,
 } from './channelSummary';
-export type { AgentKeyRunIdentity, AgentKeyRunEnd, AgentKeyRunMethods } from './agentKeyRun';
+export type {
+  AgentKeyRunIdentity,
+  AgentKeyRunEnd,
+  AgentKeyRunMethods,
+  ProcessKeyRun,
+} from './agentKeyRun';
 export type {
   ChannelRunStorage,
   ChannelExecutionContext,
@@ -149,6 +163,7 @@ import { createMCPServerMethods, type MCPServerMethods } from './mcpServer';
 import { createCodeEnvironmentMethods, type CodeEnvironmentMethods } from './codeEnvironment';
 /* Plugin Auth */
 import { createPluginAuthMethods, type PluginAuthMethods } from './pluginAuth';
+import { createAgentSecretMethods, type AgentSecretMethods } from './agentSecret';
 /* Permissions */
 import { createAccessRoleMethods, type AccessRoleMethods } from './accessRole';
 import { createUserGroupMethods, type UserGroupMethods, type UserGroupDeps } from './userGroup';
@@ -247,6 +262,7 @@ import {
   validateSkillName,
   validateSkillBody,
   validateRelativePath,
+  PACKAGE_PATH_CHARS,
   validateSkillFrontmatter,
   getCanonicalSkillFrontmatterKey,
   normalizeSkillFrontmatterKeys,
@@ -342,6 +358,7 @@ export {
   runAfterTransaction,
   RoleConflictError,
   RoleDeletionError,
+  UserNotDeletedError,
   MCPAuthorityProofError,
   MAX_MCP_AUTHORITY_TARGETS,
   REFRESH_TOKEN_ROTATED,
@@ -368,6 +385,7 @@ export {
   validateSkillName,
   validateSkillBody,
   validateRelativePath,
+  PACKAGE_PATH_CHARS,
   validateSkillFrontmatter,
   getCanonicalSkillFrontmatterKey,
   normalizeSkillFrontmatterKeys,
@@ -409,7 +427,9 @@ export type AllMethods = {
   RunBudgetMethods &
   AgentKeyRunMethods &
   ResourceLockMethods &
+  ProcessPresenceMethods &
   PasskeyMethods &
+  UserTextKeyMethods &
   RoleMethods &
   KeyMethods &
   FileMethods &
@@ -429,6 +449,7 @@ export type AllMethods = {
   RetentionHoldMethods &
   AccessRoleMethods &
   PluginAuthMethods &
+  AgentSecretMethods &
   ActionMethods &
   LegacyMethods &
   HandoffMethods &
@@ -708,10 +729,12 @@ export function createMethods(
     ...createRefreshTokenBridgeMethods(mongoose),
     ...createOpenIDRefreshFlightMethods(mongoose),
     ...createResourceLockMethods(mongoose),
+    ...createProcessPresenceMethods(mongoose),
     ...createRunBudgetMethods(mongoose),
     ...createAgentKeyRunMethods(mongoose),
     ...createSubagentContentMethods(mongoose),
     ...createPasskeyMethods(mongoose),
+    ...createUserTextKeyMethods(mongoose),
     withRoleRecovery,
     ...roleMethods,
     ...createKeyMethods(mongoose, deps),
@@ -735,6 +758,7 @@ export function createMethods(
     ...createShareMethods(mongoose),
     ...createRetentionHoldMethods(mongoose),
     ...createPluginAuthMethods(mongoose),
+    ...createAgentSecretMethods(mongoose),
     /* Tier 1 */
     ...actionMethods,
     ...createLegacyMethods(mongoose),
@@ -852,6 +876,7 @@ export {
 export type {
   UserMethods,
   PasskeyMethods,
+  UserTextKeyMethods,
   SessionMethods,
   TokenMethods,
   RefreshTokenBridgeMethods,
@@ -888,6 +913,7 @@ export type {
   SharedLinkAccessRecord,
   AccessRoleMethods,
   PluginAuthMethods,
+  AgentSecretMethods,
   ActionMethods,
   LegacyMethods,
   HandoffMethods,

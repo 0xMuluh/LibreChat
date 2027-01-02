@@ -8,6 +8,7 @@ import {
   resolveFederatedSamlSubject,
   resolveSamlRole,
   resolveSamlSubject,
+  samlProfile,
   TRANSIENT_SAML_NAME_ID_FORMAT,
 } from './saml';
 
@@ -49,6 +50,36 @@ describe('resolveSamlSubject', () => {
       ).toEqual({ error: 'issuer_mismatch' });
     },
   );
+});
+
+describe('samlProfile', () => {
+  test.each([
+    ['one@example.com', 'one@example.com', undefined],
+    [['one@example.com', 'one@example.com'], 'one@example.com', undefined],
+    [undefined, '', undefined],
+    [' ', '', undefined],
+    [[], '', undefined],
+    [['', null], '', undefined],
+    ['"A B"@example.com', '', ['"A B"@example.com']],
+    [['a@example.com', 'b@other.example', 7], '', ['a@example.com', 'b@other.example']],
+    ['login', '', []],
+    [{ mail: 'a@example.com' }, '', []],
+  ])('separates an unusable address from a missing one: %p', (claim, email, rejected) => {
+    const profile = samlProfile({ email: claim }, {});
+    expect(profile.email).toBe(email);
+    expect(profile.rejected).toEqual(rejected);
+  });
+
+  test.each([
+    [{ displayName: 'Ada Lovelace', given_name: 'Ada' }, 'Ada Lovelace', 'Ada'],
+    [{ 'urn:oid:2.16.840.1.113730.3.1.241': ['Ada Lovelace'] }, 'Ada Lovelace', 'ada.l@utu.fi'],
+    [{ 'urn:oid:2.5.4.42': 'Ada', 'urn:oid:2.5.4.4': 'Lovelace' }, 'Ada Lovelace', 'Ada'],
+    [{ username: 'adal' }, 'Ada L', 'adal'],
+  ])('reads the name under the attributes universities send: %p', (claims, name, username) => {
+    expect(
+      samlProfile({ email: 'ada.l@utu.fi', ...claims }, { name: 'configured-but-absent' }),
+    ).toMatchObject({ name, username });
+  });
 });
 
 describe('SAML request correlation', () => {

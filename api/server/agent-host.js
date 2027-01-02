@@ -31,9 +31,11 @@ const {
   createRunAsker,
   setNotesConfig,
   createRunCharges,
+  createExitSignal,
   awaitRunStorage,
   createRunSecrets,
   createProgramRunner,
+  createSubmissionRouter,
   createRunQueueClient,
   createRunViolationReport,
   createRunSignInClient,
@@ -113,6 +115,7 @@ const mount = (app, appConfig) => {
   });
 
   if (telemetry.enabled) app.use(telemetry.telemetryMiddleware);
+  app.use(createSubmissionRouter());
   app.use(capabilityContextMiddleware);
   app.use(attachAuditPolicy);
   app.post(
@@ -160,7 +163,7 @@ const open = async ({ config, settings, address }) => {
   const { agents } = config.endpoints;
   runSignIn.use(createRunSignInClient(settings));
   ask = createRunAsker(settings);
-  db.runCharges.use(createRunCharges(settings));
+  db.runCharges.use(createRunCharges(settings, createExitSignal()));
   await runAsSystem(async () => {
     await initializeMCPs({ sealed: true });
     await initializeOAuthReconnectManager();

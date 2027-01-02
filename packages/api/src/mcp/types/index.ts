@@ -22,9 +22,9 @@ import type {
   UIResource,
   TMCPAppOperationLimits,
 } from 'librechat-data-provider';
-import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import type { StdioServerParameters } from '@modelcontextprotocol/client/stdio';
 import type { TokenMethods, IUser } from '@librechat/data-schemas';
+import type { Transport } from '@modelcontextprotocol/client';
 import type { LCTool } from '@librechat/agents';
 import type {
   OboTokenResolver,
@@ -233,6 +233,11 @@ export type ParsedServerConfig = MCPOptions & {
    * stored config remains safe if the author's role is downgraded.
    */
   author?: string;
+  /**
+   * The agent whose own key this copy of the configuration is used with; see `bindAgentKey`. It is
+   * set for one run and never stored. `allowed` says whether agents may have keys at all.
+   */
+  agentKey?: { agentId: string; allowed: boolean };
 };
 
 export type AddServerResult = {

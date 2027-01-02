@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { TAgentsEndpoint } from 'librechat-data-provider';
+import type { AppConfig } from '@librechat/data-schemas';
 import type { RunHostTarget } from './client';
 import { assertServiceTokens } from './intake';
 import { assertRunHostKeys } from './secrets';
@@ -19,6 +20,23 @@ export interface RunHostSettings {
   programPingMs: number;
   /** After how long without a sign of the other side that connection ends, and the program. */
   programIdleMs: number;
+  /** How long the run process sends a charge again while nothing answers. */
+  chargeAwayMs: number;
+  /** How long it sends one again that the web process could not write. */
+  chargeFailedMs: number;
+}
+
+/**
+ * Reads how long queued work waits for a run process, in minutes, as the setting stands now. Where
+ * runs execute in the web process nothing can be away, and nothing waits.
+ */
+export function bindHostWait(
+  getAppConfig: (options: { baseOnly: true }) => Promise<Pick<AppConfig, 'endpoints'> | undefined>,
+): () => Promise<number> {
+  return async () => {
+    const config = await getAppConfig({ baseOnly: true });
+    return config?.endpoints?.agents?.host?.startWithinMinutes ?? 0;
+  };
 }
 
 /**
@@ -63,5 +81,7 @@ export function readRunHostSettings(
     ticketGraceMs: settings.ticketGraceMs,
     programPingMs: settings.programPingMs,
     programIdleMs: settings.programIdleMs,
+    chargeAwayMs: settings.chargeAwayMs,
+    chargeFailedMs: settings.chargeFailedMs,
   };
 }

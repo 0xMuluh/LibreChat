@@ -19,7 +19,6 @@ const {
 const {
   requireJwtAuth,
   strictConfigMiddleware,
-  checkBan,
   uaParser,
   moderateText,
   messageIpLimiter,
@@ -79,6 +78,7 @@ module.exports = function sessionHandoff(readiness) {
     getLegacyPii: (req) => req.config?.messageFilter?.pii,
     getFilters: (req) => req.config?.filters,
     getKey: () => process.env.CREDS_KEY ?? '',
+    store: db,
   });
   const filters = createMessageFilterPii({
     onTraversalFailure: reportLocatorTraversalFailure,
@@ -94,7 +94,6 @@ module.exports = function sessionHandoff(readiness) {
     readiness,
     requireJwtAuth,
     strictConfigMiddleware,
-    checkBan,
     uaParser,
     captureOrigin,
   );

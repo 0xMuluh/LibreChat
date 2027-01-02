@@ -152,7 +152,10 @@ export type {
   StoredToken,
   LinkedIntegration,
 } from './methods/connection';
-export { createIntegrationAccounts } from './methods/integrationAccount';
+export {
+  createIntegrationAccounts,
+  UnreadableIntegrationToken,
+} from './methods/integrationAccount';
 export type {
   IntegrationAccounts,
   IntegrationAccountRef,
@@ -232,6 +235,7 @@ export {
   SUBAGENT_TRANSCRIPT_SOURCE_BYTE_LIMIT,
   RoleConflictError,
   RoleDeletionError,
+  UserNotDeletedError,
   REFRESH_TOKEN_ROTATED,
   DEFAULT_REFRESH_TOKEN_EXPIRY,
   DEFAULT_SESSION_EXPIRY,
@@ -247,6 +251,7 @@ export {
   validateSkillName,
   validateSkillBody,
   validateRelativePath,
+  PACKAGE_PATH_CHARS,
   inferSkillFileCategory,
   filterExistingSkillIds,
   validateSkillFrontmatter,
@@ -352,7 +357,7 @@ export {
 export type { DetachedLogSource } from './config/protectedLogs';
 export { default as logger, baseLogFormat } from './config/winston';
 export { default as meiliLogger } from './config/meiliLogger';
-export { jsonTruncateFormat, redactMessage } from './config/parsers';
+export { jsonTruncateFormat, redactKeys, redactMessage } from './config/parsers';
 export {
   tenantStorage,
   getTenantId,
