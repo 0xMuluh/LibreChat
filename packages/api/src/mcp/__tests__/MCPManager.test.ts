@@ -44,17 +44,17 @@ import { getMCPToolApprovalAuthKind } from '~/mcp/approval';
 import { OAuthLifecycleRelay } from '~/mcp/oauth/pending';
 import { OpenIDReauthRequiredError } from '~/utils/oidc';
 import { getMCPAgentConnectionKey } from '~/mcp/utils';
-import { createTurnUsage } from '~/insights/record';
 import { withAddonRunStart } from '~/addons/trigger';
+import { createTurnUsage } from '~/insights/record';
 import { isMCPDomainAllowed } from '~/auth/domain';
 import * as toolsChanged from '~/mcp/toolsChanged';
 import { FlowStateManager } from '~/flow/manager';
 import { MCPConnection } from '~/mcp/connection';
 import { MCPManager } from '~/mcp/MCPManager';
 import { setNotesConfig } from '~/notes/mcp';
-import { hooks } from '~/addons/registry';
 import * as graphUtils from '~/utils/graph';
 import { processMCPEnv } from '~/utils/env';
+import { hooks } from '~/addons/registry';
 
 // Mock external dependencies
 jest.mock('@librechat/data-schemas', () => ({

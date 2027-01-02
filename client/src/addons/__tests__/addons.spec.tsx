@@ -2,10 +2,10 @@ import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import type { AddonModule } from '../loader';
 import type { AddonHost } from '../host';
+import { AddonNoteHeaders, AddonReportHeaders } from '../slots';
 import { addonRefusalText, addonRefusalOf } from '../refusal';
 import { useAddonSlots, resetAddonSlots } from '../registry';
 import { loadAddonModules } from '../loader';
-import { AddonNoteHeaders, AddonReportHeaders } from '../slots';
 import { addonUrl } from '../host';
 
 const mockAuthenticatedFetch = jest.fn();

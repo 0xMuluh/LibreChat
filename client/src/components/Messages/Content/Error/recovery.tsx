@@ -44,8 +44,8 @@ import useGetAddedConvo from '~/hooks/Conversations/useGetAddedConvo';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { useLocalize, useNavigateToConvo } from '~/hooks';
 import { isSubmittableMessage } from '~/utils/messages';
-import { addonRefusalOf } from '~/addons/refusal';
 import { ChatContext } from '~/Providers/ChatContext';
+import { addonRefusalOf } from '~/addons/refusal';
 
 /** What the card says the actions do, matched to the ones it offers. */
 function getExplanationKey({ canRetry, branchTargetId }: AttachmentRecovery): TranslationKeys {

@@ -157,7 +157,7 @@ it.each([
       </QueryClientProvider>
     </Provider>,
   );
-  expect(await screen.findByRole('button', { name: 'Choose file' })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Choose file' })).toBeEnabled());
   fireEvent.change(container.querySelector('input[type="file"]')!, {
     target: { files: [new File(['[]'], 'conversations.json', { type: 'application/json' })] },
   });

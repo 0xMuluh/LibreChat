@@ -20,8 +20,8 @@ import {
   setAddonAuditRecorder,
   ADDON_DECISION_DEADLINE_MS,
 } from './registry';
-import { asTurn } from '~/agents/chat/turn.helper';
 import { withAddonRunStart, withAddonRunTrigger } from './trigger';
+import { asTurn } from '~/agents/chat/turn.helper';
 
 const request = (body: Record<string, unknown> = {}) =>
   ({ user: { id: 'alice' }, body }) as unknown as ServerRequest & Request;
