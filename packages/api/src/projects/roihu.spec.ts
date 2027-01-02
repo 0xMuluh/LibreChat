@@ -64,6 +64,8 @@ function fakeWorld(
     userFull?: boolean;
     /** Reports that are not the user's own. */
     foreign?: string[];
+    /** What Roihu answers to the cancellation of a job. */
+    cancelStatus?: number;
   } = {},
 ) {
   const routes: Record<
@@ -288,6 +290,9 @@ function fakeWorld(
       });
     }
     if (jobMatch && method === 'DELETE') {
+      if (opts.cancelStatus) {
+        return reply(opts.cancelStatus, { message: 'not cancelled' });
+      }
       jobs[jobMatch[1]].state = 'CANCELLED';
       return reply(204);
     }
@@ -295,6 +300,7 @@ function fakeWorld(
   }) as unknown as typeof fetch;
 
   const foreign = new Set(opts.foreign ?? []);
+  const onEvent = jest.fn();
   const deps: RoihuDeps = {
     config: () => opts.config ?? config,
     fetch: fetchFake,
@@ -302,10 +308,12 @@ function fakeWorld(
     decrypt: async (v) => v.replace(/^enc\((.*)\)$/, '$1'),
     readScript: (_dir, name) => `#!/bin/bash\n# ${name}\necho run\n`,
     getChatProject: async (_user, report) => (foreign.has(report) ? null : { _id: report }),
+    onEvent,
   };
   return {
     client: createRoihuClient(deps),
     deps,
+    onEvent,
     routes,
     jobs,
     calls,
@@ -875,17 +883,18 @@ describe('session containers on a server install', () => {
 
 describe('the events of report sessions', () => {
   const launch = { ...goodInput, report: R1 };
+  const local = { config: { ...config, relayUrl: '' } };
 
   function open(opts: Parameters<typeof fakeWorld>[0]) {
-    const onEvent = jest.fn();
-    const handlers = createRoihuHandlers({ ...fakeWorld(opts).deps, onEvent });
+    const w = fakeWorld(opts);
+    const handlers = createRoihuHandlers(w.deps);
     /** Sends one request of a user and gives the status of the answer. */
     const send = async (name: keyof RoihuHandlers, body: object) => {
       const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
       await handlers[name]({ user: { id: 'u1' }, query: {}, body } as never, res as never);
       return res.status.mock.calls[0]?.[0] ?? 200;
     };
-    return { onEvent, send };
+    return { ...w, send };
   }
 
   it.each([
@@ -905,11 +914,69 @@ describe('the events of report sessions', () => {
     ]);
   });
 
-  it('tell of a computer linked once', async () => {
-    const { onEvent, send } = open({ config: { ...config, relayUrl: '' } });
+  it('tell of a computer linked once and disconnected, which ends no session', async () => {
+    const { onEvent, send } = open(local);
     expect(await send('linkMachine', { pairing: 'omicsbase-machine:lab' })).toBe(200);
     expect(await send('linkMachine', { pairing: 'omicsbase-machine:lab' })).toBe(409);
-    expect(onEvent.mock.calls).toEqual([['report.machine.linked', { userId: 'u1' }]]);
+    expect(await send('openSession', { report: R1 })).toBe(200);
+    expect(await send('stopSession', { report: R1 })).toBe(200);
+    expect(onEvent.mock.calls).toEqual([
+      ['report.machine.linked', { userId: 'u1' }],
+      ['report.session.opened', { report: R1, userId: 'u1' }],
+      ['report.machine.unlinked', { userId: 'u1' }],
+    ]);
+  });
+
+  it('tell whose computer a pairing code linked, and of no refused code', async () => {
+    const { client, onEvent, send } = open({});
+    const code = pairingCode(await client.pair('u2'));
+    expect(await send('claimPairing', { code, name: 'lab-pc' })).toBe(201);
+    expect(await send('claimPairing', { code, name: 'lab-pc' })).toBe(404);
+    expect(onEvent.mock.calls).toEqual([['report.machine.linked', { userId: 'u2' }]]);
+  });
+
+  it("tell of no other person's report, on the cluster or on a computer of one's own", async () => {
+    const cluster = open({ imageExists: true, foreign: [R2] });
+    expect(await cluster.send('launchSession', { ...launch, report: R2 })).toBe(404);
+    expect(cluster.calls).toEqual([]);
+    expect(cluster.onEvent).not.toHaveBeenCalled();
+
+    const machine = open({ ...local, foreign: [R2] });
+    await machine.client.link('u1', 'omicsbase-machine:lab');
+    machine.onEvent.mockClear();
+    expect(await machine.send('openSession', { report: R2 })).toBe(404);
+    expect(await machine.send('stopSession', { report: R2 })).toBe(200);
+    expect(machine.onEvent.mock.calls).toEqual([['report.machine.unlinked', { userId: 'u1' }]]);
+  });
+
+  it('tell of no end of a session whose job was not cancelled, and the user is told', async () => {
+    const refused = fakeWorld({ imageExists: true, cancelStatus: 500 });
+    await refused.client.launch('u1', R1, goodInput);
+    const expired = fakeWorld({ imageExists: true });
+    await expired.client.launch('u1', R1, goodInput);
+    expired.expireToken();
+    for (const [w, why] of [
+      [refused, /^Roihu did not confirm .* It ends at its time limit/],
+      [expired, /^Your CSC access token has expired.* It ends at its time limit/],
+    ] as const) {
+      w.onEvent.mockClear();
+      expect(await w.client.stop('u1', R1)).toMatchObject({
+        state: 'ended',
+        message: expect.stringMatching(why),
+      });
+      expect(w.routes).toEqual({});
+      expect(w.onEvent).not.toHaveBeenCalled();
+    }
+  });
+
+  it('tell of the end of a session whose job was gone already', async () => {
+    const w = fakeWorld({ imageExists: true, cancelStatus: 404 });
+    await w.client.launch('u1', R1, goodInput);
+    expect(await w.client.stop('u1', R1)).toMatchObject({ message: 'Your session was stopped.' });
+    expect(w.onEvent).toHaveBeenLastCalledWith('report.session.stopped', {
+      report: R1,
+      userId: 'u1',
+    });
   });
 
   it('tell of nothing that was refused', async () => {

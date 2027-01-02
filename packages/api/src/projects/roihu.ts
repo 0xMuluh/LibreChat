@@ -246,9 +246,9 @@ export interface RoihuDeps {
   encrypt?: (value: string) => Promise<string>;
   decrypt?: (value: string) => Promise<string>;
   readScript?: (dir: string, name: string) => string;
-  /** The user's report, or null: session containers start only for the user's own reports. */
-  getChatProject?: (userId: string, projectId: string) => Promise<unknown>;
-  /** Told of each session started, opened or stopped and each computer linked. */
+  /** The user's report, or null: sessions start and open only for the user's own reports. */
+  getChatProject: (userId: string, projectId: string) => Promise<unknown>;
+  /** Told of each session started, opened or stopped and each computer linked or disconnected. */
   onEvent?: ReportEventListener;
 }
 
@@ -591,6 +591,12 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     return c;
   }
 
+  async function requireOwnReport(userId: string, report: string): Promise<void> {
+    if (!(await deps.getChatProject(userId, report))) {
+      throw new UserFacingError(404, 'Report not found.');
+    }
+  }
+
   async function launch(userId: string, report: string, input: LaunchInput): Promise<SessionView> {
     const c = configFor('Reports on Roihu', [
       'imageTag',
@@ -598,6 +604,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       'relayUrl',
       'relayFingerprint',
     ]);
+    await requireOwnReport(userId, report);
     const jobs = (await userRoutes(userId)).filter((r) => !isMachine(r.meta)) as Array<
       RouterRoute & { meta: JobMeta | ContainerMeta }
     >;
@@ -762,6 +769,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       await removeRoute(userId, route.route).catch(() => undefined);
       throw e;
     }
+    deps.onEvent?.('report.session.started', { report, userId, place: 'cluster' });
     return {
       report,
       state: needsImage ? 'preparing' : 'queued',
@@ -775,12 +783,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
   /** A session container for one of the user's own reports on this server, from the launcher. */
   async function start(userId: string, report: string): Promise<SessionView> {
     configFor('Reports sessions', ['launcherUrl', 'launcherSecret']);
-    if (!deps.getChatProject) {
-      throw new Error('getChatProject is needed to start session containers');
-    }
-    if (!(await deps.getChatProject(userId, report))) {
-      throw new UserFacingError(404, 'Report not found.');
-    }
+    await requireOwnReport(userId, report);
     const { status, data } = await router('POST', '/sessions', { user: userId, report }, true);
     if (status === 409) {
       throw new UserFacingError(409, 'This report already has a Reports session.');
@@ -800,10 +803,13 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     if (status !== 201) {
       throw new Error(`launcher answered ${status}`);
     }
+    deps.onEvent?.('report.session.started', { report, userId, place: 'server' });
     return { report, state: 'starting', launchedAt: Math.floor(Date.now() / 1000) };
   }
 
   async function openLink(userId: string, report: string): Promise<string> {
+    // The user's own machine serves every report, so its route does not say whose this one is.
+    await requireOwnReport(userId, report);
     const r = routeFor(await userRoutes(userId), report);
     if (!r) {
       throw new UserFacingError(404, 'You have no Reports session on Roihu.');
@@ -812,6 +818,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     if (status !== 200 || !data?.url) {
       throw new UserFacingError(404, 'You have no Reports session on Roihu.');
     }
+    deps.onEvent?.('report.session.opened', { report, userId });
     return data.url as string;
   }
 
@@ -823,6 +830,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     const m = r.meta;
     if (isMachine(m)) {
       await removeRoute(userId, r.route);
+      deps.onEvent?.('report.machine.unlinked', { userId });
       return {
         state: 'ended',
         message:
@@ -841,28 +849,37 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
       if (status !== 204 && status !== 404) {
         throw new Error(`launcher answered ${status}`);
       }
+      deps.onEvent?.('report.session.stopped', { report: m.report, userId });
       return { report: m.report, state: 'ended', message: 'Your session was stopped.' };
     }
+    /** Why the session's job may still be running. */
+    let problem: string | undefined;
     try {
       const token = await decrypt(m.token);
       for (const id of [m.jobId, m.prepJobId]) {
-        if (id) {
-          await firecrest(token, 'DELETE', `/compute/{system}/jobs/${id}`);
+        const answer = id && (await firecrest(token, 'DELETE', `/compute/{system}/jobs/${id}`));
+        // 404: the job had ended. Preparing the image is no session, and usually ended long ago.
+        if (answer && id === m.jobId && answer.status >= 300 && answer.status !== 404) {
+          problem = 'Roihu did not confirm that the job was cancelled.';
         }
       }
     } catch (e) {
       if (!(e instanceof UserFacingError && e.status === 401)) {
         throw e;
       }
-      await removeRoute(userId, r.route);
+      problem = 'Your CSC access token has expired, so the job could not be cancelled from here.';
+    }
+    await removeRoute(userId, r.route);
+    if (problem) {
       return {
         report: m.report,
         state: 'ended',
-        message:
-          'Your CSC access token has expired, so the job could not be cancelled from here. It ends at its time limit, or cancel it in the Roihu web interface.',
+        message: `${problem} It ends at its time limit, or cancel it in the Roihu web interface.`,
       };
     }
-    await removeRoute(userId, r.route);
+    if (m.report) {
+      deps.onEvent?.('report.session.stopped', { report: m.report, userId });
+    }
     return { report: m.report, state: 'ended', message: 'Your session was stopped.' };
   }
 
@@ -931,6 +948,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     if (status !== 201 || !data?.session_key) {
       throw new Error(`router answered ${status} to a pairing claim`);
     }
+    deps.onEvent?.('report.machine.linked', { userId: data.user as string });
     return {
       relayUrl: c.relayUrl,
       relayFingerprint: c.relayFingerprint,
@@ -971,6 +989,7 @@ export function createRoihuClient(deps: RoihuDeps): RoihuClient {
     if (status !== 201) {
       throw new Error(`router answered ${status} to a link request`);
     }
+    deps.onEvent?.('report.machine.linked', { userId });
     /* The tunnel and the machine's agent need a moment: until it first answers, view() says
      * it is connecting, not that the machine is switched off. */
     const r = await machineRoute(userId);
@@ -1029,49 +1048,25 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
       }
     };
 
-  const launching = (
-    place: 'server' | 'cluster',
-    launch: (userId: string, report: string) => Promise<SessionView>,
-  ): Handler =>
-    wrap(async (userId, req) => {
-      const report = requestedReport(req);
-      const session = await launch(userId, report);
-      deps.onEvent?.('report.session.started', { report, userId, place });
-      return session;
-    });
-
   return {
     getSession: wrap((userId, req) => client.view(userId, requestedReport(req))),
     listSessions: wrap(async (userId) => ({ sessions: await client.list(userId) })),
     launchSession: async (req: AuthedRequest, res: Response): Promise<Response> => {
       // A server install with a launcher starts a container: no form to fill in.
       if (deps.config()?.launcherUrl) {
-        return launching('server', client.start)(req, res);
+        return wrap((userId, r) => client.start(userId, requestedReport(r)))(req, res);
       }
       const { input, errors } = validateLaunch(req.body);
       if (!input) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Check the highlighted fields.', fields: errors });
       }
-      return launching('cluster', (userId, report) => client.launch(userId, report, input))(
-        req,
-        res,
-      );
+      return wrap((userId, r) => client.launch(userId, requestedReport(r), input))(req, res);
     },
-    openSession: wrap(async (userId, req) => {
-      const report = requestedReport(req);
-      const url = await client.openLink(userId, report);
-      deps.onEvent?.('report.session.opened', { report, userId });
-      return { url };
-    }),
-    stopSession: wrap(async (userId, req) => {
-      const report = requestedReport(req);
-      const session = await client.stop(userId, report);
-      if (session.state === 'ended') {
-        deps.onEvent?.('report.session.stopped', { report, userId });
-      }
-      return session;
-    }),
+    openSession: wrap(async (userId, req) => ({
+      url: await client.openLink(userId, requestedReport(req)),
+    })),
+    stopSession: wrap((userId, req) => client.stop(userId, requestedReport(req))),
     startPairing: wrap((userId) => client.pair(userId)),
     linkMachine: async (req: AuthedRequest, res: Response): Promise<Response> => {
       const { pairing } = (req.body ?? {}) as { pairing?: unknown };
@@ -1079,11 +1074,7 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Paste the pairing string your computer printed.' });
       }
-      return wrap(async (userId) => {
-        const session = await client.link(userId, pairing);
-        deps.onEvent?.('report.machine.linked', { userId });
-        return session;
-      })(req, res);
+      return wrap((userId) => client.link(userId, pairing))(req, res);
     },
     claimPairing: async (req: AuthedRequest, res: Response): Promise<Response> => {
       res.setHeader('Cache-Control', 'no-store');
