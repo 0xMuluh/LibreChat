@@ -62,7 +62,7 @@ describe('shared header glyphs', () => {
   });
 
   it('retains a bounded stack and overflow count', () => {
-    const { container } = render(
+    render(
       <StackedToolIcons
         mcpServerNames={SERVERS}
         toolNames={['web_search', 'read_file']}
