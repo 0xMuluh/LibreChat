@@ -85,6 +85,17 @@ import {
   MCPQuestionDeclinedError,
 } from './questions';
 import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNamedNoteTool,
+  isNoteBoundServer,
+  isAgentReviewTool,
+  isAgentCellReadTool,
+  isNoteBoundServerTool,
+  NOTES_MCP_SERVER,
+  NOTE_CALLER_META,
+} from '~/notes/mcp';
+import {
   getMCPConnectionPoolKey,
   getMCPUserConnectionPoolKey,
   MCP_APPS_CAPABILITY_PROFILE,
@@ -105,17 +116,6 @@ import {
   isMCPInitializationError,
   createScheduledMCPTransportError,
 } from './errors';
-import {
-  bindNoteThread,
-  isAgentCellTool,
-  isNamedNoteTool,
-  isNoteBoundServer,
-  isAgentReviewTool,
-  isAgentCellReadTool,
-  isNoteBoundServerTool,
-  NOTES_MCP_SERVER,
-  NOTE_CALLER_META,
-} from '~/notes/mcp';
 import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,
