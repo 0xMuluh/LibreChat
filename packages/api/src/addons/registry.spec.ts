@@ -367,7 +367,7 @@ describe('write guard', () => {
     const refused = await run();
     expect(refused.next).not.toHaveBeenCalled();
     expect(refused.res.status).toHaveBeenCalledWith(423);
-    expect(refused.res.json).toHaveBeenCalledWith({ error: 'No room' });
+    expect(refused.res.json).toHaveBeenCalledWith({ error: 'No room', message: 'No room' });
 
     fn.mockImplementationOnce(() => {
       throw new Error('no store');

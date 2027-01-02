@@ -363,7 +363,8 @@ export async function refuseConversationWrite(
   if (reason === WRITE_UNCHECKED && denyEvent(req, res, reason)) {
     return true;
   }
-  res.status(423).json({ error: reason });
+  // The app's upload code reads `message`, the field of the upload routes' own errors.
+  res.status(423).json({ error: reason, ...(kind === 'file.upload' && { message: reason }) });
   return true;
 }
 

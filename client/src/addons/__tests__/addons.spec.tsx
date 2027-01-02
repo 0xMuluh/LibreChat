@@ -247,5 +247,12 @@ describe('add-on refusals', () => {
       'Locked.',
     );
     expect(addonRefusalOf(new Error('Request failed with status code 500'))).toBeUndefined();
+    expect(addonRefusalOf(null)).toBeUndefined();
+  });
+
+  it('reads the reason of an upload refused over an event stream', () => {
+    const failed = (code: number) => ({ code, response: { data: { message: 'Lab A: no room.' } } });
+    expect(addonRefusalOf(failed(423))).toBe('Lab A: no room.');
+    expect(addonRefusalOf(failed(413))).toBeUndefined();
   });
 });

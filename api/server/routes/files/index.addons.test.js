@@ -3,7 +3,7 @@ const os = require('os');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
-const { loadWriteGuard } = require('~/test/helpers/writeGuard');
+const { loadWriteGuard } = require('~/test/helpers/addon');
 
 let mockUploads;
 
@@ -69,7 +69,10 @@ describe('the write guard of an add-on on file uploads', () => {
       const refused = await upload(url);
 
       expect(refused.status).toBe(423);
-      expect(refused.body).toEqual({ error: 'There is no room for more files.' });
+      expect(refused.body).toEqual({
+        error: 'There is no room for more files.',
+        message: 'There is no room for more files.',
+      });
       expect(guard).toHaveBeenCalledTimes(1);
       expect(guard).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'user-1', conversationId: '', kind: 'file.upload' }),

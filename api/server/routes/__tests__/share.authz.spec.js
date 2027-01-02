@@ -66,7 +66,7 @@ const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
 const models = require('~/models');
 const { buildSharedLinkStartupPayload } = require('@librechat/api');
 const { forkSharedConversation } = require('~/server/utils/import/fork');
-const { loadWriteGuard } = require('~/test/helpers/writeGuard');
+const { loadWriteGuard } = require('~/test/helpers/addon');
 const shareRouter = require('../share');
 
 const buildApp = (user) => {

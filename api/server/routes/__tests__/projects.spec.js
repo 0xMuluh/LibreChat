@@ -101,7 +101,7 @@ jest.mock('~/server/utils/import/fork', () => ({ forkSharedConversation: jest.fn
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
 const mockRequireJwtAuth = jest.fn(require('~/server/middleware/requireJwtAuth'));
-const { loadWriteGuard } = require('~/test/helpers/writeGuard');
+const { loadWriteGuard } = require('~/test/helpers/addon');
 const projectsRouter = require('../projects');
 
 const app = express();
