@@ -81,7 +81,7 @@ function SourceFaviconStack({ sources }: { sources: ValidSource[] }) {
           className={classes(
             'border-border-medium bg-surface-secondary relative flex items-center justify-center rounded-full border',
             'h-[1.375rem] w-[1.375rem]',
-            i > 0 && '-ms-2.5',
+            i > 0 && '-ms-1',
           )}
           style={{ zIndex: MAX_VISIBLE_FAVICONS - i }}
         >
