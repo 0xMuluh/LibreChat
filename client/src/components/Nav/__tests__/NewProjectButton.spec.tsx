@@ -20,6 +20,7 @@ jest.mock('@librechat/client', () => {
   );
   return {
     Button,
+    ActionIcon: () => null,
     TooltipAnchor: ({ render: trigger }: { render: React.ReactNode }) => trigger,
   };
 });

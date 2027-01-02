@@ -17,6 +17,8 @@ import type {
   AgentTriggerDeliveryStatusRecord,
   AgentTriggerOrderingBlock,
   AgentTriggerLaneTail,
+  AgentTriggerAway,
+  AwayAgentTriggerDelivery,
   AgentTriggerWait,
   IAgentTriggerDelivery,
   IAgentTriggerDeliveryDocument,
@@ -69,6 +71,8 @@ const WAKE_BATCH = 50;
 const WAKE_TRY_MS = 5_000;
 /** A requeued batch found one of its receipts already removed by the dead-letter deadline. */
 const BATCH_RECEIPTS_EXPIRED = 'BATCH_RECEIPTS_EXPIRED';
+/** The code of a delivery whose run did not begin before its latest start. */
+const START_EXPIRED = 'START_EXPIRED';
 /** How long past its deadline the TTL monitor can leave a row: its sweep runs once a minute. */
 const TTL_SWEEP_MS = 60_000;
 const MAX_BATCH_SIZE = 8;
@@ -251,6 +255,8 @@ export interface EnqueueAgentTriggerDeliveryInput {
   producerLeaseUntil?: Date;
   /** How long its run may wait to start; absent, for as long as its attempts last. */
   wait?: AgentTriggerWait;
+  /** When its source wants the run to have started at the latest. */
+  startBy?: Date;
 }
 
 export type AgentTriggerProducerLeaseStatus =
@@ -534,8 +540,17 @@ export interface AgentTriggerDeliveryMethods {
       availableAt: Date;
       completionSettleUntil?: Date;
       wait?: AgentTriggerWait;
+      away?: AgentTriggerAway;
     },
   ) => Promise<boolean | 'expedited'>;
+  /**
+   * Those of these deliveries that wait for a run process, with what tells whether an earlier
+   * attempt may have started their run. One whose time ran out counts until its source has
+   * recorded that: no run began, so nothing of it is running.
+   */
+  listAwayAgentTriggerDeliveries: (
+    deliveryKeys: readonly string[],
+  ) => Promise<AwayAgentTriggerDelivery[]>;
   /**
    * How many deliveries wait to start a run, for the owner and for one source of theirs. A
    * delivery gathered into another's turn is not one of them. Counted no further than `limit`.
@@ -733,6 +748,8 @@ export interface AgentTriggerDeliveryMethods {
     recovery?: { required: boolean },
   ) => Promise<boolean>;
   getAgentTriggerDelivery: (deliveryKey: string) => Promise<AgentTriggerDeliveryRecord | null>;
+  /** Which of these deliveries were given up: nothing retries them unless an admin requeues. */
+  getDeadAgentTriggerDeliveryKeys: (deliveryKeys: readonly string[]) => Promise<string[]>;
   getAgentTriggerDeliveryStatus: (
     deliveryKey: string,
     user: string | Types.ObjectId,
@@ -903,6 +920,13 @@ function currentWait(
   return delivery.wait?.requeues === (delivery.requeueCount ?? 0) ? delivery.wait : undefined;
 }
 
+/** The same for the time since which no run process took its run. */
+function currentAway(
+  delivery: Pick<IAgentTriggerDelivery, 'away' | 'requeueCount'>,
+): AgentTriggerAway | undefined {
+  return delivery.away?.requeues === (delivery.requeueCount ?? 0) ? delivery.away : undefined;
+}
+
 /** Whether a delivery is put aside until a place frees, and not given another time since. */
 function isParked(
   delivery: Pick<IAgentTriggerDelivery, 'status' | 'availableAt' | 'wait' | 'requeueCount'>,
@@ -934,6 +958,7 @@ function toRecord(delivery: IAgentTriggerDelivery): AgentTriggerDeliveryRecord {
       ? undefined
       : shielded;
   const wait = currentWait(delivery);
+  const away = currentAway(delivery);
   const projectedStatus =
     shieldedCapability == null ? delivery.status : capabilityStatusProjection[shieldedCapability];
   return {
@@ -975,6 +1000,8 @@ function toRecord(delivery: IAgentTriggerDelivery): AgentTriggerDeliveryRecord {
       requeueCount: delivery.requeueCount,
     }),
     ...(wait != null && { wait }),
+    ...(away != null && { away }),
+    ...(delivery.startBy != null && { startBy: delivery.startBy }),
     ...(delivery.updatedAt != null && { updatedAt: delivery.updatedAt }),
     ...(delivery.envelopeBytes != null && {
       envelopeBytes: delivery.envelopeBytes,
@@ -2595,6 +2622,7 @@ export function createAgentTriggerDeliveryMethods(
       attempt?: number;
       completionSettleUntil?: Date;
       wait?: AgentTriggerWait;
+      away?: AgentTriggerAway;
     },
   ): Promise<boolean | 'expedited'> {
     const attemptFence = input.attempt == null ? {} : { attempts: input.attempt };
@@ -2622,6 +2650,7 @@ export function createAgentTriggerDeliveryMethods(
               availableAt,
               /** A delivery that waits for a place keeps the turn it first came with. */
               ...(input.wait == null ? { claimAvailableAt: availableAt } : { wait: input.wait }),
+              ...(input.away != null && { away: input.away }),
             },
             ...(input.completionSettleUntil != null && {
               $min: { completionSettleUntil: input.completionSettleUntil },
@@ -2643,6 +2672,70 @@ export function createAgentTriggerDeliveryMethods(
       }
     }
     return false;
+  }
+
+  async function listAwayAgentTriggerDeliveries(
+    deliveryKeys: readonly string[],
+  ): Promise<AwayAgentTriggerDelivery[]> {
+    if (deliveryKeys.length === 0) return [];
+    const rows = await Delivery()
+      .find({
+        deliveryKey: { $in: [...deliveryKeys] },
+        away: { $exists: true },
+        $or: [
+          {
+            status: { $in: ['pending', 'leased', 'capability_pending', 'capability_leased'] },
+            capabilityStatus: { $ne: 'dead' },
+            'lastError.retryable': { $ne: false },
+          },
+          { 'lastError.code': START_EXPIRED },
+        ],
+      })
+      .select({
+        deliveryKey: 1,
+        status: 1,
+        attempts: 1,
+        away: 1,
+        wait: 1,
+        requeueCount: 1,
+        'lastError.code': 1,
+        history: { $slice: -1 },
+      })
+      .lean<
+        Array<
+          Pick<
+            IAgentTriggerDelivery,
+            | 'deliveryKey'
+            | 'status'
+            | 'attempts'
+            | 'away'
+            | 'wait'
+            | 'requeueCount'
+            | 'lastError'
+            | 'history'
+          >
+        >
+      >();
+    return rows.flatMap((row) => {
+      if (currentAway(row) == null) return [];
+      const wait = currentWait(row);
+      let { attempts } = row;
+      if (row.lastError?.code === START_EXPIRED) {
+        /** Only a run that surely never started is given up for its time. */
+        attempts = 0;
+      } else if (row.status === 'leased' || row.status === 'capability_leased') {
+        /** A try that is under way is counted already, but has no outcome yet. */
+        attempts = row.history?.[0]?.attempt ?? 0;
+      }
+      return [
+        {
+          deliveryKey: row.deliveryKey,
+          attempts,
+          ...(row.history != null && { history: row.history }),
+          ...(wait != null && { wait }),
+        },
+      ];
+    });
   }
 
   async function countWaitingAgentTriggerDeliveries({
@@ -2883,6 +2976,7 @@ export function createAgentTriggerDeliveryMethods(
       availableAt: Date;
       completionSettleUntil?: Date;
       wait?: AgentTriggerWait;
+      away?: AgentTriggerAway;
     },
   ): Promise<boolean | 'expedited'> {
     if (!Number.isSafeInteger(input.attempt) || input.attempt <= 0) {
@@ -2934,6 +3028,7 @@ export function createAgentTriggerDeliveryMethods(
             capabilityClaimToken: 1,
             lastError: 1,
             wait: 1,
+            away: 1,
             ...(awaitsTerminalHandling && { expiresAt: 1 }),
           },
           $push: {
@@ -5568,6 +5663,17 @@ export function createAgentTriggerDeliveryMethods(
     return delivery == null ? null : toRecord(delivery);
   }
 
+  async function getDeadAgentTriggerDeliveryKeys(
+    deliveryKeys: readonly string[],
+  ): Promise<string[]> {
+    if (deliveryKeys.length === 0) return [];
+    const found = await Delivery()
+      .find({ deliveryKey: { $in: [...deliveryKeys] }, ...DEAD_SCOPE })
+      .select('deliveryKey')
+      .lean<Array<Pick<IAgentTriggerDelivery, 'deliveryKey'>>>();
+    return found.map((delivery) => delivery.deliveryKey);
+  }
+
   async function getAgentTriggerDeliveryStatus(
     deliveryKey: string,
     user: string | Types.ObjectId,
@@ -6258,6 +6364,7 @@ export function createAgentTriggerDeliveryMethods(
     getLastAgentTriggerLaneDelivery,
     beginAgentTriggerDeliveryAttempt,
     deferAgentTriggerDeliveryAttempt,
+    listAwayAgentTriggerDeliveries,
     completeAgentTriggerDelivery,
     settleManualSubscriptionCap,
     retireAgentTriggerDelivery,
@@ -6296,6 +6403,7 @@ export function createAgentTriggerDeliveryMethods(
     retryAgentTriggerDelivery,
     deadLetterAgentTriggerDelivery,
     getAgentTriggerDelivery,
+    getDeadAgentTriggerDeliveryKeys,
     getAgentTriggerDeliveryStatus,
     getManualSubscriptionReceipts,
     getAgentTriggerDeadLetters,

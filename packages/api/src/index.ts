@@ -44,6 +44,7 @@ export { limitExchanges } from './mcp/oauth/exchange';
 export * from './mcp/auth';
 export * from './mcp/zod';
 export * from './mcp/errors';
+export * from './mcp/questions';
 export * from './mcp/audit';
 export * from './mcp/loading';
 export * from './mcp/openid';
@@ -150,6 +151,7 @@ export * from './plugins';
 export * from './endpoints';
 /* Files */
 export * from './files';
+export { deliverImages } from './files/delivery';
 /* Images */
 export * from './images';
 /* Storage */

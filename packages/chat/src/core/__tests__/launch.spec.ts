@@ -72,10 +72,11 @@ describe('startGeneration', () => {
   it('writes the error card and idles the pane on a rejected start', async () => {
     const { host, run } = setup();
     const body = { message: 'forbidden' };
-    (host.start as jest.Mock).mockRejectedValue(httpError(403, body));
+    const failure = httpError(403, body);
+    (host.start as jest.Mock).mockRejectedValue(failure);
     await expect(startGeneration(run, host, submission)).resolves.toBeNull();
     expect(host.steers.restoreQueued).toHaveBeenCalledWith(submission);
-    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, 403);
+    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, failure);
     expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
     expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
   });
@@ -83,9 +84,10 @@ describe('startGeneration', () => {
   it("passes an add-on's refusal on with its status", async () => {
     const { host, run } = setup();
     const body = { error: 'The group "Lab A" has used its monthly budget.' };
-    (host.start as jest.Mock).mockRejectedValue(httpError(402, body));
+    const failure = httpError(402, body);
+    (host.start as jest.Mock).mockRejectedValue(failure);
     await expect(startGeneration(run, host, submission)).resolves.toBeNull();
-    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, 402);
+    expect(host.events.showStartFailure).toHaveBeenCalledWith(submission, body, undefined, failure);
   });
 
   it('blocks a recovery the server refused', async () => {

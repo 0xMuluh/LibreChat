@@ -23,6 +23,8 @@ import type { PrimeInvokedSkillsForProfilesDeps } from '../skillFiles';
 import type { ApiKeyAuthRequest } from '~/apiKeys/middleware';
 import type { AgentKeyMCPGrantHost } from '~/apiKeys/grants';
 import type { ResponseTitleHost } from '../responses/title';
+import type { MCPAccessSource } from '~/mcp/instructions';
+import type { RunContextDb } from '../turnContext/run';
 import type { ServerRequest } from '~/types/http';
 import type { AgentRunBalance } from '../balance';
 import type { RemoteMemoryDb } from './memories';
@@ -56,6 +58,7 @@ import { getSafeErrorCode } from '../failures/remote';
 import { getPluginHookSource } from '../hooks/source';
 import { maybePrewarmCodeSandbox } from '../prewarm';
 import { getRemoteRunKeyId } from '~/apiKeys/grants';
+import { openRunContext } from '../turnContext/run';
 import { isGranted } from '../authority/execution';
 import { getAgentErrorMetadata } from '../errors';
 import { hasEntityEmbeddings } from '~/files/rag';
@@ -63,6 +66,7 @@ import { createRemoteRunFileTurn } from './files';
 import { openRemoteMemories } from './memories';
 import { setupStreamingResponse } from '../sse';
 import { writeSSE } from '../openai/handlers';
+import { forbidRepeat } from '../repeat';
 
 /** A request that has passed the remote agent API's authentication. */
 export type RemoteRequest = ApiKeyAuthRequest &
@@ -99,6 +103,7 @@ type ResponseRuntimeStorage = NonNullable<ResponseRuntimeOptions['toolApprovalSt
 /** How the skills of earlier turns and their files are read. */
 type SkillPrimeDeps = Pick<
   PrimeInvokedSkillsForProfilesDeps,
+  | 'checkSkillUse'
   | 'getSkillByName'
   | 'listSkillFiles'
   | 'getSessionInfo'
@@ -118,6 +123,7 @@ export interface RemoteAgentWiring extends AppDeps, AppInitialization {
     getRunFileCandidates: FileMethods['getRunFileCandidates'];
   } & RemoteRunDb &
     RemoteMemoryDb &
+    RunContextDb &
     Omit<
       RemoteAgentDeps['initializerDb'],
       keyof AppInitialization | 'filterFilesByAgentAccess' | 'hasEntityEmbeddings'
@@ -136,6 +142,7 @@ export interface RemoteAgentWiring extends AppDeps, AppInitialization {
   balance: Pick<AgentRunBalance, 'admit' | 'takeDecision'>;
   prepareGrant: AgentKeyMCPGrantHost['prepare'];
   skillLearningDeps?: ResponseRuntimeOptions['skillLearningDeps'];
+  previewFollow?: (req: ServerRequest) => ResponseRuntimeOptions['previewFollow'];
   cancelPausedA2A?: ResponseRuntimeOptions['cancelPausedA2A'];
   canCreateSkill(params: Pick<Http, 'req'>): Promise<boolean>;
   getSkillToolDeps(): ReturnType<RemoteAgentDeps['getSkillToolDeps']> & SkillPrimeDeps;
@@ -145,6 +152,7 @@ export interface RemoteAgentWiring extends AppDeps, AppInitialization {
   ): ReturnType<RemoteAgentServices['getEndpointModels']>;
   getEndpointsConfig: Parameters<typeof loadChatEndpointConfig>[2];
   getConfigServers(req: ServerRequest): ReturnType<RemoteAgentServices['getConfigServers']>;
+  getMCPRegistry(): MCPAccessSource;
   loadToolDefinitions(
     params: RemoteToolDefinitionsParams & Http,
   ): ReturnType<RemoteAgentServices['loadToolDefinitions']>;
@@ -310,6 +318,8 @@ function bindServices(
       ),
     buildScopedContext: (params) => helpers.buildAgentScopedContext({ ...params, req }),
     openMemories: (params) => openRemoteMemories({ ...params, req }, db),
+    openTurnContext: (params) =>
+      openRunContext({ ...params, req }, { ...db, getMCPRegistry: wiring.getMCPRegistry }),
     applyContext: (apply, params, deps) => apply({ ...params, req }, deps),
     files: (host) => ({ ...host, req }),
   };
@@ -376,8 +386,10 @@ function bindChatOutput(
       res.json(body);
     },
     error,
-    executionError: (failure, message) =>
-      handleChatStorageError(failure, res, () => providerError(failure, message)),
+    executionError: (failure, message, spent) => {
+      if (spent) forbidRepeat(res);
+      handleChatStorageError(failure, res, () => providerError(failure, message));
+    },
     toolEnd: (options) => wiring.toolEnd({ ...options, req, res }),
     attachments: (options) => wiring.attachments({ ...options, res }),
     summarization: (isStreaming) => wiring.summarization({ isStreaming, res }),
@@ -403,7 +415,7 @@ function bindResponsesOutput(
     writer: res,
     beginStream: () => helpers.setupStreamingResponse(res),
     error,
-    executionError: (failure, message, fail) => {
+    executionError: (failure, message, spent, fail) => {
       const { filters, messageFilter } = req.config ?? {};
       const protectionEnabled =
         hasModelBoundContentProtection(filters) || hasActivePiiPatterns(messageFilter?.pii);
@@ -412,6 +424,7 @@ function bindResponsesOutput(
         res.end();
         return;
       }
+      if (spent) forbidRepeat(res);
       if (helpers.isContentFilterError(failure)) {
         const { body, statusCode } = failure;
         if (fail) return fail({ type: 'invalid_request', message: body.message, code: body.error });
@@ -450,6 +463,7 @@ function bindResponsesOutput(
         toolApprovalStorage: wiring.db,
         addConvoToolApprovalAllows: wiring.db.addConvoToolApprovalAllows,
         skillLearningDeps: wiring.skillLearningDeps,
+        previewFollow: wiring.previewFollow?.(req as ServerRequest),
         getAgentApiKeyById: wiring.db.getAgentApiKeyById,
         cancelPausedA2A: wiring.cancelPausedA2A,
       }),
@@ -466,6 +480,9 @@ function createDeps(wiring: RemoteAgentWiring): RemoteAgentDeps {
     getVersionedAgent: createMarketplaceAwareAgentLoader(db.getAgentWithVersionCount),
     db: {
       getConvo: db.getConvo,
+      claimSessionStart: db.claimSessionStart,
+      saveStartNotes: db.saveStartNotes,
+      findStartNotes: db.findStartNotes,
       getMessages: db.getMessages,
       saveConvo: db.saveConvo,
       saveMessage: db.saveMessage,
@@ -473,6 +490,7 @@ function createDeps(wiring: RemoteAgentWiring): RemoteAgentDeps {
       getUserById: db.getUserById,
       getRoleByName: db.getRoleByName,
       getOwnedFiles: db.getOwnedFiles,
+      getOwnedFileContents: db.getOwnedFileContents,
       getProjectFiles: db.getProjectFiles,
       getChatProjectGrant: db.getChatProjectGrant,
       spendTokens: db.spendTokens,

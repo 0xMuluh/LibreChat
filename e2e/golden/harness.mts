@@ -11,6 +11,7 @@ import { Normalizer, settleOrder } from './normalize.mts';
 import { Provider } from './provider.mts';
 import { Partner } from './partner.mts';
 import { Timeline } from './timeline.mts';
+import { Machine } from './machine.mts';
 import { Client } from './client.mts';
 import { Search } from './search.mts';
 import { Identity } from './idp.mts';
@@ -42,6 +43,7 @@ export class Harness {
   readonly mcp = new Mcp(this.timeline);
   readonly code = new Code();
   readonly search = new Search();
+  readonly machine = new Machine();
   readonly partner = new Partner();
   readonly identity = new Identity();
   readonly server: Server;
@@ -72,6 +74,7 @@ export class Harness {
       mcp: await this.mcp.start(),
       ...(this.setup.code && { code: await this.code.start() }),
       ...(this.setup.search && { search: await this.search.start() }),
+      ...(this.setup.personal && { machine: await this.machine.start() }),
       ...(this.setup.limited && { partner: await this.partner.start() }),
       ...(this.setup.signIn && {
         identity: { issuer: await this.identity.start(), ca: this.identity.ca },
@@ -103,6 +106,7 @@ export class Harness {
         this.mcp.stop(),
         this.code.stop(),
         this.search.stop(),
+        this.machine.stop(),
         this.partner.stop(),
         this.identity.stop(),
       ]);
@@ -120,6 +124,13 @@ export class Harness {
     const token = text(session, 'token');
     const key = await this.client.expect('/api/api-keys', { token, body: { name: 'golden' } });
     return { token, key: text(key, 'key'), id: text(session, 'user', 'id') };
+  }
+
+  /** Has everything that calls the server do so as this person, and returns who did before. */
+  become(person: Owner): Owner {
+    const last = this.owner;
+    this.account = person;
+    return last;
   }
 
   /** A normalizer that knows the names every case shares. */

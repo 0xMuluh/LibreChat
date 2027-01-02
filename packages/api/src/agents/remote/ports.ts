@@ -3,8 +3,13 @@ import type {
   StandardGraph,
   ToolEndCallback as GraphToolEndCallback,
 } from '@librechat/agents';
+import type {
+  AppConfig,
+  UserMethods,
+  MessageMethods,
+  ConversationMethods,
+} from '@librechat/data-schemas';
 import type { Agent, ResourceType, TAttachment, TFile } from 'librechat-data-provider';
-import type { AppConfig, MessageMethods, UserMethods } from '@librechat/data-schemas';
 import type {
   RemoteRunAgents,
   RemoteHandoffDeps,
@@ -40,12 +45,12 @@ import type { DiscoverConnectedAgentsDeps, DiscoverConnectedAgentsResult } from 
 import type { AgentTokenContextLike, RecordUsageDeps, TokenConfigStore } from '../usage';
 import type { ChatRunFileBindings, createChatRunFileBindings } from '../files/binding';
 import type { ResponseTracker, StreamHandlerConfig } from '../responses/handlers';
+import type { SkillHost, ToolExecuteOptions, ToolEndCallback } from '../handlers';
 import type { createResponseAccountingSnapshot } from '../responses/accounting';
 import type { resolveAdmittedCodeEnvironmentDecision } from '~/code/decision';
 import type { ResponseTitle, ResponseTitleParams } from '../responses/title';
 import type { ResolveChatProjectContextDeps } from '~/projects/context';
 import type { GetRemoteAgentPermissionsDeps } from '~/apiKeys/service';
-import type { ToolExecuteOptions, ToolEndCallback } from '../handlers';
 import type { BalanceReservation } from '~/middleware/checkBalance';
 import type { createChatCompletionOutput } from '../openai/output';
 import type { UsageMetadata } from '~/stream/interfaces/IJobStore';
@@ -63,6 +68,7 @@ import type { TextKey } from '~/protection/private/crypto';
 import type { maybePrewarmCodeSandbox } from '../prewarm';
 import type { ProjectGrantDeps } from '~/projects/access';
 import type { PreparedTools, ToolBatch } from '../batch';
+import type { openRunContext } from '../turnContext/run';
 import type { AgentExecutionContext } from '../runtime';
 import type { SkillAccessDeps } from '~/skills/access';
 import type { AgentExecutionConnection } from './host';
@@ -71,6 +77,7 @@ import type { ParsedServerConfig } from '~/mcp/types';
 import type { openRemoteMemories } from './memories';
 import type { UsageWriter } from '~/insights/record';
 import type { AgentRunAdmission } from '../balance';
+import type { WebHistoryHost } from './webHistory';
 import type { KeyRunRecorder } from '../keyRuns';
 import type { FileInputHost } from './documents';
 import type { KeyInput } from '~/apiKeys/grants';
@@ -183,12 +190,14 @@ export interface RemoteRunFileTurn {
 
 /** What a run uses of the database, beside the agent initializer's own reads. */
 export interface RemoteRunDb
-  extends Pick<ResolveChatProjectContextDeps, 'getConvo' | 'getProjectFiles'>,
+  extends Pick<ResolveChatProjectContextDeps, 'getProjectFiles'>,
     Pick<LoadSkillStatesParams, 'getUserById'>,
     Pick<CheckAccessParams, 'getRoleByName'>,
     Pick<UserMethods, 'isSubagentOwnerAdmissible'>,
-    Pick<MessageMethods, 'addToolRating'>,
+    Pick<MessageMethods, 'addToolRating' | 'findStartNotes'>,
+    Pick<ConversationMethods, 'claimSessionStart' | 'saveStartNotes'>,
     Pick<FileInputHost, 'getOwnedFiles'>,
+    Pick<WebHistoryHost, 'getOwnedFileContents'>,
     Pick<RecordUsageDeps, 'spendTokens' | 'spendStructuredTokens'>,
     Pick<ResponsePersistenceDependencies, 'saveConvo' | 'saveMessage'>,
     Pick<Parameters<typeof loadForegroundResponseHistory>[1], 'getMessages'>,
@@ -196,6 +205,12 @@ export interface RemoteRunDb
     Pick<ResponsePricing, 'getValueKey'>,
     PricingFns,
     ProjectGrantDeps {
+  getConvo(
+    ...args: [
+      ...Parameters<ResolveChatProjectContextDeps['getConvo']>,
+      options?: { contextAnchor?: boolean },
+    ]
+  ): ReturnType<ResolveChatProjectContextDeps['getConvo']>;
   recordItemUsage?: UsageWriter;
   bulkInsertTransactions: BulkWriteDeps['insertMany'];
   updateBalance: BulkWriteDeps['updateBalance'];
@@ -222,7 +237,7 @@ export interface RemoteAgentDeps
   initializerDb: Omit<InitializeAgentDbMethods, keyof SkillMethods>;
   getSkillMethods(): SkillMethods;
   /** What the skill tools use when the model calls one. */
-  getSkillToolDeps(): Partial<ToolExecuteOptions>;
+  getSkillToolDeps(): SkillHost & Partial<ToolExecuteOptions>;
   buildAgentToolContext(params: { agent: Agent; config: InitializedAgent }): RemoteToolContext;
   /** Whether the deployment, the caller's role and the caller's own setting allow memories. */
   resolveMemoryAvailability(params: {
@@ -303,6 +318,7 @@ export interface RemoteAgentServices
       | 'signal'
       | 'skillNames'
       | 'resolvedSkills'
+      | 'agentId'
       | 'accessibleSkillIds'
       | 'executionProfiles'
     >,
@@ -338,6 +354,10 @@ export interface RemoteAgentServices
   openMemories(
     params: WithoutHttp<Parameters<typeof openRemoteMemories>[0]>,
   ): ReturnType<typeof openRemoteMemories>;
+  /** Plans what a turn of a stored conversation tells the model, as web chat does. */
+  openTurnContext(
+    params: WithoutHttp<Parameters<typeof openRunContext>[0]>,
+  ): ReturnType<typeof openRunContext>;
   applyContext(
     apply: PreparedOpenAIRunPrompt['applyContext'],
     params: WithoutHttp<OpenAIRunContextParams>,
@@ -370,8 +390,8 @@ export interface RemoteChatOutput extends RemoteOutput<OpenAIWriter> {
   end(): void;
   json(body: ChatCompletionResponse | undefined): void;
   /** Answers a run that failed. Once its stream is open, the answer is an error object in it
-   *  that carries `message`. */
-  executionError(error: unknown, message: string): void;
+   *  that carries `message`. A run that is `spent` has used its model, so it must not be repeated. */
+  executionError(error: unknown, message: string, spent: boolean): void;
   /** The projection behind both wire modes and the stored copy. */
   createCompletion(
     options: Omit<
@@ -384,10 +404,12 @@ export interface RemoteChatOutput extends RemoteOutput<OpenAIWriter> {
 type ResponseTransport = ResponseStageInput['transport'];
 
 export interface RemoteResponsesOutput extends RemoteOutput<StreamHandlerConfig['res']> {
-  /** Answers a run that failed with `message`, through `fail` once its stream is open. */
+  /** Answers a run that failed with `message`, through `fail` once its stream is open. A run that
+   *  is `spent` has used its model, so it must not be repeated. */
   executionError(
     error: unknown,
     message: string,
+    spent: boolean,
     fail?: (failure: ResponseStreamFailure) => void,
   ): void;
   /** Ends what a background worker was to finish, when its run is refused before it starts. */

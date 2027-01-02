@@ -1,4 +1,5 @@
 import { memo, Fragment, useRef, useMemo, useEffect, useState, Suspense, useCallback } from 'react';
+import { useRecoilValue } from 'recoil';
 import { createPortal } from 'react-dom';
 import { useAtom, useStore, useAtomValue } from 'jotai';
 import { Button, DialogLayer } from '@librechat/client';
@@ -28,6 +29,7 @@ import {
   pendingRepliesByConvoId,
 } from '@librechat/chat/react';
 import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
+import type { SubmitComposer } from '@librechat/chat/react';
 import type { QueuedMessageContext } from '@librechat/chat';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
@@ -72,6 +74,7 @@ import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
+import useReturnedDraft from '~/hooks/Input/useReturnedDraft';
 import useKeptPauseText from '~/hooks/Input/useKeptPauseText';
 import useProjectNotice from '~/hooks/Input/useProjectNotice';
 import { useTargetContext } from '~/Providers/TargetContext';
@@ -80,6 +83,7 @@ import { handedComposerFilesFamily } from '~/store/handoff';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { DraftField, DraftHints } from './Composer/Draft';
 import UpdateComposer from '~/components/Update/Composer';
+import store, { ephemeralAgentByConvoId } from '~/store';
 import { sessionWorkspaceSlot } from '../Session/state';
 import { activePlayground } from '../Playground/state';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -94,10 +98,10 @@ import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
 import AutoPlayAudio from './AutoPlayAudio';
 import Actions from './Composer/Actions';
+import SignIn from './Composer/SignIn';
 import Queue from './Composer/Queue';
 import Tray from './Composer/Tray';
 import Bar from './Composer/Bar';
-import store from '~/store';
 
 /**
  * The composer's popovers, dialogs and code-workspace controls render nothing until a trigger
@@ -267,6 +271,9 @@ const ChatForm = memo(function ChatForm({
     () => conversation?.conversationId ?? Constants.NEW_CONVO,
     [conversation?.conversationId],
   );
+  /** Set by a model spec too, whether or not it shows the tools. */
+  const ephemeralAgent = useRecoilValue(ephemeralAgentByConvoId(conversationId));
+  const chosenServers = isAgentsEndpoint(endpoint) ? undefined : ephemeralAgent?.mcp;
   const { conversationId: routeId } = useParams();
   const slot = useAtomValue(sessionWorkspaceSlot);
   const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
@@ -353,6 +360,9 @@ const ChatForm = memo(function ChatForm({
   });
   useKeptPauseText(conversationId, textAreaRef, index);
 
+  const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
+  /** A first turn waits until it is known which workspace it runs in. */
+  const awaitingWorkspace = codeWorkspace.state === 'loading' && !codeWorkspace.canSubmit;
   const {
     isPreparing: isPreparingFromUrl,
     settingsError: urlSettingsError,
@@ -361,7 +371,7 @@ const ChatForm = memo(function ChatForm({
     routed,
     textAreaRef,
     routePending,
-    targetReady: target.ready,
+    targetReady: target.ready && !awaitingWorkspace,
     onBeforePrompt: preserveText,
     onPromptSettled: settleText,
   });
@@ -403,7 +413,6 @@ const ChatForm = memo(function ChatForm({
   const isPasteActionPending = pastedTextEdit.isActionPending;
 
   const { submitMessage, submitPrompt } = useSubmitMessage();
-  const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
   const projectNotice = useProjectNotice(conversation, addedConvo);
   const workspaceInSession =
     routed &&
@@ -429,6 +438,7 @@ const ChatForm = memo(function ChatForm({
         overrideRecoverySteerId: context?.recoverySteerId,
         overrideExpectedPredecessorCreatedAt: context?.expectedPredecessorCreatedAt,
         overrideQueuedMessageOrigin: context?.queuedMessageOrigin,
+        sendUnchecked: context?.sendUnchecked,
       }),
     [submitMessage],
   );
@@ -443,7 +453,7 @@ const ChatForm = memo(function ChatForm({
     },
     [navigate],
   );
-  const { restoreReclaimedSteer, canRestoreToComposer } = useComposerRestore({
+  const { editToComposer, restoreReclaimedSteer, canRestoreToComposer } = useComposerRestore({
     index,
     conversationId,
     methods,
@@ -452,11 +462,24 @@ const ChatForm = memo(function ChatForm({
     textAreaRef,
     answerModeActive: composerReserved,
   });
+  useReturnedDraft({
+    index,
+    methods,
+    textAreaRef,
+    isSubmitting,
+    conversationId,
+    editToComposer,
+    settleText,
+  });
   /* Surfaces outside the composer (a steer cancelled from the thread) re-home
      their words through the same guarded restore the queue rail gets as a
      prop. Published while this composer is mounted; a recovery that resolves
      after it has gone finds nothing and falls back to the queue. */
-  const { publish: publishComposerRestore, publishRewake } = useComposerRestoreHost();
+  const {
+    publish: publishComposerRestore,
+    publishRewake,
+    publishSubmit,
+  } = useComposerRestoreHost();
   useEffect(() => {
     publishComposerRestore(restoreReclaimedSteer);
     return () => publishComposerRestore(null);
@@ -740,7 +763,7 @@ const ChatForm = memo(function ChatForm({
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
   const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
+    (data: { text: string }, options?: Parameters<SubmitComposer>[0]): false | void =>
       playground || !target.ready || routePending
         ? false
         : submitFromComposer(
@@ -748,7 +771,7 @@ const ChatForm = memo(function ChatForm({
               answerMode,
               steering,
               submitMessage: (message) => {
-                const result = submitMessage(message);
+                const result = submitMessage({ ...message, ...options });
                 if (result !== false) {
                   clearAllDrafts(getPendingDraftId(index));
                 }
@@ -760,6 +783,32 @@ const ChatForm = memo(function ChatForm({
           ),
     [answerMode, steering, submitMessage, methods, index, target.ready, routePending, playground],
   );
+  /** The card of a message a plugin could not check sends what the box holds now. */
+  useEffect(() => {
+    publishSubmit((options) => {
+      const text = methods.getValues('text') ?? '';
+      if (options?.withoutFiles && text.trim() === '') {
+        return false;
+      }
+      const sent = !isPreparingFromUrl && submitComposerText({ text }, options) !== false;
+      if (sent && options?.withoutFiles) {
+        setFiles(new Map());
+        clearAllDrafts(getComposerDraftId(index, conversationId, false));
+      }
+      focusTextArea();
+      return sent;
+    });
+    return () => publishSubmit(null);
+  }, [
+    publishSubmit,
+    methods,
+    isPreparingFromUrl,
+    submitComposerText,
+    focusTextArea,
+    setFiles,
+    index,
+    conversationId,
+  ]);
 
   return (
     <ComposerFrame
@@ -794,14 +843,23 @@ const ChatForm = memo(function ChatForm({
         )
       }
       queue={
-        <Queue
-          steering={steering}
-          conversationId={conversationId}
-          isSubmitting={isSubmitting}
-          onRestoreToComposer={restoreReclaimedSteer}
-          canRestoreToComposer={canRestoreToComposer}
-          onStartNewChat={startQueuedInNewChat}
-        />
+        <>
+          <Queue
+            steering={steering}
+            conversationId={conversationId}
+            isSubmitting={isSubmitting}
+            onRestoreToComposer={restoreReclaimedSteer}
+            canRestoreToComposer={canRestoreToComposer}
+            onStartNewChat={startQueuedInNewChat}
+          />
+          <SignIn
+            index={index}
+            conversation={conversation}
+            chosen={chosenServers}
+            showTools={showTools}
+            onDone={focusTextArea}
+          />
+        </>
       }
       contextRail={
         project || composerWorkspace || projectNotice.length > 0 ? (
@@ -913,6 +971,7 @@ const ChatForm = memo(function ChatForm({
           canSteer={steering.canSteer && steering.pendingReasoningOverride == null}
           answerModeActive={answerMode.active}
           uploadingCount={uploadingCount}
+          awaitingWorkspace={awaitingWorkspace}
           idleActions={idleActions}
         />
       }

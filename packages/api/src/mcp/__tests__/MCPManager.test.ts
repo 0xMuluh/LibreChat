@@ -6,14 +6,10 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   CallToolRequestSchema,
-  CallToolResultSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
-  ReadResourceResultSchema,
-  ListResourcesResultSchema,
-  ListResourceTemplatesResultSchema,
   McpError,
   ErrorCode,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -93,30 +89,10 @@ jest.mock('~/auth/domain', () => ({
   isMCPDomainAllowed: jest.fn().mockResolvedValue(true),
 }));
 
-const fakeClient = (
+const fakeServer = (
   request: jest.Mock,
   capabilities: object | null = { resources: {}, tools: {} },
-) =>
-  ({
-    request,
-    getServerCapabilities: () => capabilities ?? undefined,
-    readResource: (params: unknown, options?: unknown) =>
-      request({ method: 'resources/read', params }, ReadResourceResultSchema, options),
-    listResources: (params: unknown, options?: unknown) =>
-      request(
-        { method: 'resources/list', params: params ?? {} },
-        ListResourcesResultSchema,
-        options,
-      ),
-    listResourceTemplates: (params: unknown, options?: unknown) =>
-      request(
-        { method: 'resources/templates/list', params: params ?? {} },
-        ListResourceTemplatesResultSchema,
-        options,
-      ),
-    callTool: (params: unknown, resultSchema?: unknown, options?: unknown) =>
-      request({ method: 'tools/call', params }, resultSchema ?? CallToolResultSchema, options),
-  }) as unknown as MCPConnection['client'];
+) => ({ request, getServerCapabilities: () => capabilities ?? undefined });
 
 const mockShouldEnableSSRFProtection = jest.fn().mockReturnValue(false);
 const mockGetAllowedDomains = jest.fn().mockReturnValue(null);
@@ -636,9 +612,7 @@ describe('MCPManager', () => {
         userConnections: Map<string, Map<string, MCPConnection>>;
       };
       const mockConnection = {
-        client: {
-          getInstructions: jest.fn().mockReturnValue('Use OAuth MCP carefully'),
-        },
+        getInstructions: jest.fn().mockReturnValue('Use OAuth MCP carefully'),
       } as unknown as MCPConnection;
       internals.userConnections.set(
         'user-1',
@@ -677,9 +651,7 @@ describe('MCPManager', () => {
       const appsConnection = {
         getConnectionState: () => 'connected',
         isStale: () => false,
-        client: {
-          getInstructions: jest.fn().mockReturnValue('Apps profile instructions'),
-        },
+        getInstructions: jest.fn().mockReturnValue('Apps profile instructions'),
       } as unknown as MCPConnection;
       internals.userConnections.set(
         'user-1',
@@ -729,7 +701,7 @@ describe('MCPManager', () => {
         ({
           getConnectionState: () => 'connected',
           isStale: () => false,
-          client: { getInstructions: () => 'Sensitive live instructions' },
+          getInstructions: () => 'Sensitive live instructions',
           ...overrides,
         }) as unknown as MCPConnection;
 
@@ -829,7 +801,7 @@ describe('MCPManager', () => {
       const durableConn = {
         getConnectionState: () => 'connected',
         isStale: () => false,
-        client: { getInstructions: () => 'Durable leak' },
+        getInstructions: () => 'Durable leak',
       } as unknown as MCPConnection;
       internals.userConnections.set(
         'user-1',
@@ -849,12 +821,12 @@ describe('MCPManager', () => {
       requestStore.connections.set(rootKey, {
         getConnectionState: () => 'connected',
         isStale: () => false,
-        client: { getInstructions: () => 'Root agent instructions' },
+        getInstructions: () => 'Root agent instructions',
       });
       requestStore.connections.set(childKey, {
         getConnectionState: () => 'connected',
         isStale: () => false,
-        client: { getInstructions: () => 'Child agent instructions' },
+        getInstructions: () => 'Child agent instructions',
       });
 
       const rootResult = await manager.formatInstructionsForContext(
@@ -925,7 +897,7 @@ describe('MCPManager', () => {
             {
               getConnectionState: () => 'connected',
               isStale: () => false,
-              client: { getInstructions: () => 'Interactive session instructions' },
+              getInstructions: () => 'Interactive session instructions',
             } as unknown as MCPConnection,
           ],
         ]),
@@ -959,7 +931,7 @@ describe('MCPManager', () => {
       scheduledStore.connections.set(key, {
         getConnectionState: () => 'connected',
         isStale: () => false,
-        client: { getInstructions: () => 'Scheduled bearer instructions' },
+        getInstructions: () => 'Scheduled bearer instructions',
       });
       const scheduledResult = await manager.formatInstructionsForContext(
         ['bearerServer'],
@@ -1001,7 +973,7 @@ describe('MCPManager', () => {
         ({
           getConnectionState: () => 'connected',
           isStale: () => false,
-          client: { getInstructions: () => text },
+          getInstructions: () => text,
         }) as unknown as MCPConnection;
       internals.userConnections.set(
         'user-1',
@@ -1279,12 +1251,10 @@ describe('MCPManager', () => {
         isConnected: jest.fn().mockResolvedValue(true),
         setRequestHeaders: jest.fn(),
         timeout: 30000,
-        client: {
-          request: jest.fn().mockResolvedValue({
-            content: [{ type: 'text', text: 'Tool result' }],
-            isError: false,
-          }),
-        },
+        request: jest.fn().mockResolvedValue({
+          content: [{ type: 'text', text: 'Tool result' }],
+          isError: false,
+        }),
       } as unknown as MCPConnection;
     }
 
@@ -1323,14 +1293,13 @@ describe('MCPManager', () => {
           provider: 'openai',
           flowManager: mockFlowManager,
         });
-        expect(connection.client.request).toHaveBeenCalledWith(
+        expect(connection.request).toHaveBeenCalledWith(
           expect.objectContaining({
             params: {
               name: toolName,
               arguments: { code: 'print(42)', thread_id: expectedThread },
             },
           }),
-          expect.anything(),
           expect.anything(),
         );
       },
@@ -1382,11 +1351,10 @@ describe('MCPManager', () => {
             provider: 'openai',
             flowManager: mockFlowManager,
           });
-          expect(connection.client.request).toHaveBeenCalledWith(
+          expect(connection.request).toHaveBeenCalledWith(
             expect.objectContaining({
               params: { name: toolName, arguments: expectedArguments },
             }),
-            expect.anything(),
             expect.anything(),
           );
         } finally {
@@ -1437,7 +1405,7 @@ describe('MCPManager', () => {
             }),
           ).rejects.toThrow(message);
           expect(connection.fetchOrderedToolsSnapshot).toHaveBeenCalled();
-          expect(connection.client.request).not.toHaveBeenCalled();
+          expect(connection.request).not.toHaveBeenCalled();
         } finally {
           setNotesConfig(undefined);
         }
@@ -1483,9 +1451,8 @@ describe('MCPManager', () => {
           provider: 'openai',
           flowManager: mockFlowManager,
         });
-        expect(connection.client.request).toHaveBeenCalledWith(
+        expect(connection.request).toHaveBeenCalledWith(
           expect.objectContaining({ params: { name: toolName, arguments: expectedArguments } }),
-          expect.anything(),
           expect.anything(),
         );
       },
@@ -1512,7 +1479,7 @@ describe('MCPManager', () => {
           flowManager: mockFlowManager,
         }),
       ).rejects.toThrow('stage_out is refused: its input schema could not be read.');
-      expect(connection.client.request).not.toHaveBeenCalled();
+      expect(connection.request).not.toHaveBeenCalled();
     });
 
     it('hands the agent cell its language', async () => {
@@ -1597,7 +1564,7 @@ describe('MCPManager', () => {
           options: { signal: stop.signal },
         });
       jest
-        .mocked(connection.client.request)
+        .mocked(connection.request)
         .mockRejectedValueOnce(new Error('tool exception'))
         .mockRejectedValueOnce(new McpError(ErrorCode.RequestTimeout, 'timed out'))
         .mockImplementationOnce(async () => {
@@ -1729,7 +1696,7 @@ describe('MCPManager', () => {
         isConnected: jest.fn().mockResolvedValue(true),
         setRequestHeaders: jest.fn(),
         timeout: 30000,
-        client: { request },
+        request,
       } as unknown as MCPConnection;
       jest.spyOn(manager, 'getConnection').mockResolvedValue(mockConn);
 
@@ -1764,7 +1731,7 @@ describe('MCPManager', () => {
         setRequestHeaders: jest.fn(),
         fetchToolsSnapshot: snapshot,
         timeout: 30_000,
-        client: fakeClient(request, { tools: {} }),
+        ...fakeServer(request, { tools: {} }),
       } as unknown as MCPConnection;
       const manager = new MCPManager();
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
@@ -1900,7 +1867,7 @@ describe('MCPManager', () => {
         setRequestHeaders: jest.fn(),
         fetchToolsSnapshot: jest.fn().mockResolvedValue({ tools: [readTool], complete: true }),
         timeout: 30_000,
-        client: fakeClient(request, { tools: {} }),
+        ...fakeServer(request, { tools: {} }),
       } as unknown as MCPConnection;
       jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
       const call = () =>
@@ -1973,16 +1940,15 @@ describe('MCPManager', () => {
         isConnected: jest.fn().mockResolvedValue(true),
         setRequestHeaders: jest.fn(),
         timeout: 30000,
-        client: {
-          request: jest.fn(
-            (_request: unknown, _schema: unknown, options: { signal?: AbortSignal }) =>
-              new Promise((_resolve, reject) => {
-                options.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
-                  once: true,
-                });
-              }),
-          ),
-        },
+        maxTimeout: 30000,
+        request: jest.fn(
+          (_request: unknown, options: { signal?: AbortSignal }) =>
+            new Promise((_resolve, reject) => {
+              options.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
+                once: true,
+              });
+            }),
+        ),
       } as unknown as MCPConnection;
     }
 
@@ -2029,18 +1995,17 @@ describe('MCPManager', () => {
         isConnected: jest.fn().mockResolvedValue(true),
         setRequestHeaders: jest.fn(),
         timeout: 30000,
-        client: {
-          request: jest.fn(
-            (_request: unknown, _schema: unknown, options: { signal?: AbortSignal }) =>
-              new Promise((_resolve, reject) => {
-                options.signal?.addEventListener(
-                  'abort',
-                  () => reject(new Error('upstream 503 from the MCP server')),
-                  { once: true },
-                );
-              }),
-          ),
-        },
+        maxTimeout: 30000,
+        request: jest.fn(
+          (_request: unknown, options: { signal?: AbortSignal }) =>
+            new Promise((_resolve, reject) => {
+              options.signal?.addEventListener(
+                'abort',
+                () => reject(new Error('upstream 503 from the MCP server')),
+                { once: true },
+              );
+            }),
+        ),
       } as unknown as MCPConnection;
 
       await callAndAbort(connection);
@@ -2095,7 +2060,7 @@ describe('MCPManager', () => {
           ],
           complete: true,
         }),
-        client: fakeClient(request),
+        ...fakeServer(request),
       } as unknown as MCPConnection;
     }
 
@@ -2148,12 +2113,12 @@ describe('MCPManager', () => {
       const [, artifacts] = await callWith(connectionFor(request));
       const app = artifacts?.ui_resources?.data?.[0];
       const calls = request.mock.calls as unknown as Array<
-        [{ method: string; params?: unknown }, unknown, { timeout?: number }]
+        [{ method: string; params?: unknown }, { timeout?: number }]
       >;
 
       expect(calls.map(([request]) => request.method)).toEqual(['tools/call', 'resources/read']);
       expect(calls[1][0].params).toEqual({ uri: resourceUri });
-      expect(calls[1][2]).toMatchObject({ timeout: 1234 });
+      expect(calls[1][1]).toMatchObject({ timeout: 1234 });
       expect(app).toMatchObject({
         uri: resourceUri,
         text: '<p>resources/read document</p>',
@@ -2280,7 +2245,7 @@ describe('MCPManager', () => {
         readStarted = resolve;
       });
       const request = jest.fn(
-        ({ method }: { method: string }, _schema: unknown, options: { signal?: AbortSignal }) => {
+        ({ method }: { method: string }, options: { signal?: AbortSignal }) => {
           if (method === 'tools/call') {
             return Promise.resolve(toolResult);
           }
@@ -2416,12 +2381,10 @@ describe('MCPManager', () => {
       on: jest.fn(),
       setRequestHeaders: jest.fn(),
       timeout: 30000,
-      client: {
-        request: jest.fn().mockResolvedValue({
-          content: [{ type: 'text', text: 'Tool result' }],
-          isError: false,
-        }),
-      },
+      request: jest.fn().mockResolvedValue({
+        content: [{ type: 'text', text: 'Tool result' }],
+        isError: false,
+      }),
     } as unknown as MCPConnection;
 
     const mockGraphTokenResolver: GraphTokenResolver = jest.fn().mockResolvedValue({
@@ -2548,15 +2511,13 @@ describe('MCPManager', () => {
       };
       const authError = new Error('Non-200 status code (401)');
       const connection = Object.assign(new EventEmitter(), {
-        client: {
-          request: jest
-            .fn()
-            .mockRejectedValueOnce(authError)
-            .mockResolvedValueOnce({
-              content: [{ type: 'text', text: 'Recovered result' }],
-              isError: false,
-            }),
-        },
+        request: jest
+          .fn()
+          .mockRejectedValueOnce(authError)
+          .mockResolvedValueOnce({
+            content: [{ type: 'text', text: 'Recovered result' }],
+            isError: false,
+          }),
         connect: jest.fn().mockResolvedValue(undefined),
         getLastConnectionCheckError: jest.fn().mockReturnValue(undefined),
         isConnected: jest.fn().mockResolvedValue(true),
@@ -2972,7 +2933,7 @@ describe('MCPManager', () => {
       const emitter = new EventEmitter();
       return Object.assign(emitter, {
         capabilityProfile: STANDARD_MCP_CAPABILITY_PROFILE,
-        client: { request },
+        request,
         connect: jest.fn().mockResolvedValue(undefined),
         disconnect: jest.fn().mockResolvedValue(undefined),
         dispose: jest.fn().mockResolvedValue(undefined),
@@ -4630,12 +4591,10 @@ describe('MCPManager', () => {
       setRequestHeaders: jest.fn(),
       setOAuthTokens: jest.fn(),
       timeout: 30000,
-      client: {
-        request: jest.fn().mockResolvedValue({
-          content: [{ type: 'text', text: 'Tool result' }],
-          isError: false,
-        }),
-      },
+      request: jest.fn().mockResolvedValue({
+        content: [{ type: 'text', text: 'Tool result' }],
+        isError: false,
+      }),
     } as unknown as MCPConnection;
 
     const mockOboTokenResolver = jest.fn();
@@ -4667,12 +4626,10 @@ describe('MCPManager', () => {
         setRequestHeaders: jest.fn(),
         setOAuthTokens: jest.fn(),
         timeout: 30000,
-        client: {
-          request: jest.fn().mockResolvedValue({
-            content: [{ type: 'text', text: 'Shared tool result' }],
-            isError: false,
-          }),
-        },
+        request: jest.fn().mockResolvedValue({
+          content: [{ type: 'text', text: 'Shared tool result' }],
+          isError: false,
+        }),
       } as unknown as MCPConnection;
 
       const userConnection = {
@@ -4680,12 +4637,10 @@ describe('MCPManager', () => {
         setRequestHeaders: jest.fn(),
         setOAuthTokens: jest.fn(),
         timeout: 30000,
-        client: {
-          request: jest.fn().mockResolvedValue({
-            content: [{ type: 'text', text: 'User tool result' }],
-            isError: false,
-          }),
-        },
+        request: jest.fn().mockResolvedValue({
+          content: [{ type: 'text', text: 'User tool result' }],
+          isError: false,
+        }),
       } as unknown as MCPConnection;
 
       const appConnections = {
@@ -4733,8 +4688,8 @@ describe('MCPManager', () => {
         }),
       );
       expect(sharedAppConnection.setRequestHeaders as jest.Mock).not.toHaveBeenCalled();
-      expect(userConnection.client.request as jest.Mock).toHaveBeenCalled();
-      expect(sharedAppConnection.client.request as jest.Mock).not.toHaveBeenCalled();
+      expect(userConnection.request as jest.Mock).toHaveBeenCalled();
+      expect(sharedAppConnection.request as jest.Mock).not.toHaveBeenCalled();
     });
 
     it('should replace Authorization with the refreshed OBO token on each tool call', async () => {
@@ -4785,7 +4740,7 @@ describe('MCPManager', () => {
           Authorization: 'Bearer fresh-obo-token',
         }),
       );
-      expect(mockConnection.client.request).toHaveBeenCalled();
+      expect(mockConnection.request).toHaveBeenCalled();
     });
 
     it.each([undefined, new Error('owner stopped'), 'stopped'])(
@@ -4814,7 +4769,7 @@ describe('MCPManager', () => {
             >[0]['flowManager'],
           }),
         ).rejects.toMatchObject({ name: 'AbortError' });
-        expect(mockConnection.client.request).not.toHaveBeenCalled();
+        expect(mockConnection.request).not.toHaveBeenCalled();
       },
     );
 
@@ -4975,7 +4930,7 @@ describe('MCPManager', () => {
       expect(appConnections.get).not.toHaveBeenCalled();
       expect(getUserConnectionSpy).toHaveBeenCalled();
       expect(mockConnection.setRequestHeaders).not.toHaveBeenCalled();
-      expect(mockConnection.client.request).not.toHaveBeenCalled();
+      expect(mockConnection.request).not.toHaveBeenCalled();
       expect(mockLogger.error).toHaveBeenCalledWith(
         expect.stringContaining('[test_tool] Tool call failed'),
         expect.anything(),
@@ -5022,7 +4977,7 @@ describe('MCPManager', () => {
       expect(appConnections.get).not.toHaveBeenCalled();
       expect(getUserConnectionSpy).toHaveBeenCalled();
       expect(mockConnection.setRequestHeaders).not.toHaveBeenCalled();
-      expect(mockConnection.client.request).not.toHaveBeenCalled();
+      expect(mockConnection.request).not.toHaveBeenCalled();
     });
 
     it('should fail with an internal error when upstreamTokenProvider is omitted on an OBO call', async () => {
@@ -5068,7 +5023,7 @@ describe('MCPManager', () => {
           setOAuthTokens: jest.fn(),
           isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
           timeout: 30000,
-          client: { request },
+          request,
         } as unknown as MCPConnection;
         mockResolveOboToken.mockResolvedValue({
           access_token: 'current-token',
@@ -5116,15 +5071,13 @@ describe('MCPManager', () => {
         setOAuthTokens: jest.fn(),
         isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
         timeout: 30000,
-        client: {
-          request: jest
-            .fn()
-            .mockRejectedValueOnce(authError)
-            .mockResolvedValueOnce({
-              content: [{ type: 'text', text: 'Tool result' }],
-              isError: false,
-            }),
-        },
+        request: jest
+          .fn()
+          .mockRejectedValueOnce(authError)
+          .mockResolvedValueOnce({
+            content: [{ type: 'text', text: 'Tool result' }],
+            isError: false,
+          }),
       } as unknown as MCPConnection;
 
       mockResolveOboToken
@@ -5180,7 +5133,7 @@ describe('MCPManager', () => {
       expect(rejectingConnection.setOAuthTokens as jest.Mock).toHaveBeenLastCalledWith(
         expect.objectContaining({ access_token: 'reminted-obo-token' }),
       );
-      expect((rejectingConnection.client.request as jest.Mock).mock.calls).toHaveLength(2);
+      expect((rejectingConnection.request as jest.Mock).mock.calls).toHaveLength(2);
     });
 
     it('does not retry a non-auth failure', async () => {
@@ -5191,7 +5144,7 @@ describe('MCPManager', () => {
         setOAuthTokens: jest.fn(),
         isOAuthAuthenticationError: jest.fn().mockReturnValue(false),
         timeout: 30000,
-        client: { request: jest.fn().mockRejectedValue(toolError) },
+        request: jest.fn().mockRejectedValue(toolError),
       } as unknown as MCPConnection;
 
       mockResolveOboToken.mockResolvedValue({
@@ -5222,7 +5175,7 @@ describe('MCPManager', () => {
       ).rejects.toThrow('tool blew up');
 
       expect(mockResolveOboToken).toHaveBeenCalledTimes(1);
-      expect((failingConnection.client.request as jest.Mock).mock.calls).toHaveLength(1);
+      expect((failingConnection.request as jest.Mock).mock.calls).toHaveLength(1);
     });
   });
 
@@ -5262,7 +5215,7 @@ describe('MCPManager', () => {
           stopReconnecting: jest.fn(),
           isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
           timeout: 30000,
-          client: { request: jest.fn().mockRejectedValue(rejection) },
+          request: jest.fn().mockRejectedValue(rejection),
         } as unknown as MCPConnection;
         const replacement = {
           isConnected: jest.fn().mockResolvedValue(true),
@@ -5296,7 +5249,7 @@ describe('MCPManager', () => {
           connectionRefreshed: true,
         } satisfies Partial<MCPAuthenticationRejectedError>);
 
-        expect(connection.client.request).toHaveBeenCalledTimes(1);
+        expect(connection.request).toHaveBeenCalledTimes(1);
         expect(upstreamTokenProvider).toHaveBeenNthCalledWith(2, {
           forceRefresh: true,
           signal: expect.any(AbortSignal),
@@ -5322,7 +5275,7 @@ describe('MCPManager', () => {
         setRequestHeaders: jest.fn(),
         stopReconnecting: jest.fn(),
         timeout: 30000,
-        client: { request: jest.fn().mockRejectedValue(toolError) },
+        request: jest.fn().mockRejectedValue(toolError),
       } as unknown as MCPConnection;
       const upstreamTokenProvider = jest.fn().mockResolvedValue({ access_token: 'valid-token' });
       (graphUtils.preProcessGraphTokens as jest.Mock).mockImplementation(async (config) => config);
@@ -5355,9 +5308,7 @@ describe('MCPManager', () => {
           dispose: jest.fn().mockResolvedValue(undefined),
           timeout: 30000,
           refreshToolList: jest.fn().mockResolvedValue({ tools: [], complete: true }),
-          client: {
-            request: jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'done' }] }),
-          },
+          request: jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'done' }] }),
         }) as unknown as MCPConnection;
       const rejected = makeConnection();
       const replacement = makeConnection();
@@ -5393,8 +5344,8 @@ describe('MCPManager', () => {
       expect(replacement.setRequestHeaders).toHaveBeenCalledWith({
         Authorization: 'Bearer fresh-token',
       });
-      expect(rejected.client.request).not.toHaveBeenCalled();
-      expect(replacement.client.request).toHaveBeenCalledTimes(1);
+      expect(rejected.request).not.toHaveBeenCalled();
+      expect(replacement.request).toHaveBeenCalledTimes(1);
     });
 
     it('shares a checkout recovery budget with the rejected tool call', async () => {
@@ -5405,7 +5356,7 @@ describe('MCPManager', () => {
         stopReconnecting: jest.fn(),
         isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
         timeout: 30000,
-        client: { request: jest.fn().mockRejectedValue(rejection) },
+        request: jest.fn().mockRejectedValue(rejection),
       } as unknown as MCPConnection;
       const upstreamTokenProvider = jest.fn().mockResolvedValue({ access_token: 'fresh-token' });
 
@@ -5433,7 +5384,7 @@ describe('MCPManager', () => {
         connectionRefreshed: false,
       } satisfies Partial<MCPAuthenticationRejectedError>);
 
-      expect(connection.client.request).toHaveBeenCalledTimes(1);
+      expect(connection.request).toHaveBeenCalledTimes(1);
       expect(connection.stopReconnecting).not.toHaveBeenCalled();
       expect(getUserConnection).toHaveBeenCalledTimes(1);
       expect(upstreamTokenProvider).toHaveBeenCalledTimes(1);
@@ -5540,7 +5491,7 @@ describe('MCPManager', () => {
           removeAllListeners: jest.fn(),
           dispose: jest.fn().mockResolvedValue(undefined),
           timeout: 30000,
-          client: { request: jest.fn().mockRejectedValue(rejection) },
+          request: jest.fn().mockRejectedValue(rejection),
         } as unknown as MCPConnection;
         const upstreamTokenProvider = jest.fn().mockResolvedValue({ access_token: 'fresh-token' });
         let releaseCreation: (() => void) | undefined;
@@ -5593,7 +5544,7 @@ describe('MCPManager', () => {
           }),
         ]);
         expect(MCPConnectionFactory.create).toHaveBeenCalledTimes(1);
-        expect(connection.client.request).toHaveBeenCalledTimes(2);
+        expect(connection.request).toHaveBeenCalledTimes(2);
         expect(upstreamTokenProvider).toHaveBeenCalledTimes(1);
         expect(upstreamTokenProvider).not.toHaveBeenCalledWith({ forceRefresh: true });
       },
@@ -5610,7 +5561,7 @@ describe('MCPManager', () => {
         stopReconnecting: jest.fn(),
         isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
         timeout: 30000,
-        client: { request: jest.fn().mockRejectedValue(rejection) },
+        request: jest.fn().mockRejectedValue(rejection),
       } as unknown as MCPConnection;
       const upstreamTokenProvider = jest.fn().mockResolvedValue({ access_token: 'fresh-token' });
 
@@ -5652,7 +5603,7 @@ describe('MCPManager', () => {
         code: 'MCP_AUTHENTICATION_REJECTED',
         connectionRefreshed: false,
       });
-      expect(replacement.client.request).toHaveBeenCalledTimes(1);
+      expect(replacement.request).toHaveBeenCalledTimes(1);
       expect(replacement.stopReconnecting).not.toHaveBeenCalled();
       expect(upstreamTokenProvider).not.toHaveBeenCalledWith({ forceRefresh: true });
     });
@@ -5673,7 +5624,7 @@ describe('MCPManager', () => {
         stopReconnecting: jest.fn(),
         isOAuthAuthenticationError: jest.fn().mockReturnValue(true),
         timeout: 30000,
-        client: { request: jest.fn().mockRejectedValue(rejection) },
+        request: jest.fn().mockRejectedValue(rejection),
       } as unknown as MCPConnection;
       const replacement = {
         isConnected: jest.fn().mockResolvedValue(true),
@@ -5742,7 +5693,7 @@ describe('MCPManager', () => {
           getMCPUserConnectionPoolKey(user.id, serverName, STANDARD_MCP_CAPABILITY_PROFILE),
         ),
       ).toBe(replacement);
-      expect(connection.client.request).toHaveBeenCalledTimes(1);
+      expect(connection.request).toHaveBeenCalledTimes(1);
     });
 
     it.each(['before', 'refresh', 'drain'] as const)(
@@ -6033,7 +5984,7 @@ describe('MCPManager', () => {
         })),
         fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({ tools, complete: true }),
         timeout: 30_000,
-        client: fakeClient(request),
+        ...fakeServer(request),
       }) as unknown as MCPConnection;
 
     const newOAuthConnection = (request: jest.Mock) =>
@@ -6212,7 +6163,6 @@ describe('MCPManager', () => {
       );
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({ method: 'resources/list' }),
-        ListResourcesResultSchema,
         expect.any(Object),
       );
     });
@@ -6407,7 +6357,6 @@ describe('MCPManager', () => {
           method: 'resources/read',
           params: { uri: 'data://catalog/part%2Fleaf' },
         },
-        ReadResourceResultSchema,
         expect.objectContaining({ timeout: 30_000 }),
       );
     });
@@ -6450,7 +6399,6 @@ describe('MCPManager', () => {
       );
       expect(request).toHaveBeenCalledWith(
         expect.objectContaining({ method: 'resources/list', params: { cursor: 'next' } }),
-        ListResourcesResultSchema,
         expect.objectContaining({ signal }),
       );
       expect(activity).toHaveBeenCalledWith(user.id);
@@ -6798,11 +6746,11 @@ describe('MCPManager', () => {
           serverConfig,
           capabilityProfile: MCP_APPS_CAPABILITY_PROFILE,
         });
-        await live.client.connect(clientTransport);
+        await live['client'].connect(clientTransport);
         live.emit('connectionChange', 'connected');
         closers.push(async () => {
           live.removeAllListeners();
-          await live.client.close();
+          await live['client'].close();
           await server.close();
         });
         return live;
@@ -6869,6 +6817,23 @@ describe('MCPManager', () => {
           expect(received).toEqual([toolName]);
         },
       );
+
+      it('shows the names of all tools before a call, which can still be stopped', async () => {
+        const { manager, app } = await open(agentOnly);
+        const call = { ...app(), toolName: 'open_app', toolArguments: {} };
+        const seen: string[][] = [];
+
+        await manager.appToolCall({
+          ...call,
+          confirmTool: async (catalog) => void seen.push([...catalog]),
+        });
+        expect(seen).toEqual([tools.map(({ name }) => name)]);
+        expect(received).toEqual(['open_app']);
+        await expect(
+          manager.appToolCall({ ...call, confirmTool: () => Promise.reject(new Error('stop')) }),
+        ).rejects.toThrow('stop');
+        expect(received).toEqual(['open_app']);
+      });
 
       it.each(['unselected', 'other_refresh'])(
         'refuses %s, which neither the agent nor the App has',

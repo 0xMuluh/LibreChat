@@ -71,6 +71,8 @@ export interface ChannelIdentityDependencies {
   ) => Promise<boolean>;
   /** Whether the account is neither switched off nor being deleted. */
   isPrincipalActive: (userId: string) => Promise<boolean>;
+  /** Proves that the Slack actor and the LibreChat account own the same verified address. */
+  verifyLinkAccount: (identity: ChannelExternalIdentity, userId: string) => Promise<boolean>;
   /** Workspace-level eligibility check (tenant, active user, role, 2FA, config) without a single channel. */
   isWorkspaceUserEligible?: (tenantId: string, userId: string) => Promise<boolean>;
   /** Whether the Slack team and app still have at least one active channel for this user. */
@@ -610,6 +612,9 @@ export function createChannelIdentityService(deps: ChannelIdentityDependencies) 
       if (record.state !== 'pending' || record.revision !== expectedRevision)
         return failure('changed');
       if (!(await permitted(record, principal.userId))) return failure('forbidden');
+      if (!(await deps.verifyLinkAccount(originIdentity(record), principal.userId))) {
+        return failure('forbidden');
+      }
       const accepted: ChannelIdentityRecord = {
         ...record,
         state: 'accepted',
@@ -645,6 +650,9 @@ export function createChannelIdentityService(deps: ChannelIdentityDependencies) 
       )
         return failure('forbidden');
       if (!(await permitted(record, record.userId))) return failure('forbidden');
+      if (!(await deps.verifyLinkAccount(originIdentity(record), record.userId))) {
+        return failure('forbidden');
+      }
       const actorHandle = sanitizeSlackActorHandle(options?.actorHandle) ?? record.actorHandle;
       const active: ChannelIdentityRecord = {
         ...record,

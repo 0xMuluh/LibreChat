@@ -14,6 +14,8 @@ const {
   getRemainingShutdownMs,
   hasDeploymentPluginHooks,
   getDeploymentPluginSkills,
+  getDeploymentPluginFingerprint,
+  requiresDeploymentPluginGuards,
   initializeDeploymentSkills,
   configureAgentEventRuntime,
   startRoleCacheInvalidation,
@@ -21,6 +23,10 @@ const {
   initializeDeploymentPlugins,
   createExpiryReasonWriter,
   registerDeploymentPluginHooks,
+  getSubmissionPlugins,
+  checkPluginSubmission,
+  startDeploymentPluginSession,
+  startsDeploymentPluginSessions,
   registerBackgroundTaskShutdown,
   warnOnUnreachableDeliveryPaths,
   createAgentEventTerminalHandler,
@@ -85,9 +91,10 @@ const configureGenerationStreams = (appConfig) => {
 
 /**
  * What a process needs before it can execute agent runs, whether or not it also serves the app.
- * The caller has connected the database and loaded the base configuration.
+ * The caller has connected the database and loaded the base configuration. `getBudgetMs` is for a
+ * process that a parent stops: what it has left for its shutdown.
  */
-const startRuntime = async (app, appConfig) => {
+const startRuntime = async (app, appConfig, { getBudgetMs } = {}) => {
   registerShutdownTask(
     'role cache invalidation',
     await startRoleCacheInvalidation({
@@ -106,6 +113,7 @@ const startRuntime = async (app, appConfig) => {
   configureTitleStream();
   registerBackgroundTaskShutdown({
     interruptGraceMs: appConfig?.endpoints?.agents?.backgroundTasks?.shutdownInterruptGraceMs,
+    getBudgetMs,
   });
   configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
   warnOnUnreachableDeliveryPaths(appConfig);
@@ -115,6 +123,7 @@ const startRuntime = async (app, appConfig) => {
   // without it, declared hook documents load as parsed-but-inert with a warning.
   await initializeDeploymentPlugins({
     projectRoot,
+    config: appConfig?.config?.agentPlugins,
     hookCapabilities: getDeploymentPluginHookCapabilities(),
   });
   // Hand the run seam its plugin-hook source without a packages/api-internal
@@ -123,6 +132,12 @@ const startRuntime = async (app, appConfig) => {
     hasHooks: hasDeploymentPluginHooks,
     hasToolApprovalHooks: hasDeploymentPluginToolApprovalHooks,
     register: registerDeploymentPluginHooks,
+    fingerprint: getDeploymentPluginFingerprint,
+    requiresGuards: requiresDeploymentPluginGuards,
+    submissionPlugins: getSubmissionPlugins,
+    checkSubmission: checkPluginSubmission,
+    startSession: startDeploymentPluginSession,
+    startsSessions: startsDeploymentPluginSessions,
   });
   await initializeDeploymentSkills({
     projectRoot,

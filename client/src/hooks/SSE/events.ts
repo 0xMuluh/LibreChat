@@ -2,13 +2,19 @@ import { useMemo, useState, useCallback } from 'react';
 import { useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { ErrorTypes, QueryKeys, dataService } from 'librechat-data-provider';
-import { classifyErrorText, getStreamStartFailureText } from '@librechat/chat';
 import {
   useUsageHandler,
   toResumableUsage,
   useEventHandlers,
   showStopButtonByIndex,
 } from '@librechat/chat/react';
+import {
+  isStartRefusal,
+  classifyErrorText,
+  readPluginRefusal,
+  isInitialNewConversation,
+  getStreamStartFailureText,
+} from '@librechat/chat';
 import type { ResumableRun, ResumableEvents, ResumableUsage } from '@librechat/chat';
 import type { EventSubmission, TSubmission } from 'librechat-data-provider';
 import type { EventHandlerParams } from '@librechat/chat/react';
@@ -117,6 +123,7 @@ export default function useResumableEvents({
     stepHandler: rawStepHandler,
     finalHandler,
     errorHandler,
+    refusedHandler,
     clearStepMaps,
     messageHandler,
     createdHandler,
@@ -168,25 +175,54 @@ export default function useResumableEvents({
   const events = useMemo<ResumableEvents>(
     () => ({
       stepHandler,
-      showStartFailure: (failedSubmission, errorData, reason, status) => {
+      showStartFailure: (failedSubmission, errorData, reason, startError, startOptions) => {
+        const submission = failedSubmission as EventSubmission;
+        const refusal = readPluginRefusal(errorData);
+        if (refusal != null) {
+          refusedHandler({ refusal, submission });
+          return;
+        }
         let text: string | undefined;
-        const refusal = addonRefusalText(status, errorData);
+        const addonReason = addonRefusalText(startError?.response?.status, errorData);
         let projectRefused = false;
         if (reason === 'recovery_held') {
           text = localize('com_ui_steer_recovery_held');
         } else if (reopenTermsOnRefusal(queryClient, errorData)) {
           text = localize('com_error_terms_not_accepted');
-        } else if (refusal != null) {
+        } else if (addonReason != null) {
           /** An add-on's reason is shown to the user whose run it refused, as it is. */
-          text = JSON.stringify({ type: ErrorTypes.ADDON_REFUSAL, message: refusal });
+          text = JSON.stringify({ type: ErrorTypes.ADDON_REFUSAL, message: addonReason });
         } else if (refetchRefusedProject(queryClient, failedSubmission, errorData)) {
           text = localize('com_ui_project_not_found');
           projectRefused = true;
         }
-        refetchRefusedAgents(queryClient, failedSubmission, getStreamStartFailureText(errorData));
+        const failureText = getStreamStartFailureText(errorData);
+        refetchRefusedAgents(queryClient, failedSubmission, failureText);
+        const isComposerSend =
+          !isAddedRequest &&
+          failedSubmission.isRegenerate !== true &&
+          failedSubmission.isContinued !== true &&
+          failedSubmission.editOf == null &&
+          failedSubmission.userMessage.imageEdit == null &&
+          failedSubmission.queuedMessageOrigin == null;
+        if (
+          reason !== 'recovery_held' &&
+          isComposerSend &&
+          isStartRefusal(startError, errorData, {
+            isNewConversation: isInitialNewConversation(failedSubmission),
+            hadNetworkRetry: startOptions?.hadNetworkRetry,
+          })
+        ) {
+          refusedHandler({
+            error: text ?? failureText,
+            plain: text != null && addonReason == null,
+            submission,
+          });
+          return;
+        }
         errorHandler({
           data: getStreamStartFailureData(errorData, text, projectRefused),
-          submission: failedSubmission as EventSubmission,
+          submission,
         });
       },
       finalHandler: (data, finalSubmission) => {
@@ -214,9 +250,11 @@ export default function useResumableEvents({
     [
       localize,
       queryClient,
+      isAddedRequest,
       stepHandler,
       finalHandler,
       errorHandler,
+      refusedHandler,
       createdHandler,
       attachmentHandler,
       titleHandler,

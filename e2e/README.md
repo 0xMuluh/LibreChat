@@ -142,6 +142,19 @@ modes, across thirty-six memory shards and ten Redis shards. A nightly whose hea
 has a green push run on `dev` runs the Redis shards alone, because that push run passed the same
 memory shards; a manual dispatch always runs both.
 
+### Agent runs in a process of their own
+
+`npm run e2e:hosted` runs `specs/hosted` against two processes, a web process and one that executes
+agent runs (`endpoints.agents.host`, see [docs/agent-host.md](../docs/agent-host.md)). It needs
+Redis (`REDIS_URI`, `redis://127.0.0.1:6379` by default). `setup/start-server-hosted.js` gives each
+process its own MongoDB login, keeps the web process's secrets from the other one, and serves a
+small control address with which a spec stops, kills and starts either of them. So the specs share
+one start and run one after the other. The logs of both processes are in
+`specs/.test-results/hosted`.
+
+In CI this is the `web and run process` job. On a pull request it only runs when agent runs, the
+two processes or the test itself changed.
+
 ### Finding the merge that broke `dev`
 
 Merges to `dev` run the pull request profile at most once an hour, on the newest commit, so one run
@@ -296,11 +309,18 @@ holds the chat cases to the recordings made in memory, and `unattended.test.mts`
 scheduled runs that wait for their owner. `forged.test.mts` repeats chat cases with the fields only
 the server may send, and holds them to the same recordings. The `standalone*.test.mts` files hold the
 background cases to the recordings made on a replica set.
-For every case the harness compares, with `recordings/<entry>/<case>.json`:
 
 `files.test.mts` has no recordings. It checks which files of earlier turns an agent's code gets, with
 `setup/fake-code-server.js` as the code service. `scope.test.mts` has none either: it checks that an
 agent runs only the tools it was given, MCP and built-in alike, at each way of starting it.
+
+`boundary.test.mts` has no recordings. Its model asks for whatever it likes, as if something it read
+had told it to, and the run stays within what the agent was given and what the person it runs for may
+do: no other tool, no address that is not allowed, no change without an approval, nothing of the
+agent's author, and nothing of another tenant. `ways.mts` starts the same run in every way there is,
+so a new way in is one more entry there and one more line in `STARTS`.
+
+For every case the harness compares, with `recordings/<entry>/<case>.json`:
 
 - what the caller got: the status and the body, or every event in order;
 - what the provider was asked, and which headers each MCP tool call carried;

@@ -88,6 +88,7 @@ router.post(
   middleware.logHeaders,
   middleware.requireSameOrigin,
   middleware.loginLimiter,
+  middleware.loginRangeLimiter,
   middleware.checkBan,
   middleware.validateEmailLogin,
   ldapAuth ? middleware.requireLdapAuth : middleware.requireLocalAuth,

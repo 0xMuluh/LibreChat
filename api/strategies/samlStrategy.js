@@ -7,12 +7,13 @@ const { Strategy: SamlStrategy, MultiSamlStrategy } = require('@node-saml/passpo
 const {
   isEnabled,
   findSamlUser,
+  samlProfile,
   getBalanceConfig,
   createFederation,
   combineFederations,
   createMetadataParser,
   provisionSamlUser,
-  isEmailDomainAllowed,
+  isSamlDomainAllowed,
   getAvatarFileStrategy,
   getAvatarSaveParams,
   resolveAppConfigForUser,
@@ -160,33 +161,6 @@ function getSamlClaim(profile, envVar, defaultKey) {
   return profile[defaultKey];
 }
 
-function getEmail(profile) {
-  return getSamlClaim(profile, 'SAML_EMAIL_CLAIM', 'email');
-}
-
-function getUserName(profile) {
-  return getSamlClaim(profile, 'SAML_USERNAME_CLAIM', 'username');
-}
-
-function getGivenName(profile) {
-  return (
-    getSamlClaim(profile, 'SAML_GIVEN_NAME_CLAIM', 'given_name') ||
-    profile['givenName'] ||
-    profile['urn:oid:2.5.4.42'] ||
-    profile['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname']
-  );
-}
-
-function getFamilyName(profile) {
-  return (
-    getSamlClaim(profile, 'SAML_FAMILY_NAME_CLAIM', 'family_name') ||
-    profile['sn'] ||
-    profile['surname'] ||
-    profile['urn:oid:2.5.4.4'] ||
-    profile['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname']
-  );
-}
-
 function getPicture(profile) {
   return getSamlClaim(profile, 'SAML_PICTURE_CLAIM', 'picture');
 }
@@ -205,78 +179,6 @@ const resizeIdentityProviderAvatar = async (url, userId) => {
 };
 
 /**
- * Determines the full name of a user based on SAML profile and environment configuration.
- *
- * @param {Object} profile - The user profile object from SAML Connect
- * @returns {string} The determined full name of the user
- */
-function getFullName(profile) {
-  if (process.env.SAML_NAME_CLAIM && profile[process.env.SAML_NAME_CLAIM]) {
-    logger.debug(`[samlStrategy] Using SAML_NAME_CLAIM: ${process.env.SAML_NAME_CLAIM}`);
-    return profile[process.env.SAML_NAME_CLAIM];
-  }
-
-  // Check explicit full display name claims (standard in academic SAML / Keycloak)
-  const displayName =
-    profile['displayName'] ||
-    profile['urn:oid:2.16.840.1.113730.3.1.241'] ||
-    profile['cn'] ||
-    profile['urn:oid:2.5.4.3'] ||
-    profile['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'];
-  if (displayName && typeof displayName === 'string' && displayName.trim().length > 0) {
-    return displayName.trim();
-  }
-
-  const givenName = getGivenName(profile);
-  const familyName = getFamilyName(profile);
-
-  if (givenName && familyName) {
-    return `${givenName} ${familyName}`.trim();
-  }
-
-  if (givenName) {
-    return givenName.trim();
-  }
-  if (familyName) {
-    return familyName.trim();
-  }
-
-  // Smart fallback: if user has a firstname.lastname@domain email, parse and format as First Last
-  const email = getEmail(profile);
-  if (email && typeof email === 'string' && email.includes('@')) {
-    const localPart = email.split('@')[0];
-    if (localPart.includes('.')) {
-      const parts = localPart.split('.').filter(Boolean);
-      if (parts.length >= 2) {
-        return parts.map((s) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()).join(' ');
-      }
-    }
-  }
-
-  return getUserName(profile) || email;
-}
-
-/**
- * Converts an input into a string suitable for a username.
- * If the input is a string, it will be returned as is.
- * If the input is an array, elements will be joined with underscores.
- * In case of undefined or other falsy values, a default value will be returned.
- *
- * @param {string | string[] | undefined} input - The input value to be converted into a username.
- * @param {string} [defaultValue=''] - The default value to return if the input is falsy.
- * @returns {string} The processed input as a string suitable for a username.
- */
-function convertToUsername(input, defaultValue = '') {
-  if (typeof input === 'string') {
-    return input;
-  } else if (Array.isArray(input)) {
-    return input.join('_');
-  }
-
-  return defaultValue;
-}
-
-/**
  * Creates a SAML authentication callback.
  * @param {boolean} [existingUsersOnly=false] - If true, only existing users will be authenticated.
  * @returns {Function} The SAML callback function for passport; with federation metadata it also
@@ -285,11 +187,17 @@ function convertToUsername(input, defaultValue = '') {
 function createSamlCallback(existingUsersOnly = false) {
   return async (profile, done, idp) => {
     try {
-      const userEmail = getEmail(profile) || '';
+      const fields = samlProfile(profile, {
+        name: process.env.SAML_NAME_CLAIM,
+        given: process.env.SAML_GIVEN_NAME_CLAIM,
+        family: process.env.SAML_FAMILY_NAME_CLAIM,
+        username: process.env.SAML_USERNAME_CLAIM,
+        email: process.env.SAML_EMAIL_CLAIM,
+      });
       const subject = idp
         ? resolveFederatedSamlSubject({
             profile,
-            email: userEmail,
+            email: fields.email,
             idp,
             homeIssuer: process.env.SAML_IDP_ISSUER?.trim(),
           })
@@ -302,14 +210,14 @@ function createSamlCallback(existingUsersOnly = false) {
       logger.info('[samlStrategy] SAML authentication received');
 
       const baseConfig = await resolvePreAuthAppConfig(getAppConfig);
-      if (!isEmailDomainAllowed(userEmail, baseConfig?.registration?.allowedDomains)) {
+      if (!isSamlDomainAllowed(fields, null, baseConfig)) {
         logger.error(
           '[samlStrategy] Authentication blocked because the email domain is not allowed',
         );
         return done(null, false, { message: 'Email domain not allowed' });
       }
 
-      const found = await findSamlUser({ findUser, nameID, email: userEmail });
+      const found = await findSamlUser({ findUser, nameID, email: fields.email });
       if (found.error) {
         return done(null, false, { message: found.error });
       }
@@ -317,16 +225,10 @@ function createSamlCallback(existingUsersOnly = false) {
 
       let appConfig = user ? await resolveAppConfigForUser(getAppConfig, user) : baseConfig;
 
-      if (!isEmailDomainAllowed(userEmail, appConfig?.registration?.allowedDomains)) {
+      if (!isSamlDomainAllowed(fields, user, baseConfig, appConfig)) {
         logger.error("[samlStrategy] Authentication blocked by the account's email-domain policy");
         return done(null, false, { message: 'Email domain not allowed' });
       }
-
-      const fullName = getFullName(profile);
-
-      const username = convertToUsername(
-        getUserName(profile) || getGivenName(profile) || getEmail(profile),
-      );
 
       if (!user && existingUsersOnly) {
         logger.error('[samlStrategy] Admin auth blocked because the user does not exist');
@@ -336,12 +238,10 @@ function createSamlCallback(existingUsersOnly = false) {
       const provisioned = await provisionSamlUser({
         user,
         nameID,
-        email: userEmail,
-        username,
-        name: fullName,
+        ...fields,
         role: resolveSamlRole({
           profile,
-          email: userEmail,
+          email: fields.email,
           scopes: idp?.scopes,
           orgRoles: process.env.SAML_ORG_ROLES,
           defaultRole: process.env.SAML_DEFAULT_ROLE,

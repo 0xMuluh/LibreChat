@@ -15,8 +15,10 @@ import type {
   LoginUserResolution,
 } from './provision';
 import { createUserOnce, resolveLoginUser } from './provision';
+import { first, profileEmail, profileText } from './profile';
 import { createOAuthStateStore } from '~/oauth/state';
 import { consumeCacheEntry } from '~/cache/consume';
+import { isEmailDomainAllowed } from './domain';
 
 const MAX_LOCAL_REQUESTS = 10_000;
 
@@ -391,6 +393,96 @@ export function resolveFederatedSamlSubject({
   return found ? { samlId: `${idp.entityID}!${found[0]}:${found[1]}` } : { error: 'no_identifier' };
 }
 
+const DISPLAY_NAME_CLAIMS = [
+  'displayName',
+  'urn:oid:2.16.840.1.113730.3.1.241',
+  'cn',
+  'urn:oid:2.5.4.3',
+  'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
+];
+const GIVEN_NAME_CLAIMS = [
+  'givenName',
+  'urn:oid:2.5.4.42',
+  'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+];
+const FAMILY_NAME_CLAIMS = [
+  'sn',
+  'surname',
+  'urn:oid:2.5.4.4',
+  'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
+];
+
+/** `First Last` from a `first.last@domain` address, or an empty string. */
+function nameFromEmail(email: string): string {
+  const parts = email.split('@')[0].split('.').filter(Boolean);
+  return parts.length < 2
+    ? ''
+    : parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join(' ');
+}
+
+/**
+ * Reads the profile claims. The name is the configured claim, else a display name, else given and
+ * family name (also under the attribute names that universities send), else a name read from the
+ * address, else the username or the address. `email` is empty unless the claim holds one usable
+ * address; a claim that is present but unusable sets `rejected` to the addresses in it that name a
+ * domain.
+ */
+export function samlProfile(
+  profile: Record<string, unknown>,
+  fields: { name?: string; given?: string; family?: string; username?: string; email?: string },
+): { name?: string; username: string; email: string; rejected?: string[] } {
+  const claim = (key: string | undefined, fallback: string) =>
+    (key ? profile[key] : undefined) ?? profile[fallback];
+  const address = claim(fields.email, 'email');
+  // SAML may bind an existing account by email. Never pick between competing addresses.
+  const value =
+    Array.isArray(address) && address.every((item) => item === address[0]) ? address[0] : address;
+  const email = profileEmail(value) ? value : '';
+  const rejected =
+    email || first(address) === undefined
+      ? undefined
+      : [address]
+          .flat()
+          .filter((item): item is string => typeof item === 'string' && item.includes('@'));
+  const filled = (value: unknown, names: string[]) =>
+    [value, ...names.map((name) => profile[name])].find((item) => profileText(item) !== '');
+  const given = filled(claim(fields.given, 'given_name'), GIVEN_NAME_CLAIMS);
+  const family = filled(claim(fields.family, 'family_name'), FAMILY_NAME_CLAIMS);
+  const display = filled(fields.name ? profile[fields.name] : undefined, DISPLAY_NAME_CLAIMS);
+  const login = claim(fields.username, 'username');
+  const name =
+    profileText(display).trim() ||
+    [profileText(given), profileText(family)].filter(Boolean).join(' ').trim() ||
+    nameFromEmail(email) ||
+    profileText(login) ||
+    email;
+  return {
+    email,
+    name: name || undefined,
+    username: profileText(login, '_') || profileText(given, '_') || email,
+    rejected,
+  };
+}
+
+/**
+ * Whether every config's domain list admits the login. The claim decides, and a missing one fails
+ * a list. An unusable claim leaves the saved address in place, so both have to pass; without
+ * `user` the saved address is still to be checked once the NameID lookup selects an account.
+ */
+export function isSamlDomainAllowed(
+  { email, rejected }: Pick<ReturnType<typeof samlProfile>, 'email' | 'rejected'>,
+  user: UserRecord | null,
+  ...configs: AppConfig[]
+): boolean {
+  let addresses = [email];
+  if (rejected) addresses = user ? [...rejected, user.email] : rejected;
+  return configs.every((config) =>
+    addresses.every((address) =>
+      isEmailDomainAllowed(address, config?.registration?.allowedDomains),
+    ),
+  );
+}
+
 /**
  * Finds the account a SAML login continues as: by NameID, then by email. An account owned by
  * another provider or bound to a different NameID fails the login.
@@ -407,6 +499,9 @@ export async function findSamlUser({
   let user = await findUser({ samlId: nameID });
   logger.info(`[samlStrategy] User ${user ? 'found' : 'not found'} by SAML identity`);
 
+  if (!user && !email) {
+    return { user: null, error: ErrorTypes.AUTH_FAILED };
+  }
   if (!user) {
     user = await findUser({ email });
     logger.info(`[samlStrategy] User ${user ? 'found' : 'not found'} by SAML email claim`);
@@ -463,7 +558,7 @@ export async function provisionSamlUser({
   claimSamlIdentity: (
     userId: string,
     samlId: string,
-    profile: { username: string; name?: string },
+    profile: { username?: string; name?: string },
   ) => Promise<UserRecord | null>;
 }): Promise<ProvisionedUser> {
   let account = user;
@@ -494,7 +589,7 @@ export async function provisionSamlUser({
   }
 
   const claimed = await claimSamlIdentity(account._id.toString(), nameID, {
-    username,
+    ...(username ? { username } : {}),
     ...(account.nameUserSet ? {} : { name }),
   });
   if (!claimed) {
