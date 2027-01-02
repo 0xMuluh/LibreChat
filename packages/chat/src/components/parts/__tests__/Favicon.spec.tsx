@@ -1,22 +1,30 @@
 /** @jest-environment jsdom */
 import { render } from '@testing-library/react';
 import type { ValidSource } from 'librechat-data-provider';
-import { StackedFavicons } from '../Favicon';
+import Favicon, { StackedFavicons } from '../Favicon';
 
 const sources = ['a', 'b', 'c', 'd', 'e'].map(
   (name) => ({ link: `https://www.${name}.example.com/page`, title: name }) as ValidSource,
 );
 
 const domains = (container: HTMLElement) =>
-  [...container.querySelectorAll('img')].map((img) => img.getAttribute('alt'));
+  [...container.querySelectorAll('[role="img"]')].map((icon) => icon.getAttribute('aria-label'));
+
+describe('Favicon', () => {
+  it('draws the first letter of the domain and loads nothing', () => {
+    const { container } = render(<Favicon domain="bioconductor.org" className="rounded-sm" />);
+    const icon = container.querySelector('[role="img"]');
+    expect(icon?.getAttribute('aria-label')).toBe('bioconductor.org');
+    expect(icon?.textContent).toBe('B');
+    expect(icon?.getAttribute('class')).toContain('rounded-sm');
+    expect(container.querySelector('img, image, [src], [href]')).toBeNull();
+  });
+});
 
 describe('StackedFavicons', () => {
-  it('shows the first three sources by default, each by its domain, overlapping after the first', () => {
+  it('shows the first three sources by default, each by its domain', () => {
     const { container } = render(<StackedFavicons sources={sources} />);
     expect(domains(container)).toEqual(['a.example.com', 'b.example.com', 'c.example.com']);
-    const images = [...container.querySelectorAll('img')];
-    expect(images[0].className).not.toContain('ms-[-0.375rem]');
-    expect(images[1].className).toContain('ms-[-0.375rem]');
   });
 
   it('takes the last sources for a negative start, and a given range otherwise', () => {

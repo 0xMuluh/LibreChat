@@ -1,27 +1,38 @@
-// Drives the note seeded by outputs.sh: the interactive figure's frame and the structure
-// viewer. Each step is recorded on its own, so a step that fails leaves a screenshot of the
-// page as it was and the rest still run; the script fails at the end if any step failed.
+// Drives the notes seeded by outputs.sh: the interactive figure's frame and the structure viewer,
+// then the code editors in three browsers. Each step is recorded on its own, so a step that fails
+// leaves a screenshot of the page as it was and the rest still run; the script fails at the end if
+// any step failed.
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const { chromium } = createRequire('/tmp/outputs-runner/')('playwright');
+const { chromium, firefox, webkit } = createRequire('/tmp/outputs-runner/')('playwright');
 const url = 'http://localhost:3080';
 const seed = JSON.parse(
   readFileSync(`${process.env.RUNNER_TEMP ?? '/tmp'}/outputs-seed.json`, 'utf8'),
 );
 const failed = [];
 
+/** A browser window where the notes' owner is signed in. */
+async function signIn(browser, options) {
+  const context = await browser.newContext({
+    baseURL: url,
+    viewport: { width: 1280, height: 960 },
+    ...options,
+  });
+  const login = await context.request.post('/api/auth/login', {
+    data: { email: 'owner@example.org', password: seed.password },
+  });
+  if (!login.ok()) {
+    throw new Error(`the notes' owner cannot sign in: ${login.status()}`);
+  }
+  return context;
+}
+
 // SwiftShader draws the structure: the runner has no GPU.
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const context = await browser.newContext({ baseURL: url, viewport: { width: 1280, height: 960 } });
-const login = await context.request.post('/api/auth/login', {
-  data: { email: 'owner@example.org', password: seed.password },
-});
-if (!login.ok()) {
-  throw new Error(`the note's owner cannot sign in: ${login.status()}`);
-}
+const context = await signIn(browser);
 // Every request bound for the leak host or a CDN is recorded and answered here, so nothing
 // leaves the runner. A request the browser refused (policy or sandbox) is never made at all.
 const requested = new Set();
@@ -45,14 +56,14 @@ page.on('console', (message) => {
   }
 });
 
-async function step(name, action) {
+async function step(name, action, shown = page) {
   try {
     await action();
     console.log(`ok ${name}`);
   } catch (error) {
     failed.push(name);
     console.log(`FAIL ${name}: ${error.message}`);
-    await page.screenshot({ path: `screens/${name}-failed.png` }).catch(() => {});
+    await shown.screenshot({ path: `screens/${name}-failed.png` }).catch(() => {});
   }
 }
 
@@ -240,6 +251,102 @@ await step('07-note', async () => {
 
 await context.close();
 await browser.close();
+
+// The code editors and the signs of cited sites come from the app. In each browser every request to
+// another host is refused and recorded, and there must be none.
+for (const engine of [chromium, firefox, webkit]) {
+  const visited = await engine.launch();
+  // Without a service worker every request passes here.
+  const visit = await signIn(visited, { serviceWorkers: 'block' });
+  const outside = new Set();
+  await visit.route(
+    ({ protocol, origin }) => protocol.startsWith('http') && origin !== url,
+    (route) => {
+      outside.add(route.request().url());
+      return route.abort();
+    },
+  );
+  const tab = await visit.newPage();
+  const workers = [];
+  const complaints = [];
+  let encoding;
+  tab.on('worker', (worker) => workers.push(worker.url()));
+  tab.on('console', (message) => {
+    if (/web worker/i.test(message.text())) {
+      complaints.push(message.text());
+    }
+  });
+  tab.on('response', (response) => {
+    if (/\/assets\/monaco\/[\d.]+\/vs\/loader\.js$/.test(response.url())) {
+      encoding = response.headers()['content-encoding'];
+    }
+  });
+
+  const check = (name, action) =>
+    step(
+      `${name}-${engine.name()}`,
+      async () => {
+        await action();
+        await tab.screenshot({ path: `screens/${name}-${engine.name()}.png` });
+      },
+      tab,
+    );
+  const shows = (editor, text) =>
+    editor.locator('.view-line', { hasText: text }).first().waitFor({ timeout: 60_000 });
+  const types = async (editor, text) => {
+    await editor.locator('.view-line').first().click();
+    await tab.keyboard.press('End');
+    await tab.keyboard.type(text);
+    await shows(editor, text);
+  };
+
+  await check('08-r-cell', async () => {
+    await tab.goto(`/c/${seed.codeNote}`);
+    await tab.getByRole('button', { name: 'Edit code' }).click({ timeout: 60_000 });
+    const editor = tab.locator('.monaco-editor').first();
+    await shows(editor, 'diversity <- vegan::diversity(counts)');
+    // A comment in italics: the editor also fetched its rules for R.
+    await editor.locator('.view-line .mtki', { hasText: 'Shannon' }).first().waitFor();
+    await types(editor, ' of one cell');
+  });
+
+  await check('09-review', async () => {
+    await tab.goto(`/c/${seed.codeNote}`);
+    await tab.getByRole('button', { name: 'Open review' }).click({ timeout: 60_000 });
+    const script = tab.getByRole('region', { name: 'R/plot.R' });
+    await shows(script.locator('.monaco-editor').first(), 'plot_diversity <- function(data)');
+  });
+
+  await check('10-artifact-code', async () => {
+    await tab.goto(`/c/${seed.artifactNote}`);
+    const open = tab.getByRole('button', { name: /^Open artifact: samples\.py/ });
+    await open.click({ timeout: 60_000 });
+    const editor = tab.locator('#artifacts-code .monaco-editor').first();
+    await shows(editor, 'samples = 24');
+    await types(editor, ' + 1');
+  });
+
+  await check('11-cited-sites', async () => {
+    await tab.getByRole('button', { name: /^Searched the web/ }).click();
+    const source = tab.getByRole('link', { name: /The DESeq2 package/ });
+    await source.getByRole('img', { name: 'bioconductor.org' }).waitFor({ timeout: 30_000 });
+    await tab.waitForTimeout(500);
+  });
+
+  await check('12-all-from-the-app', async () => {
+    if (outside.size) {
+      throw new Error(`asked of other hosts: ${[...outside].join(', ')}`);
+    }
+    if (encoding !== 'gzip') {
+      throw new Error(`the editor is sent with encoding "${encoding}"`);
+    }
+    if (!workers.some((address) => address.startsWith('blob:')) || complaints.length) {
+      throw new Error(`the editor has no workers of its own: ${complaints.join('; ')}`);
+    }
+  });
+  await visit.close();
+  await visited.close();
+}
 
 if (failed.length) {
   console.log(`failed: ${failed.join(', ')}`);
