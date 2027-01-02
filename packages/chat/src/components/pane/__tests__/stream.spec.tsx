@@ -273,11 +273,10 @@ describe('a streaming reply in ChatPanel', () => {
     await frame();
     await write(found('North', 'West'));
     await frame();
-    const sources = [...(row()?.querySelectorAll('img') ?? [])].map(({ src }) => src);
-    expect(sources).toEqual([
-      expect.stringContaining('north.example'),
-      expect.stringContaining('west.example'),
-    ]);
+    const sources = [...(row()?.querySelectorAll('[role="img"]') ?? [])].map((icon) =>
+      icon.getAttribute('aria-label'),
+    );
+    expect(sources).toEqual(['north.example', 'west.example']);
   });
 
   it('shows how far a running tool is, until the stream ends', async () => {

@@ -314,7 +314,7 @@ for (const engine of [chromium, firefox, webkit]) {
     await tab.goto(`/c/${seed.codeNote}`);
     await tab.getByRole('button', { name: 'Open review' }).click({ timeout: 60_000 });
     const script = tab.getByRole('region', { name: 'R/plot.R' });
-    await shows(script.locator('.monaco-editor').first(), 'plot_diversity <- function(data)');
+    await shows(script.locator('.monaco-editor').first(), 'library(ggplot2)');
   });
 
   await check('10-artifact-code', async () => {

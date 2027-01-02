@@ -705,7 +705,9 @@ describe('live fold parity with the cards it hides', () => {
     } as unknown as TAttachment;
     const search = toPart({ name: Tools.web_search, output: 'results' });
     const sites = (root: HTMLElement) =>
-      Array.from(root.querySelectorAll('img')).map((image) => image.getAttribute('alt'));
+      Array.from(root.querySelectorAll('[role="img"]')).map((icon) =>
+        icon.getAttribute('aria-label'),
+      );
 
     const summary = (end: number, label = 'Reviewed the work'): TMessageContentParts =>
       ({
