@@ -1,5 +1,5 @@
 const express = require('express');
-const { createRoihuHandlers, roihuConfig } = require('@librechat/api');
+const { createRoihuHandlers, roihuConfig, emitReportEvent } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { createReportPublishing, settings } = require('~/server/services/ReportPublishing');
 const { createReportSnapshots, SWEEP_MS } = require('~/server/services/ReportPublishing/snapshots');
@@ -15,6 +15,7 @@ const handlers = createRoihuHandlers({
   config: () => roihuConfig(),
   fetch,
   getChatProject: db.getOwnedChatProject,
+  onEvent: emitReportEvent,
 });
 // The last rendered version of each report, kept so it can be read while no session runs.
 const snapshots = createReportSnapshots({

@@ -2,6 +2,7 @@ export { loadAddons, listAddonClients } from './loader';
 export type { AddonClient, AddonContext, AddonCore } from './loader';
 export {
   emitNoteEvent,
+  emitReportEvent,
   describeNoteCaller,
   notifyTransaction,
   notifyAuditEntry,
@@ -30,5 +31,6 @@ export type {
   RunAdmitted,
   SignInHandler,
   NoteEventHandler,
+  ReportEventHandler,
   NoteCallerDescriber,
 } from './registry';

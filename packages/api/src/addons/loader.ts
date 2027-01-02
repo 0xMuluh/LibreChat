@@ -72,6 +72,7 @@ export interface AddonContext {
     readArtifact: AddonCore['readArtifact'];
     holdRetention: (conversationId: string, held: boolean) => Promise<unknown>;
   };
+  reports: { onEvent: Register<'reportEvents'> };
   guards: { beforeConversationWrite: Register<'writeGuards'> };
   spend: {
     beforeRun: Register<'runAdmissions'>;
@@ -146,6 +147,7 @@ export function createAddonContext(
       holdRetention: (conversationId: string, held: boolean) =>
         holdRetention(core, conversationId, held),
     },
+    reports: { onEvent: hook('reportEvents') },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: {
       beforeRun: hook('runAdmissions'),

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { logger, encryptV2, decryptV2 } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
+import type { ReportEventListener } from './reportEvents';
 
 /**
  * Reports on Roihu: each user's Reports agent runs as their own Slurm job on CSC's Roihu,
@@ -247,6 +248,8 @@ export interface RoihuDeps {
   readScript?: (dir: string, name: string) => string;
   /** The user's report, or null: session containers start only for the user's own reports. */
   getChatProject?: (userId: string, projectId: string) => Promise<unknown>;
+  /** Told of each session started, opened or stopped and each computer linked. */
+  onEvent?: ReportEventListener;
 }
 
 export class UserFacingError extends Error {
@@ -1026,25 +1029,49 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
       }
     };
 
+  const launching = (
+    place: 'server' | 'cluster',
+    launch: (userId: string, report: string) => Promise<SessionView>,
+  ): Handler =>
+    wrap(async (userId, req) => {
+      const report = requestedReport(req);
+      const session = await launch(userId, report);
+      deps.onEvent?.('report.session.started', { report, userId, place });
+      return session;
+    });
+
   return {
     getSession: wrap((userId, req) => client.view(userId, requestedReport(req))),
     listSessions: wrap(async (userId) => ({ sessions: await client.list(userId) })),
     launchSession: async (req: AuthedRequest, res: Response): Promise<Response> => {
       // A server install with a launcher starts a container: no form to fill in.
       if (deps.config()?.launcherUrl) {
-        return wrap((userId, r) => client.start(userId, requestedReport(r)))(req, res);
+        return launching('server', client.start)(req, res);
       }
       const { input, errors } = validateLaunch(req.body);
       if (!input) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Check the highlighted fields.', fields: errors });
       }
-      return wrap((userId, r) => client.launch(userId, requestedReport(r), input))(req, res);
+      return launching('cluster', (userId, report) => client.launch(userId, report, input))(
+        req,
+        res,
+      );
     },
-    openSession: wrap(async (userId, req) => ({
-      url: await client.openLink(userId, requestedReport(req)),
-    })),
-    stopSession: wrap((userId, req) => client.stop(userId, requestedReport(req))),
+    openSession: wrap(async (userId, req) => {
+      const report = requestedReport(req);
+      const url = await client.openLink(userId, report);
+      deps.onEvent?.('report.session.opened', { report, userId });
+      return { url };
+    }),
+    stopSession: wrap(async (userId, req) => {
+      const report = requestedReport(req);
+      const session = await client.stop(userId, report);
+      if (session.state === 'ended') {
+        deps.onEvent?.('report.session.stopped', { report, userId });
+      }
+      return session;
+    }),
     startPairing: wrap((userId) => client.pair(userId)),
     linkMachine: async (req: AuthedRequest, res: Response): Promise<Response> => {
       const { pairing } = (req.body ?? {}) as { pairing?: unknown };
@@ -1052,7 +1079,11 @@ export function createRoihuHandlers(deps: RoihuDeps): RoihuHandlers {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Paste the pairing string your computer printed.' });
       }
-      return wrap((userId) => client.link(userId, pairing))(req, res);
+      return wrap(async (userId) => {
+        const session = await client.link(userId, pairing);
+        deps.onEvent?.('report.machine.linked', { userId });
+        return session;
+      })(req, res);
     },
     claimPairing: async (req: AuthedRequest, res: Response): Promise<Response> => {
       res.setHeader('Cache-Control', 'no-store');

@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const yauzl = require('yauzl');
+const { isDeepStrictEqual } = require('util');
 const { logger } = require('@librechat/data-schemas');
 const { PublishedReport, ReportSnapshot } = require('./models');
 
@@ -106,6 +107,11 @@ function view(record) {
     unpublishedAt: record.unpublishedAt,
     live: !!record.publishedAt && !record.unpublishedAt,
   };
+}
+
+/** Who may see a report's site. */
+function access({ visibility, emails, signedIn }) {
+  return { visibility, emails: [...emails], signedIn };
 }
 
 function htmlFiles(dir) {
@@ -300,7 +306,9 @@ function snapshotView(record) {
 }
 
 /**
- * deps: getChatProject(userId, projectId), getUserById(userId, fields)
+ * deps: getChatProject(userId, projectId), getUserById(userId, fields), and optionally
+ * onEvent(event, payload), told when a report's access changes and when its site is published or
+ * taken down.
  */
 function createReportPublishing(deps, env = process.env) {
   const cache = new Map();
@@ -355,6 +363,7 @@ function createReportPublishing(deps, env = process.env) {
       title: project.name,
     };
     let record = await PublishedReport.findOne({ projectId, user: userId });
+    const before = record && access(record);
     if (!record) {
       record = new PublishedReport({
         ...next,
@@ -374,6 +383,11 @@ function createReportPublishing(deps, env = process.env) {
     }
     await record.save();
     cache.delete(record.name);
+    const after = access(record);
+    if (!isDeepStrictEqual(before, after)) {
+      const { name } = record;
+      deps.onEvent?.('report.access.changed', { report: projectId, userId, name, ...after });
+    }
     setRobots(live(cfg, record.name), record.indexable);
     return view(record.toObject());
   }
@@ -448,6 +462,15 @@ function createReportPublishing(deps, env = process.env) {
       });
       await record.save();
       cache.delete(record.name);
+      const { name, visibility } = record;
+      deps.onEvent?.('report.published', {
+        report: projectId,
+        userId,
+        name,
+        visibility,
+        bytes,
+        files,
+      });
       return view(record.toObject());
     } finally {
       fs.rmSync(stage, { recursive: true, force: true });
@@ -540,10 +563,14 @@ function createReportPublishing(deps, env = process.env) {
       fs.mkdirSync(path.join(cfg.dir, 'unpublished'), { recursive: true });
       fs.renameSync(target, path.join(cfg.dir, 'unpublished', `${record.name}-${Date.now()}`));
     }
+    const wasLive = view(record).live;
     record.unpublishedAt = new Date();
     record.passVersion += 1;
     await record.save();
     cache.delete(record.name);
+    if (wasLive) {
+      deps.onEvent?.('report.unpublished', { report: projectId, userId, name: record.name });
+    }
     return view(record.toObject());
   }
 

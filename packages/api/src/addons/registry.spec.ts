@@ -5,6 +5,7 @@ import type { AddonDecision } from './registry';
 import {
   hooks,
   emitNoteEvent,
+  emitReportEvent,
   describeNoteCaller,
   notifyTransaction,
   notifyAuditEntry,
@@ -774,6 +775,19 @@ describe('listeners', () => {
     await settle();
 
     expect(seen).toHaveBeenCalledWith('note.artifact.read', payload);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.any(Error));
+  });
+
+  test('report events reach every handler, and a failing one does not stop the others', async () => {
+    const seen = jest.fn();
+    const broken = jest.fn().mockRejectedValue(new Error('boom'));
+    hooks.reportEvents.push({ name: 'broken', fn: broken }, { name: 'audit', fn: seen });
+    const payload = { report: 'r1', userId: 'alice', place: 'server' as const };
+
+    emitReportEvent('report.session.started', payload);
+    await settle();
+
+    expect(seen).toHaveBeenCalledWith('report.session.started', payload);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.any(Error));
   });
 

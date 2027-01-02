@@ -2,6 +2,7 @@ import { logger } from '@librechat/data-schemas';
 import { Constants } from 'librechat-data-provider';
 import type { AuditLog, ITransaction, RecordAuditEntryInput } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
+import type { ReportEventListener, ReportEventPayloads } from '~/projects/reportEvents';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
 import type { AddonRunStarter, AddonRunTrigger } from './trigger';
@@ -64,6 +65,11 @@ export type NoteEventHandler = <E extends keyof NoteEventPayloads>(
   payload: NoteEventPayloads[E],
 ) => unknown;
 
+export type ReportEventHandler = <E extends keyof ReportEventPayloads>(
+  event: E,
+  payload: ReportEventPayloads[E],
+) => unknown;
+
 /** What an add-on tells the notes server about the caller of a tool, beside the user id. */
 export type NoteCallerDescriber = (call: {
   userId: string;
@@ -82,6 +88,7 @@ type Hook<F> = { name: string; fn: F };
 export const hooks = {
   noteEvents: [] as Hook<NoteEventHandler>[],
   callerDescribers: [] as Hook<NoteCallerDescriber>[],
+  reportEvents: [] as Hook<ReportEventHandler>[],
   writeGuards: [] as Hook<ConversationWriteGuard>[],
   runAdmissions: [] as Hook<RunAdmission>[],
   runAdmitted: [] as Hook<RunAdmitted>[],
@@ -245,6 +252,13 @@ export const emitNoteEvent: NoteEventListener = (event, payload) => {
   const sent = trigger && !('trigger' in payload) ? { ...payload, trigger } : payload;
   for (const { name, fn } of hooks.noteEvents) {
     void call(name, `notes.onEvent(${event})`, () => fn(event, sent));
+  }
+};
+
+/** Passes a report event to the add-ons. */
+export const emitReportEvent: ReportEventListener = (event, payload) => {
+  for (const { name, fn } of hooks.reportEvents) {
+    void call(name, `reports.onEvent(${event})`, () => fn(event, payload));
   }
 };
 

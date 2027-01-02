@@ -117,15 +117,17 @@ test('awaits register(ctx) and mounts its router at /api/addons/<name> behind JW
     .expect(200, { name: 'signoff' });
 });
 
-test("ctx.notes takes the add-on's note event handler and its caller description", async () => {
+test("ctx.notes and ctx.reports take the add-on's handlers", async () => {
   process.env.OMICSBASE_ADDONS = 'groups';
   const onEvent = jest.fn();
   const describeCaller = jest.fn();
+  const onReportEvent = jest.fn();
   const server = core({
     groups: {
       register: (ctx: AddonContext) => {
         ctx.notes.onEvent(onEvent);
         ctx.notes.describeCaller(describeCaller);
+        ctx.reports.onEvent(onReportEvent);
       },
     },
   });
@@ -134,6 +136,7 @@ test("ctx.notes takes the add-on's note event handler and its caller description
 
   expect(hooks.noteEvents).toEqual([{ name: 'groups', fn: onEvent }]);
   expect(hooks.callerDescribers).toEqual([{ name: 'groups', fn: describeCaller }]);
+  expect(hooks.reportEvents).toEqual([{ name: 'groups', fn: onReportEvent }]);
 });
 
 test('a browser module is served to signed-in users and listed with its capabilities', async () => {

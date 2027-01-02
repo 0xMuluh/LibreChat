@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import type { AddonNoteHeaderProps } from './registry';
+import type { AddonNoteHeaderProps, AddonReportHeaderProps } from './registry';
 import { useAddonSlots } from './registry';
 
 /** Keeps an add-on's screen from taking the app down with it: a crash renders nothing. */
@@ -31,6 +31,20 @@ export function AddonNoteHeaders({ conversationId, isOwner }: AddonNoteHeaderPro
       {noteHeaders.map(({ addon, Component }) => (
         <AddonBoundary key={`${addon}:${conversationId}`} addon={addon}>
           <Component conversationId={conversationId} isOwner={isOwner} />
+        </AddonBoundary>
+      ))}
+    </>
+  );
+}
+
+/** The add-ons' parts of the report header, before its publish button. */
+export function AddonReportHeaders({ projectId }: AddonReportHeaderProps) {
+  const { reportHeaders } = useAddonSlots();
+  return (
+    <>
+      {reportHeaders.map(({ addon, Component }) => (
+        <AddonBoundary key={`${addon}:${projectId}`} addon={addon}>
+          <Component projectId={projectId} />
         </AddonBoundary>
       ))}
     </>

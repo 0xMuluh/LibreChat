@@ -1,4 +1,4 @@
-import type { PairingView, RoihuConfig } from './roihu';
+import type { PairingView, RoihuConfig, RoihuDeps, RoihuHandlers } from './roihu';
 import {
   createRoihuClient,
   createRoihuHandlers,
@@ -22,6 +22,15 @@ const config: RoihuConfig = {
   addonsDisabled: '',
   launcherUrl: '',
   launcherSecret: '',
+};
+
+/** A server install that starts session containers itself. */
+const containers: RoihuConfig = {
+  ...config,
+  relayUrl: '',
+  relayFingerprint: '',
+  launcherUrl: 'http://launcher',
+  launcherSecret: 'launcher-secret',
 };
 
 const goodInput = { project: 'project_2010578', cores: 2, memory: 8, hours: 4, token: 'tok' };
@@ -286,16 +295,17 @@ function fakeWorld(
   }) as unknown as typeof fetch;
 
   const foreign = new Set(opts.foreign ?? []);
-  const client = createRoihuClient({
+  const deps: RoihuDeps = {
     config: () => opts.config ?? config,
     fetch: fetchFake,
     encrypt: async (v) => `enc(${v})`,
     decrypt: async (v) => v.replace(/^enc\((.*)\)$/, '$1'),
     readScript: (_dir, name) => `#!/bin/bash\n# ${name}\necho run\n`,
     getChatProject: async (_user, report) => (foreign.has(report) ? null : { _id: report }),
-  });
+  };
   return {
-    client,
+    client: createRoihuClient(deps),
+    deps,
     routes,
     jobs,
     calls,
@@ -764,14 +774,6 @@ describe('createRoihuClient', () => {
 });
 
 describe('session containers on a server install', () => {
-  const containers = {
-    ...config,
-    relayUrl: '',
-    relayFingerprint: '',
-    launcherUrl: 'http://launcher',
-    launcherSecret: 'launcher-secret',
-  };
-
   it('has a launcher only in containers mode, so the mode and the launcher agree', () => {
     const env = {
       ROIHU_ROUTER_URL: 'http://router',
@@ -868,5 +870,58 @@ describe('session containers on a server install', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toMatchObject({ report: R1, state: 'starting' });
     expect(w.calls).toEqual(['POST /sessions']);
+  });
+});
+
+describe('the events of report sessions', () => {
+  const launch = { ...goodInput, report: R1 };
+
+  function open(opts: Parameters<typeof fakeWorld>[0]) {
+    const onEvent = jest.fn();
+    const handlers = createRoihuHandlers({ ...fakeWorld(opts).deps, onEvent });
+    /** Sends one request of a user and gives the status of the answer. */
+    const send = async (name: keyof RoihuHandlers, body: object) => {
+      const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
+      await handlers[name]({ user: { id: 'u1' }, query: {}, body } as never, res as never);
+      return res.status.mock.calls[0]?.[0] ?? 200;
+    };
+    return { onEvent, send };
+  }
+
+  it.each([
+    ['cluster', { imageExists: true }],
+    ['server', { config: containers }],
+  ])('tell of a session started on the %s, opened and stopped', async (place, opts) => {
+    const { onEvent, send } = open(opts);
+    expect(await send('launchSession', launch)).toBe(200);
+    await send('getSession', { report: R1 });
+    await send('openSession', { report: R1 });
+    await send('stopSession', { report: R1 });
+    await send('stopSession', { report: R1 });
+    expect(onEvent.mock.calls).toEqual([
+      ['report.session.started', { report: R1, userId: 'u1', place }],
+      ['report.session.opened', { report: R1, userId: 'u1' }],
+      ['report.session.stopped', { report: R1, userId: 'u1' }],
+    ]);
+  });
+
+  it('tell of a computer linked once', async () => {
+    const { onEvent, send } = open({ config: { ...config, relayUrl: '' } });
+    expect(await send('linkMachine', { pairing: 'omicsbase-machine:lab' })).toBe(200);
+    expect(await send('linkMachine', { pairing: 'omicsbase-machine:lab' })).toBe(409);
+    expect(onEvent.mock.calls).toEqual([['report.machine.linked', { userId: 'u1' }]]);
+  });
+
+  it('tell of nothing that was refused', async () => {
+    const refused = open({ config: containers, full: true, foreign: [R2] });
+    expect(await refused.send('launchSession', launch)).toBe(503);
+    expect(await refused.send('launchSession', { report: R2 })).toBe(404);
+    expect(await refused.send('openSession', { report: R1 })).toBe(404);
+    expect(await refused.send('linkMachine', { pairing: 'not one' })).toBe(400);
+    expect(refused.onEvent).not.toHaveBeenCalled();
+    const cluster = open({ failJobSubmit: true });
+    expect(await cluster.send('launchSession', launch)).toBe(502);
+    expect(await cluster.send('launchSession', { report: R1 })).toBe(400);
+    expect(cluster.onEvent).not.toHaveBeenCalled();
   });
 });
