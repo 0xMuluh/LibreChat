@@ -892,7 +892,7 @@ describe('the events of report sessions', () => {
     const send = async (name: keyof RoihuHandlers, body: object) => {
       const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
       await handlers[name]({ user: { id: 'u1' }, query: {}, body } as never, res as never);
-      return res.status.mock.calls[0]?.[0] ?? 200;
+      return res.status.mock.lastCall?.[0] ?? 200;
     };
     return { ...w, send };
   }

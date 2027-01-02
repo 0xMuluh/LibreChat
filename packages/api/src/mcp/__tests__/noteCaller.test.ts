@@ -75,6 +75,7 @@ describe('the caller of a tool, as the MCP server receives it', () => {
     manager.appConnections = {
       has: jest.fn(async () => false),
       getConnectionCount: jest.fn(() => 0),
+      getPooledConnection: jest.fn(() => undefined),
     } as unknown as ConnectionsRepository;
     hooks.callerDescribers.push({ name: 'groups', fn: async () => ({ groups: ['g1'] }) });
   });
