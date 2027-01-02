@@ -1,7 +1,8 @@
 # OmicsBase: a note's interactive outputs, driven in a real browser. Builds this branch, starts
 # it with a seeded database and a stand-in notes engine, and opens a note whose run saved an
 # interactive figure and a structure. It checks what the figure's frame can and cannot do, turns
-# the structure in the viewer, and keeps a screenshot of each as the workflow's artifact.
+# the structure in the viewer, and keeps a screenshot of each as the workflow's artifact. Then it
+# opens the code editors in Chromium, Firefox and WebKit with every other host refused.
 name: OmicsBase outputs
 
 on:
@@ -12,7 +13,12 @@ on:
       - packages/data-provider/src/noteFiles.ts
       - api/server/routes/notes.js
       - api/server/services/NoteCells/**
+      - client/src/components/Artifacts/ArtifactCodeEditor.tsx
+      - client/src/monaco.ts
+      - client/src/main.jsx
+      - client/vite.config.ts
       - client/package.json
+      - packages/chat/src/components/parts/Favicon.tsx
       - .github/scripts/outputs.*
       - .github/workflows/omicsbase-outputs.yml
   workflow_dispatch:
@@ -53,10 +59,10 @@ jobs:
           mkdir -p outputs-runner && cd outputs-runner
           npm init -y >/dev/null
           npm install --no-audit --no-fund playwright@1.66.0 plotly.js-dist-min@3
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
       - name: Start and seed
         run: bash .github/scripts/outputs.sh
-      - name: Drive the note
+      - name: Drive the notes
         run: node .github/scripts/outputs.mjs
       - name: Logs
         if: always()

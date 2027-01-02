@@ -78,6 +78,16 @@ function readableRoots(): string[] {
   return path.basename(store) === 'links' ? [root, store] : [root];
 }
 
+/** Monaco's build for a plain script loader: the folder `require` finds its entry file in. */
+const MONACO_VS = path.dirname(require.resolve('monaco-editor'));
+const MONACO_PACKAGE = path.resolve(MONACO_VS, '../..');
+
+/**
+ * Where the app serves the editor. The version is in the path because browsers keep static files
+ * for two days, and files of two versions do not work together.
+ */
+const MONACO_PATH = `assets/monaco/${require(path.join(MONACO_PACKAGE, 'package.json')).version}/vs`;
+
 export default defineConfig(({ command }) => ({
   base: '',
   server: {
@@ -139,6 +149,7 @@ export default defineConfig(({ command }) => ({
     bootLoadingLabels(),
     lazyChunkGuard(),
     copyPublicAssets(),
+    copyMonaco(),
     VitePWA({
       /** `auto` emits a parser-blocking `<script>` at the end of `<head>`. On a slow
        *  HTTP/1.1 link it queues behind every modulepreload, so the body, and with it
@@ -170,6 +181,7 @@ export default defineConfig(({ command }) => ({
           'assets/locale-*.js',
           'assets/query-devtools*.js',
           'assets/click-ui.*',
+          'assets/monaco/**',
         ],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         /**
@@ -812,6 +824,47 @@ export function copyPublicAssets(): Plugin {
           ),
         ),
       );
+    },
+  };
+}
+
+/**
+ * The code editors load Monaco with a plain script loader, from the app itself (`src/monaco.ts`).
+ * This puts Monaco's own build for that into the bundle as it is, where `compression` also finds
+ * it. If a Monaco release drops that build, the editors have to move to its ES modules.
+ */
+export function copyMonaco(): Plugin {
+  return {
+    name: 'copy-monaco',
+    config: () => ({ define: { __MONACO_PATH__: JSON.stringify(MONACO_PATH) } }),
+    configureServer(server) {
+      server.middlewares.use(`/${MONACO_PATH}`, (req, res, next) => {
+        const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+        fs.readFile(path.join(MONACO_VS, pathname), (error, content) => {
+          if (error) {
+            return next();
+          }
+          res.setHeader('Content-Type', pathname.endsWith('.css') ? 'text/css' : 'text/javascript');
+          res.end(content);
+        });
+      });
+    },
+    generateBundle() {
+      if (!fs.existsSync(path.join(MONACO_VS, 'loader.js'))) {
+        this.error(`monaco-editor has no build for a script loader: no loader.js in ${MONACO_VS}`);
+      }
+      const emit = (file: string, fileName: string) =>
+        this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(file) });
+      for (const entry of fs.readdirSync(MONACO_VS, { recursive: true, withFileTypes: true })) {
+        if (entry.isFile()) {
+          const file = path.join(entry.parentPath, entry.name);
+          const name = path.relative(MONACO_VS, file).replace(/\\/g, '/');
+          emit(file, `${MONACO_PATH}/${name}`);
+        }
+      }
+      for (const name of ['LICENSE', 'ThirdPartyNotices.txt']) {
+        emit(path.join(MONACO_PACKAGE, name), path.posix.join(MONACO_PATH, '..', name));
+      }
     },
   };
 }

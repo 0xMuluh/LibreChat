@@ -87,7 +87,7 @@ export default function StackedToolIcons({
           className={cn(
             'border-border-medium bg-surface-secondary relative flex items-center justify-center rounded-full border',
             'h-[1.375rem] w-[1.375rem]',
-            index > 0 && '-ms-2.5',
+            index > 0 && '-ms-1',
           )}
           style={{ zIndex: visibleIcons.length - index }}
         >
@@ -107,7 +107,7 @@ export default function StackedToolIcons({
         <div
           className={cn(
             'border-border-medium bg-surface-tertiary relative flex items-center justify-center rounded-full border',
-            'text-text-secondary -ms-2.5 h-[1.375rem] w-[1.375rem] text-xs font-medium',
+            'text-text-secondary -ms-1 h-[1.375rem] w-[1.375rem] text-xs font-medium',
           )}
           style={{ zIndex: 0 }}
         >

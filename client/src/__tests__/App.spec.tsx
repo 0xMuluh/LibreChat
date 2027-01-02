@@ -22,6 +22,9 @@ jest.mock('~/routes', () => {
 /** Developer tooling, not part of what a person uses. */
 jest.mock('~/components/QueryDevtoolsGate', () => () => null);
 
+/** The address of the code editor's files, which only a Vite build knows. */
+jest.mock('../monaco', () => ({}));
+
 let mockTermsReads = 0;
 
 function MockView() {

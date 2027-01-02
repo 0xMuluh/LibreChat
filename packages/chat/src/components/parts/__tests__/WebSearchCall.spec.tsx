@@ -515,7 +515,7 @@ describe('WebSearch', () => {
 
       const completedRow = screen.getByRole('button', { name: /Searched the web/ });
       const completedSlot = completedRow.firstElementChild;
-      expect(completedSlot?.querySelector('img[alt="example.com"]')).not.toBeNull();
+      expect(completedSlot?.querySelector('[role="img"][aria-label="example.com"]')).not.toBeNull();
       for (const token of ROW_GLYPH_SLOT.split(' ')) {
         expect(completedSlot).toHaveClass(token);
       }

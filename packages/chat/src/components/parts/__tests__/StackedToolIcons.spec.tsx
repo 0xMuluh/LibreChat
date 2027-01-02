@@ -23,10 +23,11 @@ describe('shared header glyphs', () => {
         maxIcons={4}
       />,
     );
-    const images = Array.from(container.querySelectorAll('img'));
-    expect(images).toHaveLength(2);
-    expect(images[0]).toHaveAttribute('src', 'https://example.com/weather.svg');
-    expect(images[1]).toHaveAttribute('alt', 'source.example');
+    expect(container.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://example.com/weather.svg',
+    );
+    expect(screen.getByRole('img', { name: 'source.example', hidden: true })).toBeInTheDocument();
     expect(container.querySelector('.lucide-users')).not.toBeNull();
     expect(container.querySelector('.lucide-globe')).toBeNull();
   });
@@ -43,7 +44,7 @@ describe('shared header glyphs', () => {
           isAnimating
         />,
       );
-      expect(container.querySelector('img')).toBeNull();
+      expect(container.querySelector('img, [role="img"]')).toBeNull();
       expect(container.querySelector('.animate-pulse')).toBeNull();
       expect(
         container.querySelector(status === 'failed' ? '.lucide-circle-x' : '.lucide-x'),
@@ -61,7 +62,7 @@ describe('shared header glyphs', () => {
   });
 
   it('retains a bounded stack and overflow count', () => {
-    const { container } = render(
+    render(
       <StackedToolIcons
         mcpServerNames={SERVERS}
         toolNames={['web_search', 'read_file']}
@@ -69,7 +70,7 @@ describe('shared header glyphs', () => {
         maxIcons={2}
       />,
     );
-    expect(container.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getAllByRole('img', { hidden: true })).toHaveLength(2);
     expect(screen.getByText('+1')).toBeInTheDocument();
   });
 });

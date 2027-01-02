@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts the app built by .github/workflows/omicsbase-outputs.yml and seeds one note whose run
-# saved an interactive figure and a predicted structure, as the notes engine would. The engine
-# itself is a static file server over the same /projects/<note>/<path> route the app reads, so
-# no R runs here. Writes the seed for outputs.mjs to $RUNNER_TEMP, outside the screenshots.
+# saved an interactive figure and a predicted structure, as the notes engine would, and two notes
+# for the code editors. The engine itself is a static file server over the same
+# /projects/<note>/<path> route the app reads, so no R runs here. Writes the seed for outputs.mjs
+# to $RUNNER_TEMP, outside the screenshots.
 set -euo pipefail
 root=$(pwd)
 url=http://localhost:3080
@@ -289,6 +290,68 @@ escapes.forEach((e, i) => {
 });
 " >/dev/null
 
-jq -n --arg password "$password" --arg note "$note" '{password: $password, note: $note}' \
+# Two notes for the code editors: one with an R cell and a code review and no artifact, and one
+# with a code artifact, which also has a web search for the signs of the sites it read.
+code_note=$(cat /proc/sys/kernel/random/uuid)
+artifact_note=$(cat /proc/sys/kernel/random/uuid)
+docker exec -i mongodb mongosh --quiet mongodb://localhost:27017/LibreChat --eval "
+const owner = '$owner', now = new Date();
+const times = { createdAt: now, updatedAt: now };
+const seed = (note, title, content, attachments = []) => {
+  db.conversations.insertOne({ conversationId: note, user: owner, title, endpoint: 'openAI',
+    model: 'gpt-4o-mini', ...times });
+  const message = { conversationId: note, user: owner, error: false, unfinished: false, ...times };
+  db.messages.insertMany([
+    { ...message, messageId: note + '-1', parentMessageId: '00000000-0000-0000-0000-000000000000',
+      isCreatedByUser: true, sender: 'User', text: title, createdAt: new Date(now - 1000) },
+    { ...message, messageId: note + '-2', parentMessageId: note + '-1', isCreatedByUser: false,
+      sender: 'OmicsBase', text: '', content, attachments },
+  ]);
+};
+const call = (id, name, args, output) => ({ type: 'tool_call', tool_call: { id, type: 'tool_call',
+  name, args: JSON.stringify(args), progress: 1, output } });
+
+const cell = ObjectId(), revision = ObjectId(), execution = ObjectId(), review = ObjectId();
+const code = '# Shannon diversity of each sample\ndiversity <- vegan::diversity(counts)';
+const ids = { conversationId: '$code_note', user: owner };
+seed('$code_note', 'A cell and a review', [
+  call('call_cell', 'execute_r_cell', { code }, '<!-- noteCell cellId=' + cell.toHexString() +
+    ' executionId=' + execution.toHexString() + ' status=completed -->'),
+  call('call_review', 'start_code_review_mcp_notethreads', { repository: 'lab/diversity' },
+    '<!-- noteReview reviewId=' + review.toHexString() + ' -->'),
+  { type: 'text', text: 'The cell ran and the review is open for comments.' },
+]);
+db.notecells.insertOne({ _id: cell, ...ids, messageId: '$code_note-2', blockKey: 'tool-call_cell',
+  position: 0, status: 'active', latestRevisionId: revision, latestExecutionId: execution, ...times });
+db.notecellrevisions.insertOne({ _id: revision, cellId: cell, ...ids, revision: 1, language: 'r',
+  content: code, createdAt: now });
+db.notecellexecutions.insertOne({ _id: execution, cellId: cell, revisionId: revision, ...ids,
+  status: 'completed', attempt: 1, timeoutSeconds: 600, stdout: '', startedAt: now,
+  finishedAt: now, ...times });
+db.notereviews.insertOne({ _id: review, ...ids, repository: 'lab/diversity',
+  url: 'https://github.com/lab/diversity', ref: 'HEAD', commit: 'a'.repeat(40), skipped: [], ...times,
+  files: [{ path: 'R/plot.R', language: 'r', lines: 2,
+    content: 'library(ggplot2)\nplot_diversity <- function(data) ggplot(data)\n' }] });
+
+seed('$artifact_note', 'A script and its sources', [
+  call('call_search', 'web_search', { query: 'DESeq2' }, 'results'),
+  { type: 'text', text: [
+    ':::artifact{identifier=\"script\" type=\"application/vnd.code\" title=\"samples.py\"}',
+    'samples = 24',
+    ':::',
+    '',
+    'The script counts the samples.',
+  ].join('\n') },
+], [{ type: 'web_search', messageId: '$artifact_note-2', toolCallId: 'call_search',
+  conversationId: '$artifact_note', web_search: { turn: 0, topStories: [], images: [], references: [],
+    organic: [
+      { link: 'https://bioconductor.org/packages/DESeq2', title: 'The DESeq2 package' },
+      { link: 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4302049', title: 'The DESeq2 paper' },
+    ] } }]);
+" >/dev/null
+
+jq -n --arg password "$password" --arg note "$note" --arg code "$code_note" \
+  --arg artifact "$artifact_note" \
+  '{password: $password, note: $note, codeNote: $code, artifactNote: $artifact}' \
   > "$tmp/outputs-seed.json"
-echo "Seeded note $note."
+echo "Seeded notes $note, $code_note and $artifact_note."
