@@ -25,7 +25,7 @@ import {
 } from '@librechat/client';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
-import type { AddonNoteHeaderProps, AddonSlots } from './registry';
+import type { AddonNoteHeaderProps, AddonReportHeaderProps, AddonSlots } from './registry';
 import MarkdownLite from '~/components/Chat/Messages/Content/MarkdownLite';
 
 /** The host version a browser module is written against. */
@@ -83,6 +83,7 @@ export interface AddonHost {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   toast(message: string, status?: ToastStatus): void;
   addNoteHeader(Component: ComponentType<AddonNoteHeaderProps>): void;
+  addReportHeader(Component: ComponentType<AddonReportHeaderProps>): void;
   addSidebarLink(options: SlotOptions): void;
   addSettingsTab(options: SlotOptions): void;
 }
@@ -99,13 +100,17 @@ export function addonUrl(name: string, path: string): string {
   return path.startsWith('/') ? path : `/api/addons/${name}/${path}`;
 }
 
+function assertComponent(kind: string, Component: unknown) {
+  if (typeof Component !== 'function' && typeof Component !== 'object') {
+    throw new Error(`${kind} needs a Component`);
+  }
+}
+
 function slot(name: string, kind: string, options: SlotOptions) {
   if (!options || typeof options.id !== 'string' || typeof options.title !== 'string') {
     throw new Error(`${kind} needs an id and a title`);
   }
-  if (typeof options.Component !== 'function' && typeof options.Component !== 'object') {
-    throw new Error(`${kind} needs a Component`);
-  }
+  assertComponent(kind, options.Component);
   return {
     addon: name,
     id: `${name}-${options.id}`,
@@ -121,7 +126,12 @@ function slot(name: string, kind: string, options: SlotOptions) {
  */
 export function createHost(options: HostOptions): { host: AddonHost; slots: AddonSlots } {
   const { name } = options;
-  const slots: AddonSlots = { noteHeaders: [], sidebarLinks: [], settingsTabs: [] };
+  const slots: AddonSlots = {
+    noteHeaders: [],
+    reportHeaders: [],
+    sidebarLinks: [],
+    settingsTabs: [],
+  };
   const host: AddonHost = {
     version: ADDON_HOST_VERSION,
     name,
@@ -133,10 +143,12 @@ export function createHost(options: HostOptions): { host: AddonHost; slots: Addo
     fetch: (path, init) => request.authenticatedFetch(addonUrl(name, path), init),
     toast: options.toast,
     addNoteHeader(Component) {
-      if (typeof Component !== 'function' && typeof Component !== 'object') {
-        throw new Error('addNoteHeader needs a Component');
-      }
+      assertComponent('addNoteHeader', Component);
       slots.noteHeaders.push({ addon: name, Component });
+    },
+    addReportHeader(Component) {
+      assertComponent('addReportHeader', Component);
+      slots.reportHeaders.push({ addon: name, Component });
     },
     addSidebarLink(link) {
       slots.sidebarLinks.push(slot(name, 'addSidebarLink', link));

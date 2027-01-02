@@ -44,6 +44,7 @@ import { getMCPToolApprovalAuthKind } from '~/mcp/approval';
 import { OAuthLifecycleRelay } from '~/mcp/oauth/pending';
 import { OpenIDReauthRequiredError } from '~/utils/oidc';
 import { getMCPAgentConnectionKey } from '~/mcp/utils';
+import { withAddonRunStart } from '~/addons/trigger';
 import { createTurnUsage } from '~/insights/record';
 import { isMCPDomainAllowed } from '~/auth/domain';
 import * as toolsChanged from '~/mcp/toolsChanged';
@@ -53,6 +54,7 @@ import { MCPManager } from '~/mcp/MCPManager';
 import { setNotesConfig } from '~/notes/mcp';
 import * as graphUtils from '~/utils/graph';
 import { processMCPEnv } from '~/utils/env';
+import { hooks } from '~/addons/registry';
 
 // Mock external dependencies
 jest.mock('@librechat/data-schemas', () => ({
@@ -1295,15 +1297,162 @@ describe('MCPManager', () => {
         });
         expect(connection.request).toHaveBeenCalledWith(
           expect.objectContaining({
-            params: {
+            params: expect.objectContaining({
               name: toolName,
               arguments: { code: 'print(42)', thread_id: expectedThread },
-            },
+            }),
           }),
           expect.anything(),
         );
       },
     );
+
+    describe('the caller of a notes server tool', () => {
+      afterEach(() => {
+        hooks.callerDescribers.length = 0;
+        setNotesConfig(undefined);
+      });
+
+      function connectNotes() {
+        const manager = new MCPManager();
+        const connection = createConnection();
+        Object.assign(connection, {
+          createdAt: 1,
+          toolListVersion: 0,
+          fetchOrderedToolsSnapshot: jest.fn().mockResolvedValue({
+            tools: [
+              {
+                name: 'stage_out',
+                inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+              },
+            ],
+            complete: true,
+          }),
+        });
+        jest.spyOn(manager, 'getConnection').mockResolvedValue(connection);
+        return { manager, connection, request: connection.request as jest.Mock };
+      }
+
+      const stageOut = {
+        user: mockUser,
+        serverName: 'notethreads',
+        serverConfig,
+        toolName: 'stage_out',
+        toolArguments: { path: 'x' },
+        requestBody: { conversationId: 'note-a' },
+        provider: 'openai' as const,
+        flowManager: mockFlowManager,
+      };
+
+      const sentParams = (request: jest.Mock) => request.mock.calls.map(([sent]) => sent.params);
+
+      it('is named to the notes server by the user id alone without an add-on', async () => {
+        const { manager, request } = connectNotes();
+        await manager.callTool(stageOut);
+        expect(sentParams(request)).toEqual([
+          {
+            name: 'stage_out',
+            arguments: { path: 'x' },
+            _meta: { 'fi.utu.omicsbase/caller': { userId: 'activity-user' } },
+          },
+        ]);
+      });
+
+      it('is named to no other server, a note-bound one included', async () => {
+        setNotesConfig({ languages: ['r'], boundServers: ['scverse'] });
+        hooks.callerDescribers.push({ name: 'groups', fn: () => ({ groups: ['g1'] }) });
+        const { manager, request } = connectNotes();
+        await manager.callTool({ ...stageOut, serverName: 'scverse' });
+        await manager.callTool({ ...stageOut, serverName: 'another-server' });
+        expect(request).toHaveBeenCalledTimes(2);
+        for (const params of sentParams(request)) {
+          expect(params).toEqual({ name: 'stage_out', arguments: { path: 'x' } });
+        }
+      });
+
+      it('is not named for a call without a user', async () => {
+        const { manager, request } = connectNotes();
+        await manager.callTool({ ...stageOut, user: undefined });
+        expect(sentParams(request)).toEqual([{ name: 'stage_out', arguments: { path: 'x' } }]);
+      });
+
+      it("carries an add-on's fields, which cannot change the user id", async () => {
+        const fn = jest.fn().mockResolvedValue({ groups: ['g1'], userId: 'someone-else' });
+        hooks.callerDescribers.push({ name: 'groups', fn });
+        const { manager, request } = connectNotes();
+        await withAddonRunStart({ startedBy: 'person' }, () => manager.callTool(stageOut));
+        expect(fn).toHaveBeenCalledWith({
+          userId: 'activity-user',
+          conversationId: 'note-a',
+          tool: 'stage_out',
+          startedBy: 'person',
+        });
+        expect(sentParams(request)[0]._meta).toEqual({
+          'fi.utu.omicsbase/caller': { groups: ['g1'], userId: 'activity-user' },
+        });
+      });
+
+      it('is never taken from what the model writes', async () => {
+        const { manager, request } = connectNotes();
+        const written = {
+          path: 'x',
+          userId: 'someone-else',
+          _meta: { 'fi.utu.omicsbase/caller': { userId: 'someone-else' } },
+        };
+        await manager.callTool({ ...stageOut, toolArguments: written });
+        expect(sentParams(request)).toEqual([
+          {
+            name: 'stage_out',
+            arguments: written,
+            _meta: { 'fi.utu.omicsbase/caller': { userId: 'activity-user' } },
+          },
+        ]);
+      });
+
+      it('keeps the ids of two people who call at once on one connection apart', async () => {
+        const answers: Array<() => void> = [];
+        hooks.callerDescribers.push({
+          name: 'groups',
+          fn: ({ userId }) =>
+            new Promise((resolve) => {
+              answers.unshift(() => resolve({ groups: [`group of ${userId}`] }));
+              if (answers.length === 2) {
+                answers.forEach((answer) => answer());
+              }
+            }),
+        });
+        const { manager, request } = connectNotes();
+        await Promise.all(
+          ['ada', 'bo'].map((id) =>
+            manager.callTool({
+              ...stageOut,
+              user: { id } as IUser,
+              toolArguments: { path: `of ${id}` },
+            }),
+          ),
+        );
+        const callers = Object.fromEntries(
+          sentParams(request).map((params) => [
+            params.arguments.path,
+            params._meta['fi.utu.omicsbase/caller'],
+          ]),
+        );
+        expect(callers).toEqual({
+          'of ada': { groups: ['group of ada'], userId: 'ada' },
+          'of bo': { groups: ['group of bo'], userId: 'bo' },
+        });
+      });
+
+      it('goes beside what the connection says it can be asked', async () => {
+        const { manager, connection, request } = connectNotes();
+        Object.assign(connection, { questionMeta: { capabilities: { elicitation: {} } } });
+        await manager.callTool({ ...stageOut, question: {} });
+        expect(sentParams(request)[0]._meta).toEqual({
+          capabilities: { elicitation: {} },
+          'fi.utu.omicsbase/caller': { userId: 'activity-user' },
+        });
+      });
+    });
 
     it.each([
       ['run_python', { code: 'x = 1' }, { code: 'x = 1', thread_id: 'current-chat' }],
@@ -1452,7 +1601,9 @@ describe('MCPManager', () => {
           flowManager: mockFlowManager,
         });
         expect(connection.request).toHaveBeenCalledWith(
-          expect.objectContaining({ params: { name: toolName, arguments: expectedArguments } }),
+          expect.objectContaining({
+            params: expect.objectContaining({ name: toolName, arguments: expectedArguments }),
+          }),
           expect.anything(),
         );
       },

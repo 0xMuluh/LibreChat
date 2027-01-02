@@ -104,6 +104,7 @@ jest.mock('@librechat/api', () => ({
   createSharedLinkConfigMiddleware: jest.fn(() => mockSharedLinkConfigMiddleware),
   deleteSharedLinkWithCleanup: jest.fn(),
   emitNoteEvent: (...args) => mockEmitNoteEvent(...args),
+  guardNewWrite: () => (_req, _res, next) => next(),
   getSharedLinkExpiration: (...args) => mockGetSharedLinkExpiration(...args),
   isActiveExpirationDate: jest.fn((expiredAt) => expiredAt > new Date()),
   /* The list/query helpers are behaviour-tested in `@librechat/api`; the route only has

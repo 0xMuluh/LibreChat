@@ -64,6 +64,7 @@ const {
   refuseConversationDelete,
   guardConversationWrite,
   guardBulkConversationWrite,
+  guardNewWrite,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const integrations = require('~/server/services/Integrations');
@@ -567,10 +568,11 @@ async function deleteOwnerConversationPersistence(userId, filter, tenantId, chec
 }
 
 /** The deleted notes' cells, runs and engine folders. The conversations are already gone,
- * so a failure here is logged rather than reported. */
-async function deleteDeletedNotes(userId, conversationIds) {
+ * so a failure here is logged rather than reported. `found` is false for an id that named no
+ * conversation of the user's. */
+async function deleteDeletedNotes(userId, conversationIds, found = true) {
   try {
-    await deleteNoteData(userId, conversationIds ?? []);
+    await deleteNoteData(userId, conversationIds ?? [], { found });
   } catch (error) {
     logger.error('[DELETE /convos] Note cells or files could not be deleted', error);
   }
@@ -635,6 +637,8 @@ router.delete('/', configMiddleware, async (req, res) => {
     let cancellationPlan;
     let checkpointDeletion;
     let dbResponse;
+    /** Whether an earlier delete of this conversation was not finished. */
+    let resumed = false;
     if (filter.conversationId) {
       checkpointDeletion = await openCheckpointDeletion(
         req.user.id,
@@ -642,6 +646,7 @@ router.delete('/', configMiddleware, async (req, res) => {
         filter.conversationId,
         checkpointer,
       );
+      resumed = checkpointDeletion.conversationIds().length > 0;
       await checkpointDeletion.remember([filter.conversationId]);
       cancellationPlan = await subagentThreadTaskStore.planCancellationForConversations(
         req.user.id,
@@ -720,7 +725,8 @@ router.delete('/', configMiddleware, async (req, res) => {
       await Promise.all(
         deletedConversationIds.map((id) => deleteConvoSharedLinksWithCleanup(req.user.id, id)),
       );
-      await deleteDeletedNotes(req.user.id, deletedConversationIds);
+      const found = resumed || dbResponse.deletedCount > 0;
+      await deleteDeletedNotes(req.user.id, deletedConversationIds, found);
     }
     await checkpointDeletion?.acknowledge();
     res.status(201).json(await files.settle(dbResponse));
@@ -833,6 +839,7 @@ router.post(
   '/import/jobs',
   importIpLimiter,
   importUserLimiter,
+  guardNewWrite('convo.create'),
   configMiddleware,
   imports.upload,
   restoreTenantContextFromReq,
@@ -862,6 +869,7 @@ router.post(
   '/import',
   importIpLimiter,
   importUserLimiter,
+  guardNewWrite('convo.create'),
   configMiddleware,
   handleUpload,
   restoreTenantContextFromReq,

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const express = require('express');
 const multer = require('multer');
+const { emitReportEvent } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { createReportPublishing, PublishError } = require('~/server/services/ReportPublishing');
 const { requireJwtAuth } = require('~/server/middleware');
@@ -15,6 +16,7 @@ const router = express.Router();
 const publishing = createReportPublishing({
   getChatProject: db.getOwnedChatProject,
   getUserById: db.getUserById,
+  onEvent: emitReportEvent,
 });
 const purge = setInterval(() => publishing.purgeUnpublished(), 24 * 3600 * 1000);
 purge.unref();

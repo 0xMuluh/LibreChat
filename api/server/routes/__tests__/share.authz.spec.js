@@ -66,6 +66,7 @@ const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
 const models = require('~/models');
 const { buildSharedLinkStartupPayload } = require('@librechat/api');
 const { forkSharedConversation } = require('~/server/utils/import/fork');
+const { loadWriteGuard } = require('~/test/helpers/addon');
 const shareRouter = require('../share');
 
 const buildApp = (user) => {
@@ -118,6 +119,8 @@ const expectNothingRead = () => {
   expect(buildSharedLinkStartupPayload).not.toHaveBeenCalled();
 };
 
+/** The write guard of an add-on, which allows what a test does not refuse. */
+const guard = jest.fn(() => ({ allowed: true }));
 const viewerId = new mongoose.Types.ObjectId();
 let mongoServer;
 
@@ -128,6 +131,7 @@ let mongoServer;
 describe('share routes sit behind the shared-link gate', () => {
   beforeAll(async () => {
     delete process.env.DEFAULT_TENANT_ID;
+    await loadWriteGuard(guard);
     mongoServer = await MongoMemoryServer.create();
     await mongoose.connect(mongoServer.getUri());
     createModels(mongoose);
@@ -210,6 +214,26 @@ describe('share routes sit behind the shared-link gate', () => {
 
     expect(response.status).toBe(401);
     expect(canAccessSharedLink).not.toHaveBeenCalled();
+  });
+
+  it('lets an add-on refuse Continue before the gate runs', async () => {
+    guard.mockReturnValueOnce({ allowed: false, reason: 'There is no room for more notes.' });
+
+    const response = await request(
+      buildApp({ id: viewerId.toString(), _id: viewerId, tenantId: 'viewers' }),
+    ).post('/api/share/s1/fork');
+
+    expect(response.status).toBe(423);
+    expect(response.body).toEqual({ error: 'There is no room for more notes.' });
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: viewerId.toString(),
+        conversationId: '',
+        kind: 'convo.create',
+      }),
+    );
+    expect(canAccessSharedLink).not.toHaveBeenCalled();
+    expectNothingRead();
   });
 
   it.each(OWNER_ROUTES)(

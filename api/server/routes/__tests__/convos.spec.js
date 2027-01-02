@@ -850,7 +850,7 @@ describe('Convos Routes', () => {
       expect(deleteAllSharedLinksWithCleanup).toHaveBeenCalledTimes(1);
 
       /** The deleted notes' cells and engine folders go too. */
-      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', []);
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [], { found: true });
     });
 
     it('should call deleteAllSharedLinksWithCleanup even when no conversations exist', async () => {
@@ -1780,7 +1780,31 @@ describe('Convos Routes', () => {
       );
 
       /** The note's cells and engine folder go too. */
-      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [mockConversationId]);
+      expect(deleteNoteData).toHaveBeenCalledWith('test-user-123', [mockConversationId], {
+        found: true,
+      });
+    });
+
+    it('marks an id that named no conversation, unless an earlier delete of it was cut short', async () => {
+      const drop = () =>
+        request(app)
+          .delete('/api/convos')
+          .send({ arg: { conversationId: 'conv-gone' } });
+      const asked = (found) =>
+        expect(deleteNoteData).toHaveBeenLastCalledWith('test-user-123', ['conv-gone'], { found });
+      deleteConvos.mockResolvedValue({ deletedCount: 0, conversationIds: ['conv-gone'] });
+      deleteToolCalls.mockResolvedValue({ deletedCount: 0 });
+      deleteConvoSharedLinksWithCleanup.mockResolvedValue({ deletedCount: 0 });
+
+      expect((await drop()).status).toBe(201);
+      asked(false);
+
+      deleteNoteData.mockClear();
+      deleteToolCalls.mockRejectedValueOnce(new Error('database away'));
+      expect((await drop()).status).toBe(500);
+      expect(deleteNoteData).not.toHaveBeenCalled();
+      expect((await drop()).status).toBe(201);
+      asked(true);
     });
 
     it('still reports a deleted conversation when its note files could not be deleted', async () => {
@@ -2699,6 +2723,22 @@ describe('Convos Routes', () => {
       expect(listConversationsToDelete).not.toHaveBeenCalled();
       expect(refuseConversationWrite).not.toHaveBeenCalled();
     });
+
+    it.each(['/api/convos/import', '/api/convos/import/jobs'])(
+      'a refused import to %s reads no file and adds nothing',
+      async (path) => {
+        const { importConversations } = require('~/server/utils/import');
+        refuseConversationWrite.mockImplementationOnce(refuse);
+
+        const response = await request(app).post(path);
+
+        expect(response.status).toBe(423);
+        expect(response.body).toEqual({ error: 'The note is signed off' });
+        askedAbout('', 'convo.create');
+        expect(require('../imports').upload).not.toHaveBeenCalled();
+        expect(importConversations).not.toHaveBeenCalled();
+      },
+    );
 
     it('an allowed delete goes ahead', async () => {
       deleteConvos.mockResolvedValue({ deletedCount: 1, conversationIds: ['open'] });

@@ -7,6 +7,7 @@ const {
   uaParser,
 } = require('~/server/middleware');
 const {
+  guardNewWrite,
   isFileMetadataPath,
   restoreTenantContextFromReq,
   rejectNonStringUploadFields,
@@ -61,9 +62,18 @@ const initialize = async () => {
     });
   });
 
-  router.post('/', upload.single('file'), rejectNonStringUploadFields, restoreTenantContextFromReq);
+  /* Before multer, which writes the file to disk. */
+  const guardUpload = guardNewWrite('file.upload');
+  router.post(
+    '/',
+    guardUpload,
+    upload.single('file'),
+    rejectNonStringUploadFields,
+    restoreTenantContextFromReq,
+  );
   router.post(
     '/images',
+    guardUpload,
     upload.single('file'),
     rejectNonStringUploadFields,
     restoreTenantContextFromReq,

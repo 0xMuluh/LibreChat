@@ -24,6 +24,7 @@ import {
   WorkspaceCanvasProps,
 } from './types';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import { AddonReportHeaders } from '~/addons/slots';
 import ThreadDropdown from './ThreadDropdown';
 import EngineDropdown from './EngineDropdown';
 import PublishButton from './PublishButton';
@@ -225,6 +226,8 @@ export default function WorkspaceHeader({
               </Button>
             }
           />
+
+          <AddonReportHeaders projectId={projectId} />
 
           {/* Publish the rendered site at /r/<name>/ */}
           <PublishButton

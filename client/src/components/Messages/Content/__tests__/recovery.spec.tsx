@@ -32,6 +32,7 @@ const mockShowToast = jest.fn();
 const mockForkMutate = jest.fn();
 let mockForkOptions: {
   onSuccess?: (data: { conversation: TConversation; messages: TMessage[] }) => void;
+  onError?: (error: unknown) => void;
 } = {};
 
 /** A copy of the request layer, so a test can answer the requests the real hooks make. */
@@ -257,6 +258,17 @@ describe('AttachmentRecoveryActions', () => {
     expect(mockShowToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: catalog.com_ui_branch_without_files_draft }),
     );
+  });
+
+  it("says why the copy was not made, in an add-on's own words if it refused", () => {
+    renderRecovery({ messages: branchFixture() });
+    const data = { error: 'This note is signed off.' };
+    act(() => mockForkOptions.onError?.({ response: { status: 423, data } }));
+    act(() => mockForkOptions.onError?.({ response: { status: 500 } }));
+    expect(mockShowToast.mock.calls).toEqual([
+      [{ message: data.error, status: 'error' }],
+      [{ message: catalog.com_ui_fork_error, status: 'error' }],
+    ]);
   });
 
   it('hands no words about a selected area to a copy that cannot carry the area', async () => {

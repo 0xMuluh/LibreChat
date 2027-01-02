@@ -101,6 +101,7 @@ jest.mock('~/server/utils/import/fork', () => ({ forkSharedConversation: jest.fn
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
 const mockRequireJwtAuth = jest.fn(require('~/server/middleware/requireJwtAuth'));
+const { loadWriteGuard } = require('~/test/helpers/addon');
 const projectsRouter = require('../projects');
 
 const app = express();
@@ -370,5 +371,31 @@ describe.each(['', '/download', '/preview'])('files of a shared chat%s', (rest) 
     });
     expect((await signedIn({ cookie })).status).toBe(403);
     expect(mockHandler).not.toHaveBeenCalled();
+  });
+});
+
+describe("an add-on's write guard", () => {
+  const guard = jest.fn(() => ({ allowed: true }));
+
+  beforeAll(() => loadWriteGuard(guard));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetRoleByName.mockResolvedValue({ name: 'USER', permissions: { PROJECTS: { USE: true } } });
+  });
+
+  it('is asked before a shared chat is continued as a new one', async () => {
+    const path = '/api/projects/project-id/chats/chat-id/continue';
+    guard.mockReturnValueOnce({ allowed: false, reason: 'There is no room for more notes.' });
+
+    const refused = await member.post(path);
+
+    expect(refused.status).toBe(423);
+    expect(refused.body).toEqual({ error: 'There is no room for more notes.' });
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'project-user', conversationId: '', kind: 'convo.create' }),
+    );
+    expect(mockHandler).not.toHaveBeenCalled();
+    expect((await member.post(path)).status).toBe(200);
   });
 });

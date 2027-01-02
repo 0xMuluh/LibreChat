@@ -37,6 +37,7 @@ import useProjectMenuItem from '~/hooks/Chat/useProjectMenuItem';
 import useArchive from '~/hooks/Conversations/useArchive';
 import ConversationInfo from '~/components/Chat/Info';
 import useClockFormat from '~/hooks/useClockFormat';
+import { addonRefusalOf } from '~/addons/refusal';
 import { NotificationSeverity } from '~/common';
 import useExportShare from './useExportShare';
 import Rename from '~/components/Chat/Rename';
@@ -185,10 +186,10 @@ export default function useChatOptions({
         duration: 60000,
       });
     },
-    onError: (_error, { conversationId: id }) => {
+    onError: (error, { conversationId: id }) => {
       showToast({
         id: `duplicate-${id}`,
-        message: localize('com_ui_duplication_error'),
+        message: addonRefusalOf(error) ?? localize('com_ui_duplication_error'),
         status: 'error',
       });
     },

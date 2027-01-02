@@ -6,6 +6,7 @@ import type { ConversationImportJob } from 'librechat-data-provider';
 import { importAccount, useConversationImport } from '~/data-provider/Imports';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { addonRefusalOf } from '~/addons/refusal';
 import Row from '~/components/Nav/Settings/Row';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -90,7 +91,7 @@ function Panel({ owner }: { owner: string }) {
       if (isAxiosError(error) && error.response?.status === 409) {
         return localize('com_ui_import_busy');
       }
-      return localize('com_ui_import_conversation_upload_error');
+      return addonRefusalOf(error) ?? localize('com_ui_import_conversation_upload_error');
     }
     if (status.isLoading) {
       return localize('com_ui_loading');

@@ -2,10 +2,11 @@ import { logger } from '@librechat/data-schemas';
 import { Constants } from 'librechat-data-provider';
 import type { AuditLog, ITransaction, RecordAuditEntryInput } from '@librechat/data-schemas';
 import type { RequestHandler, Response } from 'express';
+import type { ReportEventListener, ReportEventPayloads } from '~/projects/reportEvents';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
+import type { AddonRunStarter, AddonRunTrigger } from './trigger';
 import type { ServerRequest } from '~/types/http';
-import type { AddonRunTrigger } from './trigger';
-import { currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
+import { currentAddonRunStart, currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
 import { denyEvent } from '~/agents/triggers/denial';
 
 export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
@@ -22,6 +23,10 @@ export type ConversationWriteKind =
   | 'note.revise'
   | 'note.execute'
   | 'note.delete'
+  /** A conversation copied from a share, continued from a project's chat or imported. */
+  | 'convo.create'
+  /** A file uploaded to the user's files. */
+  | 'file.upload'
   /** A tool called directly on a message (`execute_code`); its output is saved there. */
   | 'tool.call';
 
@@ -29,6 +34,7 @@ export type ConversationWriteGuard = (write: {
   /** Absent for the agent's own cell writes, which reach the note service without a request. */
   req?: ServerRequest;
   userId: string;
+  /** Empty for `convo.create` and `file.upload`, which change no existing conversation. */
   conversationId: string;
   kind: ConversationWriteKind;
   /** Set when a schedule, an event or a channel started the run that writes, not a person. */
@@ -64,11 +70,30 @@ export type NoteEventHandler = <E extends keyof NoteEventPayloads>(
   payload: NoteEventPayloads[E],
 ) => unknown;
 
+export type ReportEventHandler = <E extends keyof ReportEventPayloads>(
+  event: E,
+  payload: ReportEventPayloads[E],
+) => unknown;
+
+/** What an add-on tells the notes server about the caller of a tool, beside the user id. */
+export type NoteCallerDescriber = (call: {
+  userId: string;
+  /** Empty for a call made outside a note. */
+  conversationId: string;
+  tool: string;
+  /** `unknown` for a run the core cannot name the start of, which an add-on treats as no person. */
+  startedBy: AddonRunStarter;
+  /** Set when a schedule, an event or a channel started the run that calls, not a person. */
+  trigger?: AddonRunTrigger;
+}) => Record<string, unknown> | undefined | Promise<Record<string, unknown> | undefined>;
+
 type Hook<F> = { name: string; fn: F };
 
 /** What the loaded add-ons registered, each under its add-on's name. */
 export const hooks = {
   noteEvents: [] as Hook<NoteEventHandler>[],
+  callerDescribers: [] as Hook<NoteCallerDescriber>[],
+  reportEvents: [] as Hook<ReportEventHandler>[],
   writeGuards: [] as Hook<ConversationWriteGuard>[],
   runAdmissions: [] as Hook<RunAdmission>[],
   runAdmitted: [] as Hook<RunAdmitted>[],
@@ -82,9 +107,31 @@ const WRITE_UNCHECKED = 'This change could not be checked, so it was not made';
 const RUN_REFUSED = 'This run was not allowed';
 const RUN_UNCHECKED = 'This run could not be checked, so it was not started. Try again later.';
 
-/** How long an admission or a write guard may take before it counts as failed. */
+/** How long an add-on may take over an answer the core waits for before it counts as failed. */
 export const ADDON_DECISION_DEADLINE_MS = 10_000;
 const TIMED_OUT = Symbol('timed out');
+
+/** What `run` answers, or `TIMED_OUT` after {@link ADDON_DECISION_DEADLINE_MS}. */
+async function withinDeadline<T>(
+  run: (signal: AbortSignal) => T | Promise<T>,
+): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new AbortController();
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      stopped.abort();
+      resolve(TIMED_OUT);
+    }, ADDON_DECISION_DEADLINE_MS);
+  });
+  const answer = Promise.resolve().then(() => run(stopped.signal));
+  // An answer that fails after the deadline was already given up; its error goes no further.
+  void answer.catch(() => undefined);
+  try {
+    return await Promise.race([answer, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type AuditRecorder = (input: RecordAuditEntryInput) => Promise<unknown>;
 
@@ -99,7 +146,7 @@ let missingRequired: readonly string[] = [];
 
 /**
  * The add-ons `OMICSBASE_ADDONS_REQUIRED` names that did not load. While any is missing, every
- * run and every conversation write is refused, as if its admission or guard had failed.
+ * run, conversation write and upload is refused, as if its admission or guard had failed.
  */
 export function setMissingRequiredAddons(names: readonly string[]): void {
   missingRequired = names;
@@ -130,19 +177,8 @@ async function ask(
 ): Promise<AddonDecision | null> {
   /** Only the error's class is audited, since its text may echo a request. */
   let error = 'no decision';
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stopped = new AbortController();
-  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => {
-      stopped.abort();
-      resolve(TIMED_OUT);
-    }, ADDON_DECISION_DEADLINE_MS);
-  });
-  const answer = Promise.resolve().then(() => decide(stopped.signal));
-  // An answer that fails after the deadline was already refused; its error goes no further.
-  void answer.catch(() => undefined);
   try {
-    const decision = await Promise.race([answer, deadline]);
+    const decision = await withinDeadline(decide);
     if (decision === TIMED_OUT) {
       error = 'timeout';
       logger.error(
@@ -156,8 +192,6 @@ async function ask(
   } catch (thrown) {
     error = thrown instanceof Error ? thrown.name : 'thrown';
     logger.error(`[addons] ${name}: ${hook} failed; the ${asked.refused} is refused`, thrown);
-  } finally {
-    clearTimeout(timer);
   }
   void auditHookFailure(name, hook, asked, error);
   return null;
@@ -225,6 +259,35 @@ export const emitNoteEvent: NoteEventListener = (event, payload) => {
     void call(name, `notes.onEvent(${event})`, () => fn(event, sent));
   }
 };
+
+/** Passes a report event to the add-ons. */
+export const emitReportEvent: ReportEventListener = (event, payload) => {
+  for (const { name, fn } of hooks.reportEvents) {
+    void call(name, `reports.onEvent(${event})`, () => fn(event, payload));
+  }
+};
+
+/**
+ * The caller the notes server is told of with a tool call: the user id, which an add-on cannot
+ * change, and what the add-ons add to it. One that fails or does not answer in time adds nothing.
+ */
+export async function describeNoteCaller(
+  asked: Pick<Parameters<NoteCallerDescriber>[0], 'userId' | 'conversationId' | 'tool'>,
+): Promise<Record<string, unknown>> {
+  const made = { ...asked, ...currentAddonRunStart() };
+  const added = await Promise.all(
+    hooks.callerDescribers.map(({ name, fn }) =>
+      call(name, 'notes.describeCaller', async () => {
+        const fields = await withinDeadline(() => fn(made));
+        if (fields === TIMED_OUT) {
+          throw new Error('no answer in time');
+        }
+        return fields;
+      }),
+    ),
+  );
+  return Object.assign({}, ...added, { userId: asked.userId });
+}
 
 export function notifyTransaction(transaction: ITransaction): void {
   for (const { name, fn } of hooks.transactionListeners) {
@@ -300,7 +363,8 @@ export async function refuseConversationWrite(
   if (reason === WRITE_UNCHECKED && denyEvent(req, res, reason)) {
     return true;
   }
-  res.status(423).json({ error: reason });
+  // The app's upload code reads `message`, the field of the upload routes' own errors.
+  res.status(423).json({ error: reason, ...(kind === 'file.upload' && { message: reason }) });
   return true;
 }
 
@@ -376,6 +440,14 @@ export function guardConversationWrite(
       !owns || (await owns(request, conversationId)) ? [conversationId] : [],
     ).then((refused) => refused || next(), next);
   };
+}
+
+/**
+ * Route middleware that asks whether the user may add a conversation or a file, before anything
+ * of the request is stored. There is no conversation yet, so the guard is given an empty id.
+ */
+export function guardNewWrite(kind: 'convo.create' | 'file.upload'): RequestHandler {
+  return guardBulkConversationWrite(kind, async () => ['']);
 }
 
 type RunFields = Pick<Parameters<RunAdmission>[0], 'conversationId' | 'model' | 'endpoint'>;

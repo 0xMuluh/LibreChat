@@ -306,6 +306,11 @@ module.exports = {
         next();
       }
     }),
+    guardNewWrite: jest.fn((kind) => async (req, res, next) => {
+      if (!(await refuseConversationWrite(req, res, '', kind))) {
+        next();
+      }
+    }),
     ...overrides,
   }),
 

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ConversationImportJob } from 'librechat-data-provider';
 import ImportConversations from '../ImportConversations';
+import translation from '~/locales/en/translation.json';
 import { ImportMonitor } from '~/data-provider/Imports';
 import { initializeI18n } from '~/locales/i18n';
 
@@ -136,5 +137,30 @@ it('refreshes the open preview when another tab imports and dismisses between po
   client.setQueryData(conversations, []);
   await client.refetchQueries([QueryKeys.conversationImport]);
   expect(client.getQueryState(conversations)?.isInvalidated).toBe(false);
+  client.clear();
+});
+
+it.each([
+  [423, 'There is no room for more notes.'],
+  [500, translation.com_ui_import_conversation_upload_error],
+])('says why an export was not taken when the answer is %s', async (status, message) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const data = { error: 'There is no room for more notes.' };
+  jest.spyOn(axios, 'get').mockResolvedValue({ data: { job: null } });
+  jest
+    .spyOn(axios, 'post')
+    .mockRejectedValue(Object.assign(new Error('refused'), { response: { status, data } }));
+  const { container } = render(
+    <Provider>
+      <QueryClientProvider client={client}>
+        <ImportConversations />
+      </QueryClientProvider>
+    </Provider>,
+  );
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Choose file' })).toBeEnabled());
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['[]'], 'conversations.json', { type: 'application/json' })] },
+  });
+  expect(await screen.findByText(message)).toBeInTheDocument();
   client.clear();
 });

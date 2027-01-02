@@ -2,10 +2,10 @@ import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import type { AddonModule } from '../loader';
 import type { AddonHost } from '../host';
+import { AddonNoteHeaders, AddonReportHeaders } from '../slots';
 import { addonRefusalText, addonRefusalOf } from '../refusal';
 import { useAddonSlots, resetAddonSlots } from '../registry';
 import { loadAddonModules } from '../loader';
-import { AddonNoteHeaders } from '../slots';
 import { addonUrl } from '../host';
 
 const mockAuthenticatedFetch = jest.fn();
@@ -194,6 +194,46 @@ describe('AddonNoteHeaders', () => {
   });
 });
 
+describe('AddonReportHeaders', () => {
+  it('draws each add-on part for the report, and a part that crashes draws nothing', async () => {
+    mockAuthenticatedFetch.mockResolvedValue(moduleResponse());
+    const Chip = ({ projectId }: { projectId: string }) => <span>{`chip ${projectId}`}</span>;
+    const Broken = () => {
+      throw new Error('crash');
+    };
+    await loadAddonModules([{ name: 'signoff', capabilities: [] }], { user, toast }, async () => ({
+      register: (host: AddonHost) => {
+        host.addReportHeader(Broken);
+        host.addReportHeader(Chip);
+      },
+    }));
+
+    const { container } = render(<AddonReportHeaders projectId="p-1" />);
+
+    expect(container).toHaveTextContent(/^chip p-1$/);
+    expect(console.error).toHaveBeenCalledWith(
+      '[addons] A screen of signoff failed',
+      expect.objectContaining({ message: 'crash' }),
+      expect.anything(),
+    );
+  });
+
+  it('draws nothing without an add-on, and refuses a part that is no component', async () => {
+    mockAuthenticatedFetch.mockResolvedValue(moduleResponse());
+    await loadAddonModules([{ name: 'signoff', capabilities: [] }], { user, toast }, async () => ({
+      register: (host: AddonHost) => host.addReportHeader(undefined as never),
+    }));
+
+    const { container } = render(<AddonReportHeaders projectId="p-1" />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(console.error).toHaveBeenCalledWith(
+      '[addons] The screens of signoff could not be loaded',
+      expect.objectContaining({ message: 'addReportHeader needs a Component' }),
+    );
+  });
+});
+
 describe('add-on refusals', () => {
   it('reads the reason of a 402 or 423 only', () => {
     expect(addonRefusalText(402, { error: 'No budget left.' })).toBe('No budget left.');
@@ -207,5 +247,12 @@ describe('add-on refusals', () => {
       'Locked.',
     );
     expect(addonRefusalOf(new Error('Request failed with status code 500'))).toBeUndefined();
+    expect(addonRefusalOf(null)).toBeUndefined();
+  });
+
+  it('reads the reason of an upload refused over an event stream', () => {
+    const failed = (code: number) => ({ code, response: { data: { message: 'Lab A: no room.' } } });
+    expect(addonRefusalOf(failed(423))).toBe('Lab A: no room.');
+    expect(addonRefusalOf(failed(413))).toBeUndefined();
   });
 });

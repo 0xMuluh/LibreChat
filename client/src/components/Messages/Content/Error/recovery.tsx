@@ -45,6 +45,7 @@ import { useMessageContext } from '~/Providers/MessageContext';
 import { useLocalize, useNavigateToConvo } from '~/hooks';
 import { isSubmittableMessage } from '~/utils/messages';
 import { ChatContext } from '~/Providers/ChatContext';
+import { addonRefusalOf } from '~/addons/refusal';
 
 /** What the card says the actions do, matched to the ones it offers. */
 function getExplanationKey({ canRetry, branchTargetId }: AttachmentRecovery): TranslationKeys {
@@ -171,9 +172,9 @@ function RecoveryActions({
     },
     onError: (error) => {
       showToast({
-        message: localize(
-          getStatus(error) === 429 ? 'com_ui_fork_error_rate_limit' : 'com_ui_fork_error',
-        ),
+        message:
+          addonRefusalOf(error) ??
+          localize(getStatus(error) === 429 ? 'com_ui_fork_error_rate_limit' : 'com_ui_fork_error'),
         status: 'error',
       });
     },

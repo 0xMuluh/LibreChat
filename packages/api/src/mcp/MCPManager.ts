@@ -85,6 +85,17 @@ import {
   MCPQuestionDeclinedError,
 } from './questions';
 import {
+  bindNoteThread,
+  isAgentCellTool,
+  isNamedNoteTool,
+  isNoteBoundServer,
+  isAgentReviewTool,
+  isAgentCellReadTool,
+  isNoteBoundServerTool,
+  NOTES_MCP_SERVER,
+  NOTE_CALLER_META,
+} from '~/notes/mcp';
+import {
   getMCPConnectionPoolKey,
   getMCPUserConnectionPoolKey,
   MCP_APPS_CAPABILITY_PROFILE,
@@ -105,15 +116,6 @@ import {
   isMCPInitializationError,
   createScheduledMCPTransportError,
 } from './errors';
-import {
-  bindNoteThread,
-  isAgentCellTool,
-  isNamedNoteTool,
-  isNoteBoundServer,
-  isAgentReviewTool,
-  isAgentCellReadTool,
-  isNoteBoundServerTool,
-} from '~/notes/mcp';
 import {
   projectMCPAppRuntimeTarget,
   type MCPAppBindingCodec,
@@ -153,6 +155,7 @@ import { createAuthIdentityContext } from '~/utils/identity';
 import { createRedactor } from '~/agents/credentials/redact';
 import { transferMCPToolResources } from './fileTransfer';
 import { guardUnattendedOAuth } from './oauth/unattended';
+import { describeNoteCaller } from '~/addons/registry';
 import { OboTokenResolutionError } from '~/mcp/oauth';
 import { OAuthLifecycleRelay } from './oauth/pending';
 import { ListingRefusals } from './catalog/refusal';
@@ -2506,6 +2509,16 @@ export class MCPManager extends UserConnectionManager {
             signal: options?.signal,
             toolCallId: getToolApprovalTransportCallId(),
           });
+          // In the request and not in the arguments the model writes, nor in the headers, which
+          // users who share a connection share.
+          const caller =
+            userId && serverName === NOTES_MCP_SERVER
+              ? await describeNoteCaller({
+                  userId,
+                  conversationId: requestBody?.conversationId ?? '',
+                  tool: toolName,
+                })
+              : undefined;
           options?.signal?.throwIfAborted();
           await assertToolApprovalTransportEpoch(
             serverName,
@@ -2513,6 +2526,10 @@ export class MCPManager extends UserConnectionManager {
             true,
           );
           const { questionMeta } = connection!;
+          const meta = {
+            ...(question && questionMeta),
+            ...(caller && { [NOTE_CALLER_META]: caller }),
+          };
           const reply = question?.reply;
           if (reply && !questionMeta) assertLinksOpened(reply, serverName, toolName);
           const mayRequireLinks = question && !questionMeta && mayAskQuestions(declaredConfig);
@@ -2530,7 +2547,7 @@ export class MCPManager extends UserConnectionManager {
                             name: toolName,
                             arguments: effectiveArguments,
                             ...answer,
-                            ...(question && questionMeta && { _meta: questionMeta }),
+                            ...(Object.keys(meta).length > 0 && { _meta: meta }),
                           },
                         },
                         {

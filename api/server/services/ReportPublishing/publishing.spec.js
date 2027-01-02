@@ -24,6 +24,7 @@ describe('report publishing', () => {
   let mongo;
   let dir;
   let publishing;
+  const onEvent = jest.fn();
   const env = () => ({
     OMICSBASE_PUBLISH_DIR: dir,
     JWT_SECRET: 'test',
@@ -47,6 +48,7 @@ describe('report publishing', () => {
   beforeEach(async () => {
     await PublishedReport.deleteMany({});
     await ReportSnapshot.deleteMany({});
+    onEvent.mockClear();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-publish-'));
     publishing = createReportPublishing(
       {
@@ -54,6 +56,7 @@ describe('report publishing', () => {
           user === OWNER && id === PROJECT ? { name: 'Gut microbiome: alpha' } : null,
         getUserById: async (id, fields) =>
           id === OWNER ? { _id: id, name: 'Ada Author', ...(fields ? {} : {}) } : null,
+        onEvent,
       },
       env(),
     );
@@ -134,6 +137,37 @@ describe('report publishing', () => {
     expect((await publishing.check(`/r/${name}/`, '')).status).toBe(410);
     expect(fs.readdirSync(path.join(dir, 'unpublished'))).toHaveLength(1);
     expect(fs.existsSync(path.join(dir, 'live', name))).toBe(false);
+  });
+
+  it('tells of who may see the report, of its publication and of its end, each once', async () => {
+    const of = { report: PROJECT, userId: OWNER };
+    const { name } = await publishPublic();
+    const access = { visibility: 'private', emails: ['bo@example.org'], signedIn: true };
+    await publishing.saveSettings(OWNER, PROJECT, access);
+    await publishing.saveSettings(OWNER, PROJECT, access);
+    await publishing.unpublish(OWNER, PROJECT);
+    await publishing.unpublish(OWNER, PROJECT);
+    expect(onEvent.mock.calls).toEqual([
+      ['report.access.changed', { ...of, name, visibility: 'public', emails: [], signedIn: false }],
+      [
+        'report.published',
+        { ...of, name, visibility: 'public', bytes: expect.any(Number), files: 2 },
+      ],
+      ['report.access.changed', { ...of, name, ...access }],
+      ['report.unpublished', { ...of, name }],
+    ]);
+  });
+
+  it('tells of nothing that was refused', async () => {
+    await expect(publishing.saveSettings('someone-else', PROJECT, {})).rejects.toThrow();
+    await expect(publishing.unpublish(OWNER, PROJECT)).rejects.toThrow();
+    await publishing.saveSettings(OWNER, PROJECT, {});
+    onEvent.mockClear();
+    await publishing.precheck(OWNER, PROJECT, 10);
+    const empty = await zipFile(dir, { 'page.html': 'x' });
+    await expect(publishing.publish(OWNER, PROJECT, empty)).rejects.toThrow();
+    await publishing.unpublish(OWNER, PROJECT);
+    expect(onEvent).not.toHaveBeenCalled();
   });
 
   it('refuses files outside the site and sites over the limit', async () => {

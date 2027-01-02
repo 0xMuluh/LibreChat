@@ -67,6 +67,11 @@ export interface NoteEventPayloads {
     shareId: string;
     projectId?: string;
   };
+  /**
+   * The user deleted a note of theirs. `filesLeft` is true when the engine could not remove the
+   * note's folder, which then stays there; otherwise it is gone, with every file in it.
+   */
+  'note.deleted': { conversationId: string; userId: string; filesLeft: boolean };
 }
 export type NoteEventListener = <E extends keyof NoteEventPayloads>(
   event: E,

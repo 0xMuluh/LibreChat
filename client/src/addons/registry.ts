@@ -13,6 +13,16 @@ export interface AddonNoteHeader {
   Component: ComponentType<AddonNoteHeaderProps>;
 }
 
+/** What a report header slot receives: the project whose report is open. */
+export interface AddonReportHeaderProps {
+  projectId: string;
+}
+
+export interface AddonReportHeader {
+  addon: string;
+  Component: ComponentType<AddonReportHeaderProps>;
+}
+
 /** A link in the sidebar's link list; `Component` is its panel, or its page in the workspace. */
 export interface AddonSidebarLink {
   addon: string;
@@ -33,11 +43,17 @@ export interface AddonSettingsTab {
 
 export interface AddonSlots {
   noteHeaders: AddonNoteHeader[];
+  reportHeaders: AddonReportHeader[];
   sidebarLinks: AddonSidebarLink[];
   settingsTabs: AddonSettingsTab[];
 }
 
-const empty: AddonSlots = { noteHeaders: [], sidebarLinks: [], settingsTabs: [] };
+const empty: AddonSlots = {
+  noteHeaders: [],
+  reportHeaders: [],
+  sidebarLinks: [],
+  settingsTabs: [],
+};
 let slots: AddonSlots = empty;
 const listeners = new Set<() => void>();
 
@@ -54,6 +70,7 @@ const snapshot = () => slots;
 export function addAddonSlots(added: AddonSlots): void {
   slots = {
     noteHeaders: [...slots.noteHeaders, ...added.noteHeaders],
+    reportHeaders: [...slots.reportHeaders, ...added.reportHeaders],
     sidebarLinks: [...slots.sidebarLinks, ...added.sidebarLinks],
     settingsTabs: [...slots.settingsTabs, ...added.settingsTabs],
   };

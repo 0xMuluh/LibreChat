@@ -68,9 +68,11 @@ export interface AddonContext {
   mongoose: AddonCore['mongoose'];
   notes: {
     onEvent: Register<'noteEvents'>;
+    describeCaller: Register<'callerDescribers'>;
     readArtifact: AddonCore['readArtifact'];
     holdRetention: (conversationId: string, held: boolean) => Promise<unknown>;
   };
+  reports: { onEvent: Register<'reportEvents'> };
   guards: { beforeConversationWrite: Register<'writeGuards'> };
   spend: {
     beforeRun: Register<'runAdmissions'>;
@@ -140,10 +142,12 @@ export function createAddonContext(
     mongoose: core.mongoose,
     notes: {
       onEvent: hook('noteEvents'),
+      describeCaller: hook('callerDescribers'),
       readArtifact: core.readArtifact,
       holdRetention: (conversationId: string, held: boolean) =>
         holdRetention(core, conversationId, held),
     },
+    reports: { onEvent: hook('reportEvents') },
     guards: { beforeConversationWrite: hook('writeGuards') },
     spend: {
       beforeRun: hook('runAdmissions'),
@@ -317,8 +321,8 @@ function list(value: string | undefined): string[] {
 /**
  * `OMICSBASE_ADDONS_REQUIRED` names add-ons an install must not run without. Each one that is not
  * loaded, because it failed to load or register or is not in `OMICSBASE_ADDONS`, is logged and
- * audited once, and every run and conversation write is refused until a start where all load.
- * Unset, nothing is required.
+ * audited once, and every run, conversation write and upload is refused until a start where all
+ * load. Unset, nothing is required.
  */
 async function requireAddons(
   core: AddonCore,

@@ -56,6 +56,7 @@ import AnalyticsConsent from '../System/AnalyticsConsent';
 import { hasAnalyticsGtmId } from '~/store/analytics';
 import useLoadFailure from '~/hooks/useLoadFailure';
 import { isUnavailableError } from '~/utils/errors';
+import { addonRefusalOf } from '~/addons/refusal';
 import AppChatSurface from '../Chat/Surface';
 import { LoadError } from '~/components/ui';
 import { ShareContext } from '~/Providers';
@@ -130,9 +131,8 @@ function SharedView() {
       }
       showToast({
         message:
-          status === 429
-            ? localize('com_ui_fork_error_rate_limit')
-            : localize('com_ui_continue_chat_error'),
+          addonRefusalOf(error) ??
+          localize(status === 429 ? 'com_ui_fork_error_rate_limit' : 'com_ui_continue_chat_error'),
         status: 'error',
       });
     },

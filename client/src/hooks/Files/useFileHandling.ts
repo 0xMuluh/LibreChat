@@ -49,6 +49,7 @@ import { useDelayedUploadToast } from './useDelayedUploadToast';
 import { useChatContext } from '~/Providers/ChatContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import { captureComposerDraft } from '~/utils/drafts';
+import { addonRefusalOf } from '~/addons/refusal';
 import { ephemeralAgentByConvoId } from '~/store';
 import useClientResize from './useClientResize';
 import useUpdateFiles from './useUpdateFiles';
@@ -544,9 +545,12 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
             [EToolResources.execute_code]: false,
           }));
         }
+        const refusal = addonRefusalOf(error);
         const serverMessage = error?.response?.data?.message;
         if (error?.code === 'ERR_CANCELED') {
           setError('com_error_files_upload_canceled');
+        } else if (refusal) {
+          pushError(refusal);
         } else if (serverMessage) {
           /** The server sends either a translation key or its own plain-text message */
           pushError(localize(serverMessage as TranslationKeys) || serverMessage);

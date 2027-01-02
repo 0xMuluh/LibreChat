@@ -27,6 +27,11 @@ jest.mock('./MessagesView', () => ({
     <p>{messagesTree[0].text}</p>
   ),
 }));
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
 /** Its own bundle, which does not see the data service mocked below. */
 const mockLink = jest.fn();
 jest.mock('librechat-data-provider/react-query', () => ({
@@ -65,8 +70,8 @@ const mockChat = {
     { messageId: 'm-1', parentMessageId: null, conversationId: 'convo_x', text: 'hello team' },
   ],
 } as unknown as TProjectChatMessagesResponse;
-const refusal = (status: number) =>
-  Object.assign(new Error('refused'), { isAxiosError: true, response: { status, data: {} } });
+const refusal = (status: number, data = {}) =>
+  Object.assign(new Error('refused'), { isAxiosError: true, response: { status, data } });
 
 const open = (path = '/workspace/projects/p-1/chats/s-1') => {
   const router = createMemoryRouter(
@@ -138,6 +143,21 @@ it('takes the chat off the screen when it turns out to be gone', async () => {
   await userEvent.click(action);
   expect(await screen.findByText('com_ui_project_chat_gone')).toBeInTheDocument();
   expect(screen.queryByText('hello team')).not.toBeInTheDocument();
+});
+
+it.each([
+  [423, 'There is no room for more notes.'],
+  [500, 'com_ui_continue_chat_error'],
+])('says why it could not be continued when the answer is %s', async (status, message) => {
+  api.continueProjectChat.mockRejectedValue(
+    refusal(status, { error: 'There is no room for more notes.' }),
+  );
+  open();
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'com_ui_project_chat_continue' }),
+  );
+  await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith({ message, status: 'error' }));
+  expect(screen.getByText('hello team')).toBeInTheDocument();
 });
 
 it('tells an outage from a refusal', async () => {
