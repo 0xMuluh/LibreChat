@@ -118,6 +118,7 @@ describe('the reads behind a function', () => {
       getBasePath: () => '',
       findSession: async () => ({}),
       getUserById: methods.getUserById,
+      isBanned: async () => false,
     } as unknown as ImageAuthorizationDeps);
     const open = async () => {
       const next = jest.fn();
@@ -132,6 +133,7 @@ describe('the reads behind a function', () => {
   it('a shared-file cookie authenticates nobody', async () => {
     const middleware = createOptionalShareFileAuth({
       parseCookie: parseCookies,
+      isBanned: async () => false,
       getUserById: methods.getUserById,
       findSession: async () => ({}),
       runAsSystem: (read) => read(),

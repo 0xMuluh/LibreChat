@@ -34,10 +34,12 @@ let mockStartupData: {
     contextUsage?: boolean;
     currency?: { code: string; rate: number };
   };
-  modelSpecs?: { enforce: boolean };
+  modelSpecs?: {
+    enforce?: boolean;
+    list?: Array<{ name: string; label: string; preset: Record<string, string> }>;
+  };
   endpointsDropParamsMap?: EndpointsDropParamsMap;
   balance?: { enabled: boolean; display: string };
-  modelSpecs?: { list: Array<{ name: string; label: string; preset: Record<string, string> }> };
 } = {
   compactionEnabled: false,
 };

@@ -255,7 +255,7 @@ describe('pre-start refusal recovery in main chat', () => {
 
     expect(store.get(heldSendFamily(getReasoningStateKey(NEW_CHAT, 0)))).toEqual(
       expect.objectContaining({
-        error: 'Project not found',
+        error: 'Report not found',
         plain: true,
         retry: { kind: 'send' },
         failedTurn: submission.userMessage,

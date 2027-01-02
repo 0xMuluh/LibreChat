@@ -43,7 +43,8 @@ jobs:
         run: node helm/librechat/tests/agent_host_render_test.mjs
       - name: Render upgrades with reused values
         run: |
-          git fetch --depth=1 origin tag v0.8.9
+          # The fork carries no upstream release tags.
+          git fetch --depth=1 https://github.com/LibreChat-AI/LibreChat.git tag v0.8.9
           bash helm/librechat/tests/reuse_values_render_test.sh
       - name: Render the Compose files
         run: node .github/scripts/test-agent-host-compose.mjs

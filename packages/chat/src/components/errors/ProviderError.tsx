@@ -134,6 +134,10 @@ export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProp
       />
     );
   }
+  /** A content filter's own sentence, which older servers kept as the error of a run it stopped. */
+  if (prose != null && /^Submitted content (?:contains|was blocked|could not be) /.test(prose)) {
+    return prose;
+  }
   /**
    * A remote agent does not run on its stored provider and model, so the sentence names the agent.
    * What it reported is for administrators, as with a model.

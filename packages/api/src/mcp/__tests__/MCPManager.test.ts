@@ -1293,14 +1293,13 @@ describe('MCPManager', () => {
           provider: 'openai',
           flowManager: mockFlowManager,
         });
-        expect(connection.client.request).toHaveBeenCalledWith(
+        expect(connection.request).toHaveBeenCalledWith(
           expect.objectContaining({
             params: {
               name: toolName,
               arguments: { code: 'print(42)', thread_id: expectedThread },
             },
           }),
-          expect.anything(),
           expect.anything(),
         );
       },
@@ -1352,11 +1351,10 @@ describe('MCPManager', () => {
             provider: 'openai',
             flowManager: mockFlowManager,
           });
-          expect(connection.client.request).toHaveBeenCalledWith(
+          expect(connection.request).toHaveBeenCalledWith(
             expect.objectContaining({
               params: { name: toolName, arguments: expectedArguments },
             }),
-            expect.anything(),
             expect.anything(),
           );
         } finally {
@@ -1407,7 +1405,7 @@ describe('MCPManager', () => {
             }),
           ).rejects.toThrow(message);
           expect(connection.fetchOrderedToolsSnapshot).toHaveBeenCalled();
-          expect(connection.client.request).not.toHaveBeenCalled();
+          expect(connection.request).not.toHaveBeenCalled();
         } finally {
           setNotesConfig(undefined);
         }
@@ -1453,9 +1451,8 @@ describe('MCPManager', () => {
           provider: 'openai',
           flowManager: mockFlowManager,
         });
-        expect(connection.client.request).toHaveBeenCalledWith(
+        expect(connection.request).toHaveBeenCalledWith(
           expect.objectContaining({ params: { name: toolName, arguments: expectedArguments } }),
-          expect.anything(),
           expect.anything(),
         );
       },
@@ -1482,7 +1479,7 @@ describe('MCPManager', () => {
           flowManager: mockFlowManager,
         }),
       ).rejects.toThrow('stage_out is refused: its input schema could not be read.');
-      expect(connection.client.request).not.toHaveBeenCalled();
+      expect(connection.request).not.toHaveBeenCalled();
     });
 
     it('hands the agent cell its language', async () => {
