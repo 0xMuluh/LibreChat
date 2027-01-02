@@ -68,6 +68,7 @@ export interface AddonContext {
   mongoose: AddonCore['mongoose'];
   notes: {
     onEvent: Register<'noteEvents'>;
+    describeCaller: Register<'callerDescribers'>;
     readArtifact: AddonCore['readArtifact'];
     holdRetention: (conversationId: string, held: boolean) => Promise<unknown>;
   };
@@ -140,6 +141,7 @@ export function createAddonContext(
     mongoose: core.mongoose,
     notes: {
       onEvent: hook('noteEvents'),
+      describeCaller: hook('callerDescribers'),
       readArtifact: core.readArtifact,
       holdRetention: (conversationId: string, held: boolean) =>
         holdRetention(core, conversationId, held),

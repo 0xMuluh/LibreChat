@@ -4,8 +4,8 @@ import type { AuditLog, ITransaction, RecordAuditEntryInput } from '@librechat/d
 import type { RequestHandler, Response } from 'express';
 import type { NoteEventListener, NoteEventPayloads } from '~/notes/serviceTypes';
 import type { ServerRequest } from '~/types/http';
-import type { AddonRunTrigger } from './trigger';
-import { currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
+import type { AddonRunStarter, AddonRunTrigger } from './trigger';
+import { currentAddonRunStart, currentAddonRunTrigger, readAddonRunTrigger } from './trigger';
 import { denyEvent } from '~/agents/triggers/denial';
 
 export type AddonDecision = { allowed: true } | { allowed: false; reason: string };
@@ -64,11 +64,24 @@ export type NoteEventHandler = <E extends keyof NoteEventPayloads>(
   payload: NoteEventPayloads[E],
 ) => unknown;
 
+/** What an add-on tells the notes server about the caller of a tool, beside the user id. */
+export type NoteCallerDescriber = (call: {
+  userId: string;
+  /** Empty for a call made outside a note. */
+  conversationId: string;
+  tool: string;
+  /** `unknown` for a run the core cannot name the start of, which an add-on treats as no person. */
+  startedBy: AddonRunStarter;
+  /** Set when a schedule, an event or a channel started the run that calls, not a person. */
+  trigger?: AddonRunTrigger;
+}) => Record<string, unknown> | undefined | Promise<Record<string, unknown> | undefined>;
+
 type Hook<F> = { name: string; fn: F };
 
 /** What the loaded add-ons registered, each under its add-on's name. */
 export const hooks = {
   noteEvents: [] as Hook<NoteEventHandler>[],
+  callerDescribers: [] as Hook<NoteCallerDescriber>[],
   writeGuards: [] as Hook<ConversationWriteGuard>[],
   runAdmissions: [] as Hook<RunAdmission>[],
   runAdmitted: [] as Hook<RunAdmitted>[],
@@ -82,9 +95,31 @@ const WRITE_UNCHECKED = 'This change could not be checked, so it was not made';
 const RUN_REFUSED = 'This run was not allowed';
 const RUN_UNCHECKED = 'This run could not be checked, so it was not started. Try again later.';
 
-/** How long an admission or a write guard may take before it counts as failed. */
+/** How long an add-on may take over an answer the core waits for before it counts as failed. */
 export const ADDON_DECISION_DEADLINE_MS = 10_000;
 const TIMED_OUT = Symbol('timed out');
+
+/** What `run` answers, or `TIMED_OUT` after {@link ADDON_DECISION_DEADLINE_MS}. */
+async function withinDeadline<T>(
+  run: (signal: AbortSignal) => T | Promise<T>,
+): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new AbortController();
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      stopped.abort();
+      resolve(TIMED_OUT);
+    }, ADDON_DECISION_DEADLINE_MS);
+  });
+  const answer = Promise.resolve().then(() => run(stopped.signal));
+  // An answer that fails after the deadline was already given up; its error goes no further.
+  void answer.catch(() => undefined);
+  try {
+    return await Promise.race([answer, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type AuditRecorder = (input: RecordAuditEntryInput) => Promise<unknown>;
 
@@ -130,19 +165,8 @@ async function ask(
 ): Promise<AddonDecision | null> {
   /** Only the error's class is audited, since its text may echo a request. */
   let error = 'no decision';
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const stopped = new AbortController();
-  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => {
-      stopped.abort();
-      resolve(TIMED_OUT);
-    }, ADDON_DECISION_DEADLINE_MS);
-  });
-  const answer = Promise.resolve().then(() => decide(stopped.signal));
-  // An answer that fails after the deadline was already refused; its error goes no further.
-  void answer.catch(() => undefined);
   try {
-    const decision = await Promise.race([answer, deadline]);
+    const decision = await withinDeadline(decide);
     if (decision === TIMED_OUT) {
       error = 'timeout';
       logger.error(
@@ -156,8 +180,6 @@ async function ask(
   } catch (thrown) {
     error = thrown instanceof Error ? thrown.name : 'thrown';
     logger.error(`[addons] ${name}: ${hook} failed; the ${asked.refused} is refused`, thrown);
-  } finally {
-    clearTimeout(timer);
   }
   void auditHookFailure(name, hook, asked, error);
   return null;
@@ -225,6 +247,28 @@ export const emitNoteEvent: NoteEventListener = (event, payload) => {
     void call(name, `notes.onEvent(${event})`, () => fn(event, sent));
   }
 };
+
+/**
+ * The caller the notes server is told of with a tool call: the user id, which an add-on cannot
+ * change, and what the add-ons add to it. One that fails or does not answer in time adds nothing.
+ */
+export async function describeNoteCaller(
+  asked: Pick<Parameters<NoteCallerDescriber>[0], 'userId' | 'conversationId' | 'tool'>,
+): Promise<Record<string, unknown>> {
+  const made = { ...asked, ...currentAddonRunStart() };
+  const added = await Promise.all(
+    hooks.callerDescribers.map(({ name, fn }) =>
+      call(name, 'notes.describeCaller', async () => {
+        const fields = await withinDeadline(() => fn(made));
+        if (fields === TIMED_OUT) {
+          throw new Error('no answer in time');
+        }
+        return fields;
+      }),
+    ),
+  );
+  return Object.assign({}, ...added, { userId: asked.userId });
+}
 
 export function notifyTransaction(transaction: ITransaction): void {
   for (const { name, fn } of hooks.transactionListeners) {

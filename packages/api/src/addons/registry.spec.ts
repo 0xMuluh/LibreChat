@@ -5,6 +5,7 @@ import type { AddonDecision } from './registry';
 import {
   hooks,
   emitNoteEvent,
+  describeNoteCaller,
   notifyTransaction,
   notifyAuditEntry,
   runAfterSignIn,
@@ -18,7 +19,7 @@ import {
   ADDON_DECISION_DEADLINE_MS,
 } from './registry';
 import { asTurn } from '~/agents/chat/turn.helper';
-import { withAddonRunTrigger } from './trigger';
+import { withAddonRunStart, withAddonRunTrigger } from './trigger';
 
 const request = (body: Record<string, unknown> = {}) =>
   ({ user: { id: 'alice' }, body }) as unknown as ServerRequest & Request;
@@ -678,6 +679,74 @@ describe('spend admission', () => {
     expect(res.status).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('audit'), expect.any(Error));
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe('the caller the notes server is told of', () => {
+  const asked = { userId: 'alice', conversationId: 'c1', tool: 'stage_out' };
+  const broken = {
+    name: 'broken',
+    fn: () => {
+      throw new Error('no groups store');
+    },
+  };
+
+  test('is the user id alone without an add-on, for one with nothing to add and a failed one', async () => {
+    expect(await describeNoteCaller(asked)).toEqual({ userId: 'alice' });
+    hooks.callerDescribers.push({ name: 'groups', fn: () => undefined }, broken);
+    expect(await describeNoteCaller(asked)).toEqual({ userId: 'alice' });
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.any(Error));
+  });
+
+  test('carries the fields of every add-on that answers, with the user id of the core', async () => {
+    hooks.callerDescribers.push(
+      broken,
+      { name: 'groups', fn: async () => ({ groups: ['g1'], userId: 'bob' }) },
+      { name: 'labels', fn: () => ({ label: 'x' }) },
+    );
+    expect(await describeNoteCaller(asked)).toEqual({
+      groups: ['g1'],
+      label: 'x',
+      userId: 'alice',
+    });
+  });
+
+  test('tells the add-on who started the run, and by which trigger', async () => {
+    const fn = jest.fn(() => undefined);
+    hooks.callerDescribers.push({ name: 'groups', fn });
+    const trigger = {
+      mode: 'fire' as const,
+      source: { type: 'schedule', id: 's1' },
+      event: { type: 'schedule.occurrence', id: 'e1' },
+    };
+    await withAddonRunStart({ startedBy: 'person' }, () => describeNoteCaller(asked));
+    await withAddonRunTrigger(trigger, () => describeNoteCaller(asked));
+    await describeNoteCaller(asked);
+    expect(fn.mock.calls).toEqual([
+      [{ ...asked, startedBy: 'person' }],
+      [{ ...asked, startedBy: 'trigger', trigger }],
+      [{ ...asked, startedBy: 'unknown' }],
+    ]);
+  });
+
+  test('does not wait past the deadline for an add-on that never answers', async () => {
+    jest.useFakeTimers();
+    try {
+      hooks.callerDescribers.push(
+        { name: 'hangs', fn: () => new Promise<never>(() => undefined) },
+        { name: 'groups', fn: () => ({ groups: ['g1'] }) },
+      );
+      const caller = describeNoteCaller(asked);
+      await jest.advanceTimersByTimeAsync(ADDON_DECISION_DEADLINE_MS);
+      expect(await caller).toEqual({ groups: ['g1'], userId: 'alice' });
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('hangs'),
+        expect.any(Error),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

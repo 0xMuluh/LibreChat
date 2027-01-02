@@ -2,6 +2,7 @@ export { loadAddons, listAddonClients } from './loader';
 export type { AddonClient, AddonContext, AddonCore } from './loader';
 export {
   emitNoteEvent,
+  describeNoteCaller,
   notifyTransaction,
   notifyAuditEntry,
   runAfterSignIn,
@@ -13,14 +14,14 @@ export {
   checkRunAdmission,
   refuseRun,
 } from './registry';
+export { addonRunScope } from './scope';
 export {
-  addonRunScope,
   addonTriggerOf,
   readAddonRunTrigger,
   withAddonRunTrigger,
   currentAddonRunTrigger,
 } from './trigger';
-export type { AddonRunTrigger } from './trigger';
+export type { AddonRunStarter, AddonRunTrigger } from './trigger';
 export type {
   AddonDecision,
   ConversationWriteKind,
@@ -29,4 +30,5 @@ export type {
   RunAdmitted,
   SignInHandler,
   NoteEventHandler,
+  NoteCallerDescriber,
 } from './registry';

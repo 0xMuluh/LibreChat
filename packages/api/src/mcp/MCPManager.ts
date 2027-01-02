@@ -113,6 +113,8 @@ import {
   isAgentReviewTool,
   isAgentCellReadTool,
   isNoteBoundServerTool,
+  NOTES_MCP_SERVER,
+  NOTE_CALLER_META,
 } from '~/notes/mcp';
 import {
   projectMCPAppRuntimeTarget,
@@ -150,6 +152,7 @@ import { MCPConnectionFactory } from './MCPConnectionFactory';
 import { RESET_ON_PROGRESS, withDeadline } from './deadline';
 import { processMCPEnv, isPluginSourced } from '~/utils/env';
 import { createAuthIdentityContext } from '~/utils/identity';
+import { describeNoteCaller } from '~/addons/registry';
 import { createRedactor } from '~/agents/credentials/redact';
 import { transferMCPToolResources } from './fileTransfer';
 import { guardUnattendedOAuth } from './oauth/unattended';
@@ -2506,6 +2509,16 @@ export class MCPManager extends UserConnectionManager {
             signal: options?.signal,
             toolCallId: getToolApprovalTransportCallId(),
           });
+          // In the request and not in the arguments the model writes, nor in the headers, which
+          // users who share a connection share.
+          const caller =
+            userId && serverName === NOTES_MCP_SERVER
+              ? await describeNoteCaller({
+                  userId,
+                  conversationId: requestBody?.conversationId ?? '',
+                  tool: toolName,
+                })
+              : undefined;
           options?.signal?.throwIfAborted();
           await assertToolApprovalTransportEpoch(
             serverName,
@@ -2513,6 +2526,10 @@ export class MCPManager extends UserConnectionManager {
             true,
           );
           const { questionMeta } = connection!;
+          const meta = {
+            ...(question && questionMeta),
+            ...(caller && { [NOTE_CALLER_META]: caller }),
+          };
           const reply = question?.reply;
           if (reply && !questionMeta) assertLinksOpened(reply, serverName, toolName);
           const mayRequireLinks = question && !questionMeta && mayAskQuestions(declaredConfig);
@@ -2530,7 +2547,7 @@ export class MCPManager extends UserConnectionManager {
                             name: toolName,
                             arguments: effectiveArguments,
                             ...answer,
-                            ...(question && questionMeta && { _meta: questionMeta }),
+                            ...(Object.keys(meta).length > 0 && { _meta: meta }),
                           },
                         },
                         {

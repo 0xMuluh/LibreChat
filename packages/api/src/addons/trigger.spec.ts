@@ -1,10 +1,16 @@
-import type { Request, Response } from 'express';
 import {
-  addonRunScope,
-  currentAddonRunTrigger,
+  withAddonRunStart,
+  readAddonRunStart,
   readAddonRunTrigger,
   withAddonRunTrigger,
+  currentAddonRunStart,
+  currentAddonRunTrigger,
 } from './trigger';
+import { createBackgroundToolCompletionWakeupHandler } from '~/agents/backgroundCompletionWakeup';
+import { createSubagentCompletionWakeupHandler } from '~/agents/subagentCompletionWakeup';
+import { EVENT_ACTOR_DETACHED_COMPLETION_TYPE } from '~/agents/triggers/detachedAction';
+import { createAgentQueuedTurnLifecycle } from '~/agents/queuedTurns';
+import { SESSION_START_EVENT } from '~/agents/sessions/origin';
 import { asTurn } from '~/agents/chat/turn.helper';
 
 const user = { id: 'u1' };
@@ -231,59 +237,124 @@ describe('readAddonRunTrigger for channels', () => {
   });
 });
 
-describe('addonRunScope', () => {
-  const saved = {
-    userId: 'u1',
-    scheduleId: 's1',
-    agent_id: 'a1',
-    trigger: {
-      subject: { kind: 'schedule', id: 's1' },
-      delivery: { key: 'k0', event: { id: 'e0', type: 'schedule.occurrence', occurredAt: 1 } },
+describe('readAddonRunStart', () => {
+  const internal = (type: string) => event(type, 'e1', { type: 'internal', id: 'server' });
+  const delivered = (body: object) => ({
+    ...asTurn({ triggered: true }),
+    user,
+    body: { clientRequestId: 'k1', ...body },
+  });
+  /** The wake-up for work of a run that the delivery of a `began` event started. */
+  const wakeup = (began: string) => ({
+    agentEvent: internal('subagent.completion'),
+    agentCompletion: {
+      version: 1,
+      sourceId: 'task-1',
+      trigger: {
+        origin: {
+          agentId: 'a1',
+          delivery: { key: 'k0', event: { id: 'e0', type: began, occurredAt: 1 } },
+        },
+      },
     },
-  };
-
-  function run(req: Partial<Request>, job: unknown) {
-    const jobs = { getJob: jest.fn().mockResolvedValue(job) };
-    return new Promise<unknown>((resolve) =>
-      addonRunScope(jobs as never)(req as Request, {} as Response, () =>
-        resolve(currentAddonRunTrigger()),
-      ),
-    );
-  }
-
-  it('runs a /resume request under the trigger of the paused run it continues', async () => {
-    const req = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
-    const trigger = {
-      mode: 'continue',
-      source: { type: 'schedule', id: 's1' },
-      event: { type: 'schedule.occurrence', id: 'e0' },
-      deliveryId: 'k0',
-      resumed: true,
-    };
-    expect(await run(req, { metadata: saved })).toEqual(trigger);
-    expect(readAddonRunTrigger(req as never)).toEqual(trigger);
   });
 
-  it('runs a resumed Discord /ask run under Discord', async () => {
-    const req = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
-    const asked = {
-      userId: 'u1',
-      agent_id: 'a1',
-      trigger: { delivery: { key: 'k9', event: { id: 'd9', type: 'discord.ask', occurredAt: 1 } } },
-    };
-    expect(await run(req, { metadata: asked })).toEqual({
-      mode: 'continue',
-      source: { type: 'discord', id: 'd9' },
-      event: { type: 'discord.ask', id: 'd9' },
-      deliveryId: 'k9',
-      resumed: true,
+  /** The event types of the deliveries the server makes for a person, from the code that does. */
+  async function followUpEvents(): Promise<string[]> {
+    const enqueue = jest.fn().mockResolvedValue({ deliveryKey: 'd1' });
+    const task = { userId: 'u1', taskId: 't1', parentAgentId: 'agent_1', createdAt: 1 };
+    const branch = { conversationId: 'c1', parentMessageId: 'm1' };
+    const subagent = { ...task, ...branch, parentConversationId: 'c1', subagentType: 'researcher' };
+    await createSubagentCompletionWakeupHandler(enqueue)({ ...subagent, threadId: 'th1' });
+    const toolWakeup = createBackgroundToolCompletionWakeupHandler(enqueue, jest.fn(), jest.fn());
+    await toolWakeup({ ...task, ...branch, toolCallId: 'call1', toolName: 'slow' });
+    const { schedule } = createAgentQueuedTurnLifecycle({
+      methods: { reserveAgentQueuedTurnDelivery: async () => ({ outcome: 'reserved' }) },
+      enqueue,
+    } as never);
+    const turn = { ...branch, queuedTurnId: 'q1', user: 'u1', agentId: 'agent_1', text: 'Hi' };
+    // The queue is a mock that gives no matching receipt; only what it was given matters here.
+    await expect(schedule({ ...turn, createdAt: new Date() } as never)).rejects.toThrow();
+    return [
+      ...enqueue.mock.calls.map(([envelope]) => envelope.event.type),
+      SESSION_START_EVENT,
+      EVENT_ACTOR_DETACHED_COMPLETION_TYPE,
+    ];
+  }
+
+  it("is a person for a person's own turn", () => {
+    expect(readAddonRunStart({ ...asTurn({ triggered: false }), user, body: {} })).toEqual({
+      startedBy: 'person',
     });
   });
 
-  it("gives a person's own resume, and a job saved for someone else, no trigger", async () => {
-    const own = { path: '/resume', body: { conversationId: 'c1' }, user } as Partial<Request>;
-    expect(await run(own, { metadata: { userId: 'u1' } })).toBeUndefined();
-    const other = { path: '/resume', body: { conversationId: 'c1' }, user: { id: 'u2' } };
-    expect(await run(other as Partial<Request>, { metadata: saved })).toBeUndefined();
+  it('is a person for every delivery that goes on with what they began', async () => {
+    const types = await followUpEvents();
+    expect(new Set(types).size).toBe(5);
+    for (const type of types) {
+      const start = { startedBy: 'person' };
+      expect(readAddonRunStart(delivered({ agentEvent: internal(type) }))).toEqual(start);
+      expect(readAddonRunStart(delivered(wakeup(type)))).toEqual(start);
+      const agentEventDelivery = { deliveryKey: 'k1', event: internal(type) };
+      expect(readAddonRunStart(delivered({ agentEventDelivery }))).toEqual(start);
+    }
+  });
+
+  it('is unknown for an event type it does not know, and for the wake-up of its work', () => {
+    const invented = internal('invented.event');
+    for (const body of [
+      { agentTrigger: { version: 1, event: invented } },
+      { agentEvent: invented },
+      { agentEventDelivery: { deliveryKey: 'k1', event: invented } },
+      wakeup('invented.event'),
+      {},
+    ]) {
+      expect(readAddonRunStart(delivered(body))).toEqual({ startedBy: 'unknown' });
+    }
+  });
+
+  it('is unknown where nobody proved who sent the request', () => {
+    expect(readAddonRunStart()).toEqual({ startedBy: 'unknown' });
+    expect(readAddonRunStart({ user, body: {} })).toEqual({ startedBy: 'unknown' });
+    expect(readAddonRunStart({ ...asTurn({ triggered: false }), body: {} })).toEqual({
+      startedBy: 'unknown',
+    });
+    expect(
+      readAddonRunStart({
+        ...asTurn({ triggered: false }),
+        user,
+        apiKeyBinding: { kind: 'other', id: 'x' },
+      }),
+    ).toEqual({ startedBy: 'unknown' });
+  });
+
+  it('is the trigger wherever the run has one, a channel and an unreadable one included', () => {
+    const scheduled = event('schedule.occurrence', 'e1', { type: 'schedule', id: 's1' });
+    const unreadable = event('x', 'e', { type: 'subscription', id: ' ' });
+    const requests = [
+      delivered({ agentTrigger: { version: 1, event: scheduled } }),
+      delivered({ agentTrigger: { version: 1, event: unreadable } }),
+      { ...asTurn({ triggered: false }), user, apiKeyBinding: { kind: 'channel_run', id: 'c/r' } },
+    ];
+    for (const req of requests) {
+      const trigger = readAddonRunTrigger(req);
+      expect(trigger).toBeDefined();
+      expect(readAddonRunStart(req)).toEqual({ startedBy: 'trigger', trigger });
+    }
+  });
+});
+
+describe('withAddonRunStart', () => {
+  it('keeps two runs at once apart, and is unknown outside a run', async () => {
+    const run = (startedBy: 'person' | 'unknown') =>
+      withAddonRunStart({ startedBy }, async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return currentAddonRunStart();
+      });
+    expect(await Promise.all([run('person'), run('unknown')])).toEqual([
+      { startedBy: 'person' },
+      { startedBy: 'unknown' },
+    ]);
+    expect(currentAddonRunStart()).toEqual({ startedBy: 'unknown' });
   });
 });

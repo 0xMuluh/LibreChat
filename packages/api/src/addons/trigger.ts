@@ -1,11 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { RequestHandler } from 'express';
-import type { GenerationJobManagerClass } from '~/stream/GenerationJobManager';
+import type { Delivery, RunTrigger } from '~/agents/authority/trigger';
 import type { ExecutionContext } from '~/agents/authority/context';
-import type { Delivery } from '~/agents/authority/trigger';
-import { createTriggerExecutionContext, restoreExecutionContext } from '~/agents/authority/context';
-import { isTriggered } from '~/agents/chat/origin';
-import { readResumeJob } from '~/schedules/resume';
+import { createTriggerExecutionContext } from '~/agents/authority/context';
+import { isTriggered, readTurnKind } from '~/agents/chat/origin';
 
 /**
  * What started a run that no person started: a schedule's occurrence, a webhook or provider
@@ -34,7 +31,20 @@ export interface AddonRunTrigger {
   origin?: { event: { type: string; id: string } };
 }
 
-type TriggerRequest = {
+/**
+ * Who started a run. `trigger`: it has an {@link AddonRunTrigger}. `person`: the server knows that
+ * a person did, in this request or in the earlier run this one goes on with. `unknown`:
+ * everything else, such as an event type this file does not know, and code outside any run.
+ */
+export type AddonRunStarter = 'person' | 'trigger' | 'unknown';
+
+/** What a run's code is told of its start; `trigger` is set only when one started it. */
+export interface AddonRunStart {
+  startedBy: AddonRunStarter;
+  trigger?: AddonRunTrigger;
+}
+
+export type TriggerRequest = {
   body?: unknown;
   user?: { id?: string; tenantId?: string | null } | null;
   apiKeyBinding?: { kind: string; id: string };
@@ -55,6 +65,18 @@ const UNKNOWN_EVENT = { type: 'unknown', id: '' };
  * event's, as the source the trigger host names on such an event.
  */
 const OUTSIDE_EVENT_SOURCES: Record<string, string> = { 'discord.ask': 'discord' };
+
+/**
+ * The events of deliveries the server makes to go on with a run: a turn its user queued, a session
+ * they started, and a background tool, a subagent or an actor's action that finished.
+ */
+const FOLLOW_UP_EVENTS: ReadonlySet<string> = new Set([
+  'agent.queued-turn',
+  'agent.session.start',
+  'background-tool.completion',
+  'subagent.completion',
+  'librechat.event_actor.detached_completion',
+]);
 
 function outsideSourceOf(delivery?: Delivery): AddonRunTrigger['source'] | undefined {
   const type = delivery ? OUTSIDE_EVENT_SOURCES[delivery.event.type] : undefined;
@@ -98,6 +120,28 @@ export function addonTriggerOf(
   };
 }
 
+/**
+ * Whether a delivery without a trigger goes on with what a person began: its own event and, on a
+ * turn that reports earlier work, the event of the run that began it are both follow-ups. Work
+ * from a person's own turn keeps no origin, and work from a follow-up keeps the follow-up's.
+ */
+function isFollowUp({ delivery, origin }: RunTrigger): boolean {
+  const deliveries = origin ? [delivery, origin.delivery] : [delivery];
+  return deliveries.every((made) => made != null && FOLLOW_UP_EVENTS.has(made.event.type));
+}
+
+/** Who started the run of a trigger host's request or a saved job, with {@link addonTriggerOf}. */
+export function addonStartOf(
+  context: ExecutionContext | undefined,
+  mode: AddonRunTrigger['mode'],
+  named?: AddonRunTrigger['source'],
+): AddonRunStart {
+  const trigger = addonTriggerOf(context, mode, named);
+  if (trigger) return { startedBy: 'trigger', trigger };
+  const source = context?.source;
+  return { startedBy: source?.type === 'trigger' && isFollowUp(source) ? 'person' : 'unknown' };
+}
+
 type Fields = Record<string, unknown>;
 
 function fields(value: unknown): Fields {
@@ -122,81 +166,63 @@ function namedSource(body: unknown): AddonRunTrigger['source'] | undefined {
 }
 
 /**
- * The trigger of the run a request starts or continues. A request {@link addonRunScope} saw
- * gets what it found. A channel's run arrives with an API key bound to it (`apiKeyBinding`,
- * set by the key check, and by the background worker from the run's stored key). A trigger
- * host request gets the trigger of the context the server builds for it; one the server
- * cannot build a context for is `unreadable`, so a check that admits only known sources
- * refuses it. Undefined for a person's request, whatever its body holds.
+ * What starts or continues the run of a request. A channel's run arrives with an API key bound
+ * to it (`apiKeyBinding`, set by the key check, and by the background worker from the run's
+ * stored key). A trigger host request gets the trigger of the context the server builds for it;
+ * one the server cannot build a context for is `unreadable`, so a check that admits only known
+ * sources refuses it. A person's request has no trigger, whatever its body holds.
  */
-export function readAddonRunTrigger(req?: TriggerRequest): AddonRunTrigger | undefined {
-  if (req && Object.prototype.hasOwnProperty.call(req, '_addonRunTrigger')) {
-    return req._addonRunTrigger ?? undefined;
-  }
+export function readAddonRunStart(req?: TriggerRequest): AddonRunStart {
   const binding = req?.apiKeyBinding;
   if (binding?.kind === 'channel_run') {
     // A Slack or Discord channel's run, which its gateway posts with a key bound to the run.
     const [channelId, runId] = binding.id.split('/');
     return {
-      mode: 'fire',
-      source: { type: 'channel', id: channelId || binding.id },
-      event: { type: 'channel.message', id: runId ?? '' },
+      startedBy: 'trigger',
+      trigger: {
+        mode: 'fire',
+        source: { type: 'channel', id: channelId || binding.id },
+        event: { type: 'channel.message', id: runId ?? '' },
+      },
     };
   }
-  if (!isTriggered(req) || !req?.user?.id) return;
+  if (!req?.user?.id) return { startedBy: 'unknown' };
+  if (!isTriggered(req)) {
+    return { startedBy: !binding && readTurnKind(req) === 'user' ? 'person' : 'unknown' };
+  }
   try {
     const context = createTriggerExecutionContext(
       req as Parameters<typeof createTriggerExecutionContext>[0],
     );
-    return addonTriggerOf(context, modeOf(req.body), namedSource(req.body));
+    return addonStartOf(context, modeOf(req.body), namedSource(req.body));
   } catch {
     return {
-      mode: modeOf(req.body),
-      source: { type: 'unreadable', id: '' },
-      event: { ...UNKNOWN_EVENT },
+      startedBy: 'trigger',
+      trigger: {
+        mode: modeOf(req.body),
+        source: { type: 'unreadable', id: '' },
+        event: { ...UNKNOWN_EVENT },
+      },
     };
   }
 }
 
 /**
- * The trigger of the paused run a `/resume` request continues, from its saved job: the
- * owner's approval arrives on their own session, which names no trigger.
+ * The trigger of the run a request starts or continues, if one started it. A request
+ * `addonRunScope` saw gets what it found.
  */
-async function readResumeTrigger(
-  req: TriggerRequest,
-  jobs: Pick<GenerationJobManagerClass, 'getJob'>,
-): Promise<AddonRunTrigger | undefined> {
-  const conversationId = (req.body as { conversationId?: unknown } | undefined)?.conversationId;
-  if (typeof conversationId !== 'string' || !conversationId || !req.user?.id) return;
-  try {
-    const job = await readResumeJob(req, conversationId, jobs);
-    const user = { id: req.user.id, ...(req.user.tenantId && { tenantId: req.user.tenantId }) };
-    return addonTriggerOf(restoreExecutionContext({ user }, job?.metadata), 'continue');
-  } catch {
-    // The resume host reads the same job and refuses what cannot be resumed.
-    return;
+export function readAddonRunTrigger(req?: TriggerRequest): AddonRunTrigger | undefined {
+  if (req && Object.prototype.hasOwnProperty.call(req, '_addonRunTrigger')) {
+    return req._addonRunTrigger ?? undefined;
   }
+  return readAddonRunStart(req).trigger;
 }
 
-const current = new AsyncLocalStorage<AddonRunTrigger>();
+const current = new AsyncLocalStorage<AddonRunStart>();
 
-/**
- * Router middleware that finds the trigger of the run a request belongs to once, before the
- * write guards and admission, and runs the rest of the request under it: the guards, the
- * admission and the note events of the run's cells all see the same trigger. A `/resume`
- * request gets the trigger of the paused run it continues.
- */
-export function addonRunScope(jobs: Pick<GenerationJobManagerClass, 'getJob'>): RequestHandler {
-  return (req, _res, next) => {
-    const request = req as unknown as TriggerRequest;
-    const resume = req.path.replace(/\/+$/, '').toLowerCase() === '/resume';
-    void (resume ? readResumeTrigger(request, jobs) : Promise.resolve(readAddonRunTrigger(request)))
-      .then((trigger) => {
-        request._addonRunTrigger = trigger ?? null;
-        withAddonRunTrigger(trigger, next);
-      })
-      .catch(next);
-  };
+/** Runs `fn`, and all it starts, as part of a run that began with `start`. */
+export function withAddonRunStart<T>(start: AddonRunStart, fn: () => T): T {
+  return current.run(start, fn);
 }
 
 /**
@@ -204,10 +230,15 @@ export function addonRunScope(jobs: Pick<GenerationJobManagerClass, 'getJob'>): 
  * (its agent's cells) carry it. Without a trigger `fn` runs as it is.
  */
 export function withAddonRunTrigger<T>(trigger: AddonRunTrigger | undefined, fn: () => T): T {
-  return trigger ? current.run(trigger, fn) : fn();
+  return trigger ? withAddonRunStart({ startedBy: 'trigger', trigger }, fn) : fn();
+}
+
+/** How the run this code belongs to was started; `unknown` outside a run. */
+export function currentAddonRunStart(): AddonRunStart {
+  return current.getStore() ?? { startedBy: 'unknown' };
 }
 
 /** The trigger of the run this code belongs to, if a trigger started it. */
 export function currentAddonRunTrigger(): AddonRunTrigger | undefined {
-  return current.getStore();
+  return current.getStore()?.trigger;
 }

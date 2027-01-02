@@ -5,6 +5,9 @@ import { NoteError } from './errors';
 /** The MCP server that runs notes. */
 export const NOTES_MCP_SERVER = 'notethreads';
 
+/** The `_meta` key of a tool call under which the notes server is told who calls. */
+export const NOTE_CALLER_META = 'fi.utu.omicsbase/caller';
+
 /** The code review tools, which OmicsBase answers from what it keeps with the note. */
 const REVIEW_TOOLS = ['start_code_review', 'read_review_file', 'add_review_comments'];
 
